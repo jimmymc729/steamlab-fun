@@ -92,6 +92,10 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .chips{display:flex;gap:4px;padding:5px;border-radius:999px;background:var(--glass);border:1px solid var(--line);
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);align-items:center}
 .chips span{padding:0 10px 0 12px;font-size:15px;color:var(--dim);font-weight:500}
+#camPop{position:fixed;z-index:9;display:none;flex-direction:column;gap:10px;padding:12px;border-radius:24px;background:rgba(8,12,34,.92);border:1px solid var(--line);box-shadow:0 18px 50px rgba(0,0,0,.5)}
+#camPop.on{display:flex}
+#camPop .chips{background:rgba(255,255,255,.04)}
+#camPop .camTip{font-size:14px;color:var(--dim);padding:2px 12px 4px;max-width:440px}
 .chip{padding:10px 18px;border-radius:999px;font-size:17px;font-weight:600;color:#cfe0ff;transition:background .15s}
 .chip:hover{background:rgba(255,255,255,.08)}
 .chip.on{background:linear-gradient(135deg,#46d9ff,#8a5cff);color:#fff;box-shadow:0 0 16px rgba(110,170,255,.55)}
@@ -133,6 +137,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
   </div>
   <div id="ctl"></div>
 </div>
+<div id="camPop"></div>
 
 <script type="module">
 /* =========================================================
@@ -236,17 +241,59 @@ function buildBg() {
     x: Math.random(), y: Math.random(), s: rand(.6, 2.2), ph: rand(0, TAU), sp: rand(.6, 2), h: rand(180, 300)
   }));
 }
+const softLv = Array.from({ length: 5 }, () => { const c = document.createElement('canvas'); return { c, x: c.getContext('2d') }; });
+function softBlur() {
+  // levels: 320, 160, 80, 40, 20 px wide; go down to the smallest and back up to 320
+  const vw = video.videoWidth || 640, vh = video.videoHeight || 360;
+  softLv.forEach((l, i) => { const w = Math.round(320 / 2 ** i), h = Math.max(2, Math.round(w * vh / vw)); if (l.c.width !== w || l.c.height !== h) { l.c.width = w; l.c.height = h; } l.x.imageSmoothingEnabled = true; l.x.imageSmoothingQuality = 'high'; });
+  softLv[0].x.drawImage(video, 0, 0, softLv[0].c.width, softLv[0].c.height);
+  for (let i = 1; i < 5; i++) softLv[i].x.drawImage(softLv[i - 1].c, 0, 0, softLv[i].c.width, softLv[i].c.height);
+  for (let i = 3; i >= 0; i--) softLv[i].x.drawImage(softLv[i + 1].c, 0, 0, softLv[i].c.width, softLv[i].c.height);
+  return softLv[0].c;
+}
+function greyOut(dark) {
+  // turn everything drawn so far black and white, then darken it a little
+  g.save(); g.globalAlpha = 1;
+  g.globalCompositeOperation = 'saturation'; g.fillStyle = '#808080'; g.fillRect(0, 0, W, H);
+  g.globalCompositeOperation = 'source-over'; g.fillStyle = `rgba(4,6,26,${dark})`; g.fillRect(0, 0, W, H);
+  g.restore();
+}
+function drawCamera(alpha, warm) {
+  const m = camMap();
+  if (camLook === 'spot') {
+    // room in black and white, children in full colour (uses the cut-out)
+    if (segState === 'idle') initSeg();
+    segmentFrame(performance.now());
+    const src = frameCv.width ? frameCv : video;
+    g.save(); g.globalAlpha = alpha; flipX(); g.drawImage(src, m.ox, m.oy, m.dw, m.dh); g.restore();
+    greyOut(.42);
+    if (maskReady && segState === 'ready') { g.save(); g.globalAlpha = alpha; drawCutout(false); g.restore(); }
+    return;
+  }
+  if (camLook === 'soft') {
+    // a soft, blurred room like a video call, with the children kept sharp (uses the cut-out)
+    if (segState === 'idle') initSeg();
+    segmentFrame(performance.now());
+    const src = softBlur();
+    g.save(); g.globalAlpha = alpha; flipX(); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
+    g.drawImage(src, m.ox, m.oy, m.dw, m.dh); g.restore();
+    g.save(); g.globalCompositeOperation = 'saturation'; g.fillStyle = 'rgba(128,128,128,.55)'; g.fillRect(0, 0, W, H); g.restore();
+    g.fillStyle = 'rgba(4,6,26,.25)'; g.fillRect(0, 0, W, H);
+    if (maskReady && segState === 'ready') { g.save(); g.globalAlpha = alpha; drawCutout(false); g.restore(); }
+    return;
+  }
+  g.save(); g.globalAlpha = alpha; flipX(); g.drawImage(video, m.ox, m.oy, m.dw, m.dh); g.restore();
+  if (camLook === 'bw') greyOut(.3);
+  else if (warm) { g.fillStyle = 'rgba(255,170,90,.06)'; g.fillRect(0, 0, W, H); }
+}
 function drawBg(t, dt) {
   bg.hue += (bg.targetHue - bg.hue) * Math.min(1, dt * 1.5);
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   g.fillStyle = '#04061a'; g.fillRect(0, 0, W, H);
   if (cur && cur.drawScene && cur.drawScene(t, dt)) return;
   if (cur && cur.camFull) {
-    if (camOK && video.readyState >= 2) {
-      const m = camMap();
-      g.save(); flipX(); g.drawImage(video, m.ox, m.oy, m.dw, m.dh); g.restore();
-      g.fillStyle = 'rgba(255,170,90,.06)'; g.fillRect(0, 0, W, H);
-    } else {
+    if (camOK && video.readyState >= 2) drawCamera(1, true);
+    else {
       const gr = g.createRadialGradient(W / 2, H * .6, 0, W / 2, H * .6, Math.max(W, H) * .7);
       gr.addColorStop(0, '#16304a'); gr.addColorStop(1, '#060a1c');
       g.fillStyle = gr; g.fillRect(0, 0, W, H);
@@ -255,12 +302,7 @@ function drawBg(t, dt) {
   }
   // camera picture
   const camA = camView === 'on' ? .92 : camView === 'dim' ? .3 : 0;
-  if (camA > 0 && camOK && video.readyState >= 2) {
-    const m = camMap();
-    g.save(); g.globalAlpha = camA; flipX();
-    g.drawImage(video, m.ox, m.oy, m.dw, m.dh);
-    g.restore();
-  }
+  if (camA > 0 && camOK && video.readyState >= 2) drawCamera(camA, false);
   g.globalCompositeOperation = 'lighter';
   const M = Math.max(W, H), nebA = camView === 'on' && camOK ? .3 : 1;
   for (const b of bg.blobs) {
@@ -417,13 +459,26 @@ const Music = {
 /* ---------------- camera + body tracking ---------------- */
 let camOK = false, camTried = false, camMsg = '';
 let landmarker = null, poseState = 'loading', visionMod = null, visionFiles = null;
+// Camera sensitivity: how sure the tracker must be before it counts someone.
+// High picks up children far away or half hidden. Low ignores faint shapes and people far in the background.
+const SENS = {
+  low:  { det: .6,  pres: .55, track: .5,  hand: .5,  minSize: .1, rescue: false },
+  mid:  { det: .4,  pres: .3,  track: .3,  hand: .35, minSize: 0,    rescue: true },
+  high: { det: .22, pres: .18, track: .18, hand: .2,  minSize: 0,    rescue: true }
+};
+let sensKey = SENS[store.get('sens', 'mid')] ? store.get('sens', 'mid') : 'mid';
+const sens = () => SENS[sensKey];
+function applySens() {
+  const o = sens(), opt = { minPoseDetectionConfidence: o.det, minPosePresenceConfidence: o.pres, minTrackingConfidence: o.track };
+  for (const lm of [landmarker, rescuer]) if (lm) { try { lm.setOptions(opt); } catch (e) {} }
+}
 // The main tracker follows people from frame to frame, but when two bodies overlap it treats them as one
 // and drops someone. The rescuer looks at the whole picture fresh (no frame-to-frame merging) and is only
 // run while someone has gone missing, to find them again.
 let rescuer = null, rescueTick = 0, seenMax = 0, seenMaxT = 0;
 async function initRescuer(vision, files) {
   const opts = { baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 6,
-    minPoseDetectionConfidence: .35, minPosePresenceConfidence: .3, minTrackingConfidence: .3 };
+    minPoseDetectionConfidence: sens().det, minPosePresenceConfidence: sens().pres, minTrackingConfidence: sens().track };
   try { rescuer = await vision.PoseLandmarker.createFromOptions(files, opts); }
   catch (e) { try { opts.baseOptions.delegate = 'CPU'; rescuer = await vision.PoseLandmarker.createFromOptions(files, opts); } catch (e2) { console.warn('Rescue tracker failed', e2); } }
 }
@@ -432,7 +487,7 @@ function rescuePoses(poses, now) {
   // how many people were in view lately?
   if (poses.length >= seenMax || now - seenMaxT > 4000) { seenMax = poses.length; seenMaxT = now; }
   const missing = poses.length < seenMax || bodies.some(p => p.lost > 0);
-  if (!rescuer || !missing || (++rescueTick % 2)) return poses;
+  if (!rescuer || !sens().rescue || !missing || (++rescueTick % 2)) return poses;
   let extra;
   try { extra = rescuer.detect(video).landmarks || []; } catch (e) { return poses; }
   const out = poses.slice();
@@ -444,6 +499,7 @@ function rescuePoses(poses, now) {
   return out;
 }     // loading | ready | failed
 let camView = store.get('camview2', 'on');        // off | dim | on
+let camLook = store.get('camlook', 'bw');          // color | bw | soft | spot: a calmer camera so the games stand out
 let mirror = store.get('mirror', 'on') !== 'off';  // some cameras already flip their picture
 const flipX = () => { if (mirror) { g.translate(W, 0); g.scale(-1, 1); } };
 let lastVideoTime = -1, lastDetect = 0;
@@ -475,7 +531,7 @@ async function initPose() {
     if (cur && cur.wantSeg) initSeg();
     const opts = {
       baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 6,
-      minPoseDetectionConfidence: .4, minPosePresenceConfidence: .3, minTrackingConfidence: .3
+      minPoseDetectionConfidence: sens().det, minPosePresenceConfidence: sens().pres, minTrackingConfidence: sens().track
     };
     try { landmarker = await vision.PoseLandmarker.createFromOptions(files, opts); }
     catch (e) { opts.baseOptions.delegate = 'CPU'; landmarker = await vision.PoseLandmarker.createFromOptions(files, opts); }
@@ -513,7 +569,7 @@ function computeHands(p, dt) {
   const hands = [];
   [[15, 19, 0], [16, 20, 1]].forEach(([w, ix, side]) => {
     const a = p.pts[w], b = p.pts[ix];
-    if (a.v < .35) return;
+    if (a.v < sens().hand) return;
     const x = a.x + (b.x - a.x) * .55, y = a.y + (b.y - a.y) * .55;
     const pv = p.prevHands[side];
     let vx = 0, vy = 0;
@@ -533,7 +589,8 @@ function matchDist(p, c) {
   return n ? sum / n : Math.hypot(p.cx - c.cx, p.cy - c.cy);
 }
 function updateBodies(poses, dt) {
-  const cands = poses.map(candidate);
+  // low sensitivity leaves out small (far away) people
+  const cands = poses.map(candidate).filter(c => c.sc >= H * sens().minSize);
   // pair every person with every found pose, then take the closest pairs first
   const pairs = [];
   cands.forEach((c, ci) => bodies.forEach(p => {
@@ -1505,7 +1562,7 @@ function sharpMask(vw, vh) {
   e.putImageData(img, 0, 0);
   return edgeCv;
 }
-function drawCutout() {
+function drawCutout(moon = true) {
   const vw = frameCv.width, vh = frameCv.height;
   if (!vw) return;
   if (personCv.width !== vw || personCv.height !== vh) { personCv.width = vw; personCv.height = vh; }
@@ -1513,7 +1570,7 @@ function drawCutout() {
   p.globalCompositeOperation = 'copy'; p.drawImage(frameCv, 0, 0, vw, vh);
   p.globalCompositeOperation = 'destination-in';
   p.imageSmoothingEnabled = true; p.drawImage(sharpMask(vw, vh), 0, 0, vw, vh);
-  p.globalCompositeOperation = 'source-atop'; p.fillStyle = 'rgba(120,150,255,.06)'; p.fillRect(0, 0, vw, vh);   // cool moonlight to match the scene
+  if (moon) { p.globalCompositeOperation = 'source-atop'; p.fillStyle = 'rgba(120,150,255,.06)'; p.fillRect(0, 0, vw, vh); }   // cool moonlight to match the scene
   p.globalCompositeOperation = 'source-over';
   const m = camMap();
   g.save(); flipX();
@@ -2574,12 +2631,36 @@ function toggleFull() {
 }
 $('#hubFull').onclick = $('#fullBtn').onclick = toggleFull;
 const CAMLBL = { off: 'Camera hidden', dim: 'Camera dim', on: 'Camera on' };
-function paintCamBtn() { $('#camBtn').innerHTML = ICON.cam + CAMLBL[camView]; }
+const LOOKLBL = { color: 'Color', bw: 'Black & white', soft: 'Blurred room', spot: 'Spotlight' };
+function paintCamBtn() { $('#camBtn').innerHTML = ICON.cam + (camView === 'off' ? CAMLBL.off : (camView === 'dim' ? 'Dim, ' : '') + LOOKLBL[camLook]); }
+function paintCamPop() {
+  const row = (label, opts, val, set) => {
+    const w = document.createElement('div'); w.className = 'chips';
+    w.innerHTML = `<span>${label}</span>` + opts.map(([v, l]) => `<button class="chip${v === val ? ' on' : ''}" data-v="${v}">${l}</button>`).join('');
+    w.onclick = e => { const b = e.target.closest('.chip'); if (!b) return; set(b.dataset.v); paintCamBtn(); paintCamPop(); };
+    return w;
+  };
+  const pop = $('#camPop'); pop.innerHTML = '';
+  pop.appendChild(row('Camera', [['off', 'Hidden'], ['dim', 'Dim'], ['on', 'On']], camView, v => { camView = v; store.set('camview2', v); }));
+  pop.appendChild(row('Look', [['color', 'Color'], ['bw', 'Black & white'], ['soft', 'Blurred room'], ['spot', 'Spotlight']], camLook, v => { camLook = v; store.set('camlook', v); }));
+  pop.appendChild(row('Sensitivity', [['low', 'Low'], ['mid', 'Medium'], ['high', 'High']], sensKey, v => { sensKey = v; store.set('sens', v); applySens(); }));
+  const tip = document.createElement('div'); tip.className = 'camTip';
+  tip.textContent = { low: 'Low only follows children close to the board. Good for a busy room.', mid: 'Medium works for most rooms.', high: 'High finds children far away or partly hidden, but may pick up shapes in the room.' }[sensKey];
+  pop.appendChild(tip);
+}
+function openCamPop() {
+  paintCamPop();
+  const pop = $('#camPop'), r = $('#camBtn').getBoundingClientRect();
+  pop.classList.add('on');
+  pop.style.top = (r.bottom + 10) + 'px';
+  pop.style.left = Math.max(12, Math.min(innerWidth - pop.offsetWidth - 12, r.right - pop.offsetWidth)) + 'px';
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#camPop') && !e.target.closest('#camBtn')) $('#camPop').classList.remove('on'); });
 paintCamBtn();
 function paintMirBtn() { $('#mirBtn').innerHTML = '<svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M12 3v18"/><path d="M9 7L4 12l5 5z"/><path d="M15 7l5 5-5 5z"/></svg>' + (mirror ? 'Mirror on' : 'Mirror off'); }
 paintMirBtn();
 $('#mirBtn').onclick = () => { mirror = !mirror; store.set('mirror', mirror ? 'on' : 'off'); paintMirBtn(); bodies = []; };
-$('#camBtn').onclick = () => { camView = { off: 'dim', dim: 'on', on: 'off' }[camView]; store.set('camview2', camView); paintCamBtn(); };
+$('#camBtn').onclick = () => { if ($('#camPop').classList.contains('on')) $('#camPop').classList.remove('on'); else openCamPop(); };
 
 function paintStatus() {
   const n = people.filter(p => !p.touch && !p.lost).length;
@@ -2636,7 +2717,7 @@ if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
   const id = location.hash.slice(1); setTimeout(() => open(id), 50);
 }
-window.__motionlab = { get people() { return people; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
+window.__motionlab = { get people() { return people; }, get sens() { return sensKey; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
 </script>
 </body>
 </html>
