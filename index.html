@@ -735,12 +735,14 @@ const COLORS = [
   { n: 'Pink', h: 325, s: '95,68' }
 ];
 EXP.bubbles = {
-  title: 'Color Bubbles', amount: store.get('bub_amount', 'some'), mode: store.get('bub_mode', 'colors'), talk: store.get('bub_talk', 'on'),
+  title: 'Color Bubbles', dir: store.get('bub_dir', 'up'), amount: store.get('bub_amount', 'some'), mode: store.get('bub_mode', 'colors'), talk: store.get('bub_talk', 'on'),
   start() { this.b = []; this.score = 0; this.spawn = 0; this.shown = 0; this.controls(); },
   controls() {
     setControls([
       { label: 'Bubbles', opts: [['colors', 'Colors'], ['rainbow', 'Rainbow']], val: this.mode,
         set: v => { this.mode = v; store.set('bub_mode', v); this.b = []; } },
+      { label: 'Bubbles go', opts: [['up', 'Up'], ['down', 'Down']], val: this.dir,
+        set: v => { this.dir = v; store.set('bub_dir', v); this.b = []; } },
       { label: 'Say colors', opts: [['on', 'On'], ['off', 'Off']], val: this.talk,
         set: v => { this.talk = v; store.set('bub_talk', v); } },
       { label: 'How many', opts: [['some', 'Some'], ['lots', 'Lots'], ['storm', 'Storm']], val: this.amount,
@@ -755,7 +757,8 @@ EXP.bubbles = {
       const r = H * rand(.045, .085) * (this.amount === 'storm' ? .85 : 1);
       const hues = [190, 205, 262, 290, 320, 165];
       const col = this.mode === 'colors' ? COLORS[Math.floor(Math.random() * COLORS.length)] : null;
-      this.b.push({ x: rand(W * .06, W * .94), y: H + r, r: col ? r * 1.1 : r, vy: -H * rand(.06, .12) * (this.amount === 'storm' ? 1.4 : 1),
+      const down = this.dir === 'down';
+      this.b.push({ x: rand(W * .06, W * .94), y: down ? -r * 1.2 : H + r, r: col ? r * 1.1 : r, vy: (down ? 1 : -1) * H * rand(.06, .12) * (this.amount === 'storm' ? 1.4 : 1),
         ph: rand(0, TAU), t: 0, col, hue: col ? col.h : hues[Math.floor(Math.random() * hues.length)], gold: !col && Math.random() < .06 });
       this.spawn = { some: .55, lots: .3, storm: .14 }[this.amount] * rand(.6, 1.3);
     }
@@ -767,7 +770,7 @@ EXP.bubbles = {
       let hit = null;
       for (const h of hands) if (Math.hypot(h.x - b.x, h.y - b.y) < rr + h.r * .9) { hit = h; break; }
       if (hit) { this.pop(b, hit); this.b.splice(i, 1); continue; }
-      if (b.y < -b.r * 1.2) this.b.splice(i, 1);
+      if (b.y < -b.r * 1.3 || b.y > H + b.r * 1.3) this.b.splice(i, 1);
     }
     this.shown += (this.score - this.shown) * Math.min(1, dt * 10);
   },
