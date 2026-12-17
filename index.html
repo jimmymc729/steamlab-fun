@@ -124,6 +124,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
   <div class="bar">
     <div class="spacer"></div>
     <div class="pill" id="status2"><b></b><span></span></div>
+    <button class="ib txt" id="mirBtn" title="Flip the picture like a mirror"></button>
     <button class="ib txt" id="camBtn" title="Camera view"></button>
     <button class="ib" id="sndBtn" title="Sound"></button>
     <button class="ib" id="fullBtn" title="Full screen"></button>
@@ -238,10 +239,11 @@ function drawBg(t, dt) {
   bg.hue += (bg.targetHue - bg.hue) * Math.min(1, dt * 1.5);
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
   g.fillStyle = '#04061a'; g.fillRect(0, 0, W, H);
+  if (cur && cur.drawScene && cur.drawScene(t, dt)) return;
   if (cur && cur.camFull) {
     if (camOK && video.readyState >= 2) {
       const m = camMap();
-      g.save(); g.translate(W, 0); g.scale(-1, 1); g.drawImage(video, m.ox, m.oy, m.dw, m.dh); g.restore();
+      g.save(); flipX(); g.drawImage(video, m.ox, m.oy, m.dw, m.dh); g.restore();
       g.fillStyle = 'rgba(255,170,90,.06)'; g.fillRect(0, 0, W, H);
     } else {
       const gr = g.createRadialGradient(W / 2, H * .6, 0, W / 2, H * .6, Math.max(W, H) * .7);
@@ -254,7 +256,7 @@ function drawBg(t, dt) {
   const camA = camView === 'on' ? .92 : camView === 'dim' ? .3 : 0;
   if (camA > 0 && camOK && video.readyState >= 2) {
     const m = camMap();
-    g.save(); g.globalAlpha = camA; g.translate(W, 0); g.scale(-1, 1);
+    g.save(); g.globalAlpha = camA; flipX();
     g.drawImage(video, m.ox, m.oy, m.dw, m.dh);
     g.restore();
   }
@@ -413,8 +415,10 @@ const Music = {
 
 /* ---------------- camera + body tracking ---------------- */
 let camOK = false, camTried = false, camMsg = '';
-let landmarker = null, poseState = 'loading';     // loading | ready | failed
+let landmarker = null, poseState = 'loading', visionMod = null, visionFiles = null;     // loading | ready | failed
 let camView = store.get('camview2', 'on');        // off | dim | on
+let mirror = store.get('mirror', 'on') !== 'off';  // some cameras already flip their picture
+const flipX = () => { if (mirror) { g.translate(W, 0); g.scale(-1, 1); } };
 let lastVideoTime = -1, lastDetect = 0;
 
 function camMap() {
@@ -440,6 +444,8 @@ async function initPose() {
   try {
     const vision = await import(`${MP_CDN}/vision_bundle.mjs`);
     const files = await vision.FilesetResolver.forVisionTasks(`${MP_CDN}/wasm`);
+    visionMod = vision; visionFiles = files;
+    if (cur && cur.wantSeg) initSeg();
     const opts = {
       baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 6,
       minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5
@@ -466,7 +472,7 @@ function makeBody(c) {
 }
 function candidate(lms) {
   const m = camMap();
-  const pts = lms.map(l => ({ x: m.ox + (1 - l.x) * m.dw, y: m.oy + l.y * m.dh, v: l.visibility ?? 1 }));
+  const pts = lms.map(l => ({ x: m.ox + (mirror ? 1 - l.x : l.x) * m.dw, y: m.oy + l.y * m.dh, v: l.visibility ?? 1 }));
   const ls = pts[11], rs = pts[12], lh = pts[23], rh = pts[24];
   const sw = Math.hypot(ls.x - rs.x, ls.y - rs.y);
   const torso = Math.hypot((ls.x + rs.x - lh.x - rh.x) / 2, (ls.y + rs.y - lh.y - rh.y) / 2);
@@ -1265,6 +1271,373 @@ EXP.band = {
   }
 };
 
+/* ---------- person cut-out (MediaPipe selfie segmentation) ---------- */
+const SEG_MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite';
+let segmenter = null, segState = 'idle', lastSegVT = -1;
+const segIn = document.createElement('canvas'); segIn.width = 256; segIn.height = 144;
+const segInCtx = segIn.getContext('2d');
+const maskCv = document.createElement('canvas'), maskCtx = maskCv.getContext('2d');
+const personCv = document.createElement('canvas'), personCtx = personCv.getContext('2d');
+let maskImg = null, maskPrev = null, maskReady = false;
+async function initSeg() {
+  if (segState !== 'idle' || !visionMod) return;
+  segState = 'loading';
+  const opts = { baseOptions: { modelAssetPath: SEG_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false };
+  try {
+    try { segmenter = await visionMod.ImageSegmenter.createFromOptions(visionFiles, opts); }
+    catch (e) { opts.baseOptions.delegate = 'CPU'; segmenter = await visionMod.ImageSegmenter.createFromOptions(visionFiles, opts); }
+    segState = 'ready';
+  } catch (e) { console.warn('Cut-out model failed', e); segState = 'failed'; }
+}
+function segmentFrame(now) {
+  if (!segmenter || !camOK || video.readyState < 2 || video.currentTime === lastSegVT) return;
+  lastSegVT = video.currentTime;
+  segInCtx.drawImage(video, 0, 0, 256, 144);
+  try { segmenter.segmentForVideo(segIn, now, onMask); } catch (e) {}
+}
+function onMask(res) {
+  const m = res.confidenceMasks && res.confidenceMasks[0];
+  if (!m) return;
+  const a = m.getAsFloat32Array(), w = m.width, h = m.height;
+  if (!maskImg || maskImg.width !== w || maskImg.height !== h) {
+    maskCv.width = w; maskCv.height = h; maskImg = maskCtx.createImageData(w, h); maskPrev = new Float32Array(w * h);
+    for (let i = 0; i < w * h; i++) { maskImg.data[i * 4] = 255; maskImg.data[i * 4 + 1] = 244; maskImg.data[i * 4 + 2] = 222; }
+  }
+  // which way round is the mask? the top corners are almost always background
+  const corner = (a[0] + a[w - 1] + a[w * 2 + 2] + a[w * 3 - 3]) / 4, flip = corner > .5;
+  const d = maskImg.data;
+  for (let i = 0; i < a.length; i++) {
+    let c = flip ? 1 - a[i] : a[i];
+    c = c < .3 ? 0 : c > .7 ? 1 : (c - .3) / .4;          // firm edge
+    c = c * c * (3 - 2 * c);
+    const v = maskPrev[i] * .3 + c * .7;                    // steady from frame to frame
+    maskPrev[i] = v; d[i * 4 + 3] = v * 255;
+  }
+  maskCtx.putImageData(maskImg, 0, 0);
+  maskReady = true;
+}
+function drawCutout() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (personCv.width !== vw || personCv.height !== vh) { personCv.width = vw; personCv.height = vh; }
+  const p = personCtx;
+  p.globalCompositeOperation = 'copy'; p.drawImage(video, 0, 0, vw, vh);
+  p.globalCompositeOperation = 'destination-in'; p.drawImage(maskCv, 0, 0, vw, vh);
+  p.globalCompositeOperation = 'source-atop'; p.fillStyle = 'rgba(120,150,255,.07)'; p.fillRect(0, 0, vw, vh);   // cool moonlight to match the scene
+  p.globalCompositeOperation = 'source-over';
+  const m = camMap();
+  g.save(); flipX();
+  // soft glow around each child so they stand out from the snow
+  g.globalCompositeOperation = 'lighter'; g.globalAlpha = .28;
+  const gx = m.dw * .012;
+  g.drawImage(maskCv, m.ox - gx, m.oy - gx, m.dw + gx * 2, m.dh + gx * 2);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.drawImage(personCv, m.ox, m.oy, m.dw, m.dh);
+  g.restore();
+}
+
+/* ---------- North Pole scene ---------- */
+function seeded(a) { return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+const auroraStrip = (() => {
+  const c = document.createElement('canvas'); c.width = 2; c.height = 128;
+  const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, 'rgba(120,255,200,0)'); gr.addColorStop(.35, 'rgba(110,255,170,.55)');
+  gr.addColorStop(.7, 'rgba(60,220,200,.35)'); gr.addColorStop(1, 'rgba(40,120,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 2, 128); return c;
+})();
+const auroraStrip2 = (() => {
+  const c = document.createElement('canvas'); c.width = 2; c.height = 128;
+  const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 0, 128);
+  gr.addColorStop(0, 'rgba(255,120,220,0)'); gr.addColorStop(.4, 'rgba(200,110,255,.4)');
+  gr.addColorStop(1, 'rgba(90,120,255,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, 2, 128); return c;
+})();
+function layerCanvas() {
+  const c = document.createElement('canvas'); c.width = Math.round(W * DPR); c.height = Math.round(H * DPR);
+  const x = c.getContext('2d'); x.setTransform(DPR, 0, 0, DPR, 0, 0); return [c, x];
+}
+function paintSky() {
+  const [c, x] = layerCanvas();
+  let gr = x.createLinearGradient(0, 0, 0, H * .7);
+  gr.addColorStop(0, '#040a24'); gr.addColorStop(.45, '#0d2152'); gr.addColorStop(.8, '#2a4b84'); gr.addColorStop(1, '#5677ad');
+  x.fillStyle = gr; x.fillRect(0, 0, W, H);
+  const R = seeded(11);
+  for (let i = 0; i < W * H / 2600; i++) {
+    const sx = R() * W, sy = R() * H * .55, r = R() ** 3 * 1.6 + .4;
+    x.globalAlpha = .35 + R() * .6; x.fillStyle = R() < .15 ? '#ffe9c4' : '#ffffff';
+    x.beginPath(); x.arc(sx, sy, r, 0, TAU); x.fill();
+  }
+  x.globalAlpha = 1;
+  // moon
+  const mx = W * .82, my = H * .14, mr = H * .055;
+  gr = x.createRadialGradient(mx, my, mr * .8, mx, my, mr * 5);
+  gr.addColorStop(0, 'rgba(220,235,255,.35)'); gr.addColorStop(1, 'rgba(220,235,255,0)');
+  x.fillStyle = gr; x.fillRect(mx - mr * 5, my - mr * 5, mr * 10, mr * 10);
+  gr = x.createRadialGradient(mx - mr * .3, my - mr * .3, mr * .1, mx, my, mr);
+  gr.addColorStop(0, '#fffdf2'); gr.addColorStop(1, '#d9e2f2');
+  x.fillStyle = gr; x.beginPath(); x.arc(mx, my, mr, 0, TAU); x.fill();
+  x.fillStyle = 'rgba(160,175,205,.35)';
+  [[-.3, -.1, .22], [.25, .2, .16], [.1, -.4, .1], [-.2, .35, .12]].forEach(([a, b, r]) => { x.beginPath(); x.arc(mx + a * mr, my + b * mr, r * mr, 0, TAU); x.fill(); });
+  return c;
+}
+function pine(x, cx, by, h, R, opts = {}) {
+  x.fillStyle = '#4a2c17'; x.fillRect(cx - h * .035, by - h * .12, h * .07, h * .13);
+  const tiers = 4;
+  for (let i = 0; i < tiers; i++) {
+    const ty = by - h * .1 - i * h * .2, w = h * (.36 - i * .075), top = ty - h * .3;
+    const gr = x.createLinearGradient(cx - w, 0, cx + w, 0);
+    gr.addColorStop(0, opts.far ? '#18384a' : '#0c3a22'); gr.addColorStop(.6, opts.far ? '#24506a' : '#1d6a3a'); gr.addColorStop(1, opts.far ? '#1b3d52' : '#11482a');
+    x.fillStyle = gr;
+    x.beginPath(); x.moveTo(cx - w, ty); x.lineTo(cx, top); x.lineTo(cx + w, ty); x.quadraticCurveTo(cx, ty - h * .07, cx - w, ty); x.fill();
+    // snow resting on the branches
+    x.fillStyle = opts.far ? 'rgba(220,235,255,.75)' : '#f2f8ff';
+    x.beginPath(); x.moveTo(cx, top);
+    const sw = w * .62, sy = top + (ty - top) * .62;
+    x.lineTo(cx + sw, sy);
+    for (let k = 4; k >= 0; k--) { const px = cx - sw + (2 * sw) * k / 4; x.quadraticCurveTo(px + sw * .25, sy + h * (.02 + R() * .025), px, sy); }
+    x.closePath(); x.fill();
+  }
+}
+function paintLand(lights) {
+  const [c, x] = layerCanvas();
+  const R = seeded(29);
+  // far icy mountains
+  const ridge = (baseY, amp, n, c0, c1, seed) => {
+    const r = seeded(seed);
+    x.beginPath(); x.moveTo(0, H);
+    x.lineTo(0, baseY);
+    for (let i = 0; i <= n; i++) {
+      const px = i / n * W, peak = i % 2 === 0;
+      x.lineTo(px + (r() - .5) * W / n * .5, baseY - (peak ? amp * (.6 + r() * .4) : amp * r() * .25));
+    }
+    x.lineTo(W, H); x.closePath();
+    const gr = x.createLinearGradient(0, baseY - amp, 0, baseY + H * .1);
+    gr.addColorStop(0, c0); gr.addColorStop(1, c1); x.fillStyle = gr; x.fill();
+  };
+  ridge(H * .5, H * .17, 10, '#e9f2ff', '#7d9cc9', 3);
+  ridge(H * .56, H * .12, 14, '#c7d9f2', '#5a7db0', 8);
+  // far forest line
+  for (let i = 0; i < 46; i++) pine(x, R() * W, H * .6 + R() * H * .02, H * (.07 + R() * .05), R, { far: true });
+  // snowy hill the workshop sits on
+  x.beginPath(); x.moveTo(0, H);
+  for (let i = 0; i <= 60; i++) { const u = i / 60; x.lineTo(u * W, H * (.64 + .025 * Math.sin(u * 7 + 1) + .02 * Math.sin(u * 17))); }
+  x.lineTo(W, H); x.closePath();
+  let gr = x.createLinearGradient(0, H * .6, 0, H);
+  gr.addColorStop(0, '#f4f8ff'); gr.addColorStop(1, '#b8cbe6'); x.fillStyle = gr; x.fill();
+
+  // ---- Santa's workshop ----
+  const bx = W * .64, bw = W * .29, by = H * .67, wh = H * .17, rh = H * .13;
+  x.fillStyle = 'rgba(40,60,110,.25)'; x.beginPath(); x.ellipse(bx + bw / 2, by + H * .01, bw * .62, H * .025, 0, 0, TAU); x.fill();
+  gr = x.createLinearGradient(0, by - wh, 0, by);
+  gr.addColorStop(0, '#a3352a'); gr.addColorStop(1, '#6e1f18'); x.fillStyle = gr; x.fillRect(bx, by - wh, bw, wh);
+  x.strokeStyle = 'rgba(40,8,6,.35)'; x.lineWidth = 1.2;
+  for (let i = 1; i < 8; i++) { const yy = by - wh + i * wh / 8; x.beginPath(); x.moveTo(bx, yy); x.lineTo(bx + bw, yy); x.stroke(); }
+  x.fillStyle = '#3e1a10';
+  [0, .34, .66, 1].forEach(f => x.fillRect(bx + f * bw - bw * .012, by - wh, bw * .024, wh));
+  // glowing windows
+  const win = (cx, cy, ww, hh) => {
+    let g2 = x.createRadialGradient(cx, cy, 0, cx, cy, ww * 1.8);
+    g2.addColorStop(0, 'rgba(255,200,90,.45)'); g2.addColorStop(1, 'rgba(255,200,90,0)');
+    x.fillStyle = g2; x.fillRect(cx - ww * 2, cy - ww * 2, ww * 4, ww * 4);
+    g2 = x.createLinearGradient(0, cy - hh / 2, 0, cy + hh / 2);
+    g2.addColorStop(0, '#fff2b8'); g2.addColorStop(1, '#ffb347');
+    x.fillStyle = '#3e1a10'; x.fillRect(cx - ww / 2 - 3, cy - hh / 2 - 3, ww + 6, hh + 6);
+    x.fillStyle = g2; x.fillRect(cx - ww / 2, cy - hh / 2, ww, hh);
+    x.fillStyle = '#3e1a10'; x.fillRect(cx - 1.5, cy - hh / 2, 3, hh); x.fillRect(cx - ww / 2, cy - 1.5, ww, 3);
+    x.fillStyle = '#f7fbff'; x.fillRect(cx - ww / 2 - 5, cy + hh / 2 + 2, ww + 10, H * .008);
+  };
+  win(bx + bw * .17, by - wh * .55, bw * .13, wh * .38);
+  win(bx + bw * .83, by - wh * .55, bw * .13, wh * .38);
+  // door with a wreath
+  const dw = bw * .15, dh = wh * .66, dx = bx + bw / 2 - dw / 2;
+  x.fillStyle = '#3e1a10'; x.beginPath(); x.roundRect ? x.roundRect(dx - 4, by - dh - 4, dw + 8, dh + 4, [dw / 2 + 4, dw / 2 + 4, 0, 0]) : x.rect(dx - 4, by - dh - 4, dw + 8, dh + 4); x.fill();
+  gr = x.createLinearGradient(dx, 0, dx + dw, 0); gr.addColorStop(0, '#174d2f'); gr.addColorStop(1, '#23704a');
+  x.fillStyle = gr; x.beginPath(); x.roundRect ? x.roundRect(dx, by - dh, dw, dh, [dw / 2, dw / 2, 0, 0]) : x.rect(dx, by - dh, dw, dh); x.fill();
+  x.strokeStyle = '#1b7a3a'; x.lineWidth = dw * .12; x.beginPath(); x.arc(dx + dw / 2, by - dh * .62, dw * .22, 0, TAU); x.stroke();
+  x.fillStyle = '#e01b2e'; x.beginPath(); x.arc(dx + dw / 2, by - dh * .43, dw * .07, 0, TAU); x.fill();
+  x.fillStyle = '#ffd54a'; x.beginPath(); x.arc(dx + dw * .82, by - dh * .4, dw * .045, 0, TAU); x.fill();
+  // chimney
+  const chx = bx + bw * .72, chw = bw * .08;
+  x.fillStyle = '#7b2a20'; x.fillRect(chx, by - wh - rh * .95, chw, rh * .7);
+  x.fillStyle = '#f7fbff'; x.beginPath(); x.roundRect ? x.roundRect(chx - 4, by - wh - rh * .98, chw + 8, H * .016, 6) : x.rect(chx - 4, by - wh - rh * .98, chw + 8, H * .016); x.fill();
+  lights.smoke = { x: chx + chw / 2, y: by - wh - rh * 1.0 };
+  // snowy roof
+  const ox = bw * .07;
+  x.fillStyle = '#4a1a12';
+  x.beginPath(); x.moveTo(bx - ox, by - wh + H * .012); x.lineTo(bx + bw / 2, by - wh - rh); x.lineTo(bx + bw + ox, by - wh + H * .012); x.closePath(); x.fill();
+  gr = x.createLinearGradient(0, by - wh - rh, 0, by - wh);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#d3e2f5');
+  x.fillStyle = gr;
+  x.beginPath(); x.moveTo(bx - ox, by - wh); x.lineTo(bx + bw / 2, by - wh - rh - H * .012); x.lineTo(bx + bw + ox, by - wh);
+  for (let i = 12; i >= 0; i--) { const px = bx - ox + (bw + ox * 2) * i / 12; x.quadraticCurveTo(px + bw * .04, by - wh + H * .02, px, by - wh + H * .004); }
+  x.closePath(); x.fill();
+  // icicles
+  x.fillStyle = 'rgba(215,240,255,.9)';
+  for (let i = 0; i < 26; i++) {
+    const px = bx - ox * .6 + (bw + ox * 1.2) * (i + .5) / 26, len = H * (.008 + R() * .022);
+    x.beginPath(); x.moveTo(px - 3, by - wh + H * .012); x.lineTo(px + 3, by - wh + H * .012); x.lineTo(px, by - wh + H * .012 + len); x.fill();
+  }
+  // sign in the gable
+  const sgw = bw * .52, sgh = H * .04, sgx = bx + bw / 2 - sgw / 2, sgy = by - wh - rh * .52;
+  x.fillStyle = '#5a1c12'; x.beginPath(); x.roundRect ? x.roundRect(sgx - 4, sgy - 4, sgw + 8, sgh + 8, 10) : x.rect(sgx, sgy, sgw, sgh); x.fill();
+  x.fillStyle = '#b8352a'; x.beginPath(); x.roundRect ? x.roundRect(sgx, sgy, sgw, sgh, 8) : x.rect(sgx, sgy, sgw, sgh); x.fill();
+  x.fillStyle = '#ffe08a'; x.font = `700 ${sgh * .55}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText("Santa's Workshop", sgx + sgw / 2, sgy + sgh * .54);
+  // string of lights along the roof edge
+  for (let i = 0; i <= 18; i++) {
+    const u = i / 18, px = lerp(bx - ox * .8, bx + bw + ox * .8, u), py = by - wh + H * .02 + Math.sin(u * Math.PI * 6) * H * .004;
+    lights.bulbs.push({ x: px, y: py, h: [0, 120, 45, 210, 300][i % 5], r: H * .006 });
+  }
+  // workshop trees
+  pine(x, bx - W * .03, by + H * .01, H * .2, R);
+  pine(x, bx + bw + W * .035, by + H * .02, H * .24, R);
+
+  // ---- big decorated Christmas tree ----
+  const tx = W * .12, tby = H * .78, th = H * .5;
+  pine(x, tx, tby, th, R);
+  for (let i = 0; i < 70; i++) {
+    const f = R(), yy = tby - th * .12 - f * th * .78, half = th * .34 * (1 - f * .92) * .85;
+    lights.bulbs.push({ x: tx + (R() * 2 - 1) * half, y: yy, h: [0, 45, 120, 210, 300, 30][i % 6], r: H * .0055 });
+  }
+  for (let i = 0; i < 18; i++) {
+    const f = R(), yy = tby - th * .12 - f * th * .75, half = th * .32 * (1 - f * .9) * .8;
+    const ox2 = tx + (R() * 2 - 1) * half, col = ['#e3122d', '#ffd23a', '#2a7cff', '#c94bff'][i % 4];
+    const g2 = x.createRadialGradient(ox2 - 2, yy - 2, 1, ox2, yy, H * .012);
+    g2.addColorStop(0, '#ffffff'); g2.addColorStop(.3, col); g2.addColorStop(1, '#300');
+    x.fillStyle = g2; x.beginPath(); x.arc(ox2, yy, H * .011, 0, TAU); x.fill();
+  }
+  lights.star = { x: tx, y: tby - th * .12 - th * .8 - H * .02, r: H * .03 };
+  // presents under the tree
+  [[-.07, .045, '#d61f35', '#ffd54a'], [.0, .06, '#2a6dd8', '#ffffff'], [.07, .04, '#1d9a4a', '#e3122d'], [.12, .03, '#a64bd6', '#ffd54a']].forEach(([dx2, s, c0, c1]) => {
+    const px = tx + dx2 * W, sz = H * s * 1.3, py = tby + H * .015;
+    x.fillStyle = c0; x.fillRect(px - sz / 2, py - sz, sz, sz);
+    x.fillStyle = 'rgba(0,0,0,.18)'; x.fillRect(px + sz * .15, py - sz, sz * .35, sz);
+    x.fillStyle = c1; x.fillRect(px - sz * .08, py - sz, sz * .16, sz); x.fillRect(px - sz / 2, py - sz * .58, sz, sz * .16);
+    x.beginPath(); x.ellipse(px - sz * .14, py - sz * 1.04, sz * .16, sz * .09, .5, 0, TAU); x.ellipse(px + sz * .14, py - sz * 1.04, sz * .16, sz * .09, -.5, 0, TAU); x.fill();
+  });
+
+  // ---- front snow bank ----
+  x.beginPath(); x.moveTo(0, H);
+  for (let i = 0; i <= 60; i++) { const u = i / 60; x.lineTo(u * W, H * (.84 + .03 * Math.sin(u * 5 + 2) + .012 * Math.sin(u * 19))); }
+  x.lineTo(W, H); x.closePath();
+  gr = x.createLinearGradient(0, H * .8, 0, H);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#c9dbf0'); x.fillStyle = gr; x.fill();
+  for (let i = 0; i < W * .15; i++) { x.fillStyle = `rgba(255,255,255,${.4 + R() * .6})`; x.fillRect(R() * W, H * (.86 + R() * .14), 1.5, 1.5); }
+
+  // ---- the North Pole itself ----
+  const px = W * .3, pby = H * .9, ph = H * .42, pw = H * .03;
+  x.fillStyle = 'rgba(60,90,140,.25)'; x.beginPath(); x.ellipse(px + pw, pby, pw * 3, H * .012, 0, 0, TAU); x.fill();
+  x.save(); x.beginPath(); x.rect(px - pw / 2, pby - ph, pw, ph); x.clip();
+  x.fillStyle = '#ffffff'; x.fillRect(px - pw / 2, pby - ph, pw, ph);
+  x.fillStyle = '#d8152a';
+  for (let yy = pby - ph - pw; yy < pby + pw; yy += pw * 1.4) { x.beginPath(); x.moveTo(px - pw / 2, yy); x.lineTo(px + pw / 2, yy - pw * .6); x.lineTo(px + pw / 2, yy + pw * .1); x.lineTo(px - pw / 2, yy + pw * .7); x.fill(); }
+  gr = x.createLinearGradient(px - pw / 2, 0, px + pw / 2, 0);
+  gr.addColorStop(0, 'rgba(0,0,0,.25)'); gr.addColorStop(.35, 'rgba(255,255,255,.25)'); gr.addColorStop(1, 'rgba(0,0,0,.3)');
+  x.fillStyle = gr; x.fillRect(px - pw / 2, pby - ph, pw, ph);
+  x.restore();
+  gr = x.createRadialGradient(px - pw * .3, pby - ph - pw * .8, 1, px, pby - ph - pw * .5, pw);
+  gr.addColorStop(0, '#fff8d0'); gr.addColorStop(.5, '#ffc928'); gr.addColorStop(1, '#a86e00');
+  x.fillStyle = gr; x.beginPath(); x.arc(px, pby - ph - pw * .5, pw, 0, TAU); x.fill();
+  // wooden sign
+  x.save(); x.translate(px + pw / 2, pby - ph * .72); x.rotate(-.06);
+  const sw2 = H * .2, sh2 = H * .055;
+  x.fillStyle = '#5b3518'; x.fillRect(0, -sh2 / 2 - 3, sw2 + 6, sh2 + 6);
+  gr = x.createLinearGradient(0, -sh2 / 2, 0, sh2 / 2); gr.addColorStop(0, '#a5733f'); gr.addColorStop(1, '#7c5128');
+  x.fillStyle = gr; x.fillRect(3, -sh2 / 2, sw2, sh2);
+  x.fillStyle = '#f7fbff'; x.fillRect(0, -sh2 / 2 - 6, sw2 + 6, 7);
+  x.fillStyle = '#fff6e0'; x.font = `700 ${sh2 * .52}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('NORTH POLE', 3 + sw2 / 2, 2);
+  x.restore();
+  x.fillStyle = '#ffffff'; x.beginPath(); x.ellipse(px, pby, pw * 1.8, H * .014, 0, Math.PI, TAU); x.fill();
+  // candy canes poking out of the snow
+  [[.56, .93, 1], [.6, .95, -1], [.9, .92, 1]].forEach(([u, v, s]) => {
+    const cx = W * u, cy = H * v, hh = H * .09;
+    x.lineCap = 'round'; x.lineWidth = H * .014;
+    const path = () => { x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx, cy - hh); x.arc(cx + s * hh * .18, cy - hh, hh * .18, Math.PI, s > 0 ? TAU : 0, s < 0); };
+    x.strokeStyle = '#fff'; path(); x.stroke();
+    x.setLineDash([H * .012, H * .012]); x.lineCap = 'butt'; x.strokeStyle = '#e3122d'; path(); x.stroke(); x.setLineDash([]);
+  });
+  return c;
+}
+const NP = { sky: null, land: null, lights: null, w: 0, h: 0, puffs: [] };
+function buildNorthPole() {
+  NP.lights = { bulbs: [], smoke: null, star: null };
+  NP.sky = paintSky(); NP.land = paintLand(NP.lights); NP.w = W; NP.h = H; NP.puffs = [];
+}
+function drawNorthPole(t, dt) {
+  if (!NP.land || NP.w !== W || NP.h !== H) buildNorthPole();
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.drawImage(NP.sky, 0, 0, W, H);
+  // northern lights
+  g.globalCompositeOperation = 'lighter';
+  const N = 110;
+  for (const [strip, base, amp, sp, alpha] of [[auroraStrip, .1, .05, .25, .5], [auroraStrip2, .05, .04, -.18, .32]]) {
+    for (let i = 0; i < N; i++) {
+      const u = i / N;
+      const y = H * (base + amp * Math.sin(u * 5 + t * sp) + amp * .5 * Math.sin(u * 13 - t * sp * 1.7));
+      const hh = H * (.2 + .07 * Math.sin(u * 7 + t * .4));
+      g.globalAlpha = alpha * (.45 + .55 * Math.sin(u * 9 + t * .6) ** 2) * Math.sin(u * Math.PI);
+      g.drawImage(strip, u * W, y, W / N + 1.5, hh);
+    }
+  }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.drawImage(NP.land, 0, 0, W, H);
+  // chimney smoke
+  const s = NP.lights.smoke;
+  if (s) {
+    if (Math.random() < dt * 4) NP.puffs.push({ x: s.x, y: s.y, r: H * .012, life: 4 });
+    for (let i = NP.puffs.length - 1; i >= 0; i--) {
+      const p = NP.puffs[i]; p.life -= dt; p.y -= H * .025 * dt; p.x += H * .012 * dt; p.r += H * .01 * dt;
+      if (p.life <= 0) { NP.puffs.splice(i, 1); continue; }
+      g.globalAlpha = Math.min(1, p.life / 4) * .35;
+      g.drawImage(softSprite(215, 15, 88), p.x - p.r, p.y - p.r, p.r * 2, p.r * 2);
+    }
+    g.globalAlpha = 1;
+  }
+  // twinkling bulbs + star
+  g.globalCompositeOperation = 'lighter';
+  NP.lights.bulbs.forEach((b, i) => {
+    const tw = .65 + .35 * Math.sin(t * 2.3 + i * 1.7);
+    dot(b.h, b.x, b.y, b.r * 4.5 * tw, .7 * tw);
+    dot(b.h, b.x, b.y, b.r * 1.4, 1, 100, 80);
+  });
+  const st = NP.lights.star;
+  if (st) {
+    dot(48, st.x, st.y, st.r * 3 * (.9 + .1 * Math.sin(t * 3)), .8);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    g.fillStyle = '#ffd84a'; g.beginPath();
+    for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, r = i % 2 ? st.r * .45 : st.r; g.lineTo(st.x + Math.cos(a) * r, st.y + Math.sin(a) * r); }
+    g.closePath(); g.fill();
+  }
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+}
+
+/* ---------- print a photo (one landscape page, photo-booth card) ---------- */
+function printPhoto(cvs) {
+  const url = cvs.toDataURL('image/jpeg', .92);
+  const day = new Date().toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' });
+  const f = document.createElement('iframe');
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(f);
+  const d = f.contentDocument, wide = cvs.width >= cvs.height;
+  d.open();
+  d.write(`<!DOCTYPE html><html><head><title>Christmas photo</title><style>
+    @page { size: ${wide ? 'landscape' : 'portrait'}; margin: 10mm; }
+    html, body { margin: 0; height: 100%; }
+    body { display: flex; align-items: center; justify-content: center; font-family: "Fredoka", "Trebuchet MS", sans-serif; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .card { border: 2px solid #c8102e; border-radius: 6mm; padding: 6mm 6mm 4mm; text-align: center; max-width: 100%; }
+    img { display: block; max-width: 100%; max-height: ${wide ? 150 : 225}mm; border-radius: 3mm; }
+    h1 { margin: 4mm 0 0; font-size: 26pt; color: #c8102e; }
+    p { margin: 1mm 0 0; font-size: 11pt; color: #1d6a3a; }
+  </style></head><body><div class="card"><img id="ph" src="${url}"><h1>Merry Christmas!</h1><p>${day} · steamlab.fun</p></div></body></html>`);
+  d.close();
+  const go = () => {
+    f.contentWindow.focus(); f.contentWindow.print();
+    setTimeout(() => f.remove(), 60000);
+  };
+  const im = d.getElementById('ph');
+  if (im.complete) setTimeout(go, 50); else im.onload = go;
+}
+
 /* ---------- Christmas Dress-Up ---------- */
 const skinCanvas = document.createElement('canvas'); skinCanvas.width = skinCanvas.height = 4;
 const skinCtx = skinCanvas.getContext('2d', { willReadFrequently: true });
@@ -1442,15 +1815,27 @@ function drawReindeer(p, F, t) {
 }
 const LOOKS = { elf: drawElf, reindeer: drawReindeer, santa: drawSanta };
 EXP.xmas = {
-  title: 'Christmas Dress-Up', camFull: true, look: store.get('xm_look', 'elf'),
+  title: 'Christmas Dress-Up', camFull: true, wantSeg: true, look: store.get('xm_look', 'elf'), bg: store.get('xm_bg', 'pole'),
   start() {
     this.snow = Array.from({ length: Math.round(W * H / 16000) }, () => this.flake(true));
     this.photo = null; this.controls(); this.skinT = 0;
+    if (this.bg === 'pole') initSeg();
+  },
+  drawScene(t, dt) {
+    if (this.bg !== 'pole') return false;
+    drawNorthPole(t, dt);
+    if (camOK && video.readyState >= 2) {
+      if (maskReady && segState === 'ready') drawCutout();
+      else { g.save(); g.globalAlpha = .9; flipX(); const m = camMap(); g.drawImage(video, m.ox, m.oy, m.dw, m.dh); g.restore(); g.globalAlpha = 1; }
+    }
+    return true;
   },
   flake(any) { return { x: Math.random() * W, y: any ? Math.random() * H : -10, r: rand(.3, 1) ** 2 * H * .007 + 1, sp: rand(.04, .1) * H, ph: rand(0, TAU) }; },
-  resize() { this.start(); },
+  resize() { this.start(); NP.land = null; },
   controls() {
     setControls([
+      { label: 'Scene', opts: [['pole', 'North Pole'], ['room', 'Our room']], val: this.bg,
+        set: v => { this.bg = v; store.set('xm_bg', v); if (v === 'pole') initSeg(); } },
       { label: 'Turn into', opts: [['elf', 'Elves'], ['reindeer', 'Reindeer'], ['santa', 'Santa'], ['mix', 'Mix']], val: this.look,
         set: v => { this.look = v; store.set('xm_look', v); sfx.sleighOn(); } },
       { button: '📸 Take a photo', on: () => this.takePhoto() }
@@ -1463,6 +1848,7 @@ EXP.xmas = {
       f.y += f.sp * dt; f.x += Math.sin(t * .8 + f.ph) * H * .015 * dt;
       if (f.y > H + 10) Object.assign(f, this.flake(false));
     }
+    if (this.bg === 'pole') segmentFrame(performance.now());
     this.skinT -= dt;
     if (this.skinT <= 0) { this.skinT = .7; for (const p of people) if (!p.touch) sampleSkin(p); }
     for (const h of allHands()) if (Math.hypot(h.vx, h.vy) > H * 1.2 && Math.random() < .5) burst(h.x, h.y, rand(40, 60), 2, H * .15, H * .012, .8, H * .1, 0);
@@ -1517,6 +1903,7 @@ EXP.xmas = {
       ph.img = c; ph.st = 'show'; ph.t = 8; ph.age = 0;
       sfx.whoosh(); INST.sleigh();
       setControls([
+        { button: '🖨️ Print photo', on: () => printPhoto(ph.img) },
         { button: '💾 Save photo', on: () => { const a = document.createElement('a'); a.href = ph.img.toDataURL('image/png'); a.download = 'christmas-photo.png'; a.click(); } },
         { button: 'Back to the camera', on: () => { this.photo = null; this.controls(); } }
       ]);
@@ -1677,6 +2064,9 @@ $('#hubFull').onclick = $('#fullBtn').onclick = toggleFull;
 const CAMLBL = { off: 'Camera hidden', dim: 'Camera dim', on: 'Camera on' };
 function paintCamBtn() { $('#camBtn').innerHTML = ICON.cam + CAMLBL[camView]; }
 paintCamBtn();
+function paintMirBtn() { $('#mirBtn').innerHTML = '<svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M12 3v18"/><path d="M9 7L4 12l5 5z"/><path d="M15 7l5 5-5 5z"/></svg>' + (mirror ? 'Mirror on' : 'Mirror off'); }
+paintMirBtn();
+$('#mirBtn').onclick = () => { mirror = !mirror; store.set('mirror', mirror ? 'on' : 'off'); paintMirBtn(); bodies = []; };
 $('#camBtn').onclick = () => { camView = { off: 'dim', dim: 'on', on: 'off' }[camView]; store.set('camview2', camView); paintCamBtn(); };
 
 function paintStatus() {
@@ -1734,7 +2124,7 @@ if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
   const id = location.hash.slice(1); setTimeout(() => open(id), 50);
 }
-window.__motionlab = { get people() { return people; }, open, close, EXP, Music };
+window.__motionlab = { get people() { return people; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
 </script>
 </body>
 </html>
