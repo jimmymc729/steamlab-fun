@@ -464,8 +464,8 @@ async function initPose() {
 const HUES = [188, 322, 52, 128, 268, 18, 220, 95];
 let bodies = [], nextId = 1;
 const KEY = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26];
-const HOLD = 1.5;                                   // seconds a missed person stays on screen
-const lostFade = p => p.lost ? clamp((HOLD - p.lost) / .5, 0, 1) : 1;
+const HOLD = 1.0;                                   // seconds a missed person stays on screen
+const lostFade = p => p.lost ? clamp((HOLD - p.lost) / .4, 0, 1) : 1;
 function makeBody(c) {
   const p = { id: nextId++, hue: HUES[(nextId - 2) % HUES.length], pts: c.pts.map(q => ({ ...q })), sc: c.sc, cx: c.cx, cy: c.cy,
     motion: 0, lost: 0, hands: [], age: 0, prevHands: {}, raw: c.raw };
@@ -1345,16 +1345,17 @@ function onMask(res) {
   // the whole-body model's first mask is "background"; the small model's may be either way round
   let flip = segModel && segModel.bgClass;
   if (!flip && !(segModel && segModel.bgClass)) flip = (a[0] + a[w - 1] + a[w * 2 + 2] + a[w * 3 - 3]) / 4 > .5;
-  const usePose = performance.now() - poseGridAt < 400, d = maskImg.data;
+  const usePose = performance.now() - poseGridAt < 150, d = maskImg.data;
   for (let y = 0; y < GH; y++) {
     const row = Math.min(h - 1, Math.floor((y + .5) * h / GH)) * w;
     for (let x = 0; x < GW; x++) {
       const k = y * GW + x;
       let c = a[row + Math.min(w - 1, Math.floor((x + .5) * w / GW))];
       if (flip) c = 1 - c;
-      if (usePose && poseGrid[k] > c) c = poseGrid[k];
+      // the tracker's outline only fills in the middle of a child, its soft rim is left out so no room shows round them
+      if (usePose) { const pc = (poseGrid[k] - .65) / .25; if (pc > c) c = pc > 1 ? 1 : pc; }
       // show a child at once, let go of them a little more slowly so a still child never flickers out
-      const pv = maskPrev[k], v = c >= pv ? pv * .3 + c * .7 : pv * .7 + c * .3;
+      const pv = maskPrev[k], v = c >= pv ? pv * .25 + c * .75 : pv * .35 + c * .65;   // let go quickly too, so nothing trails behind
       maskPrev[k] = v; d[k * 4 + 3] = v * 255;
     }
   }
