@@ -880,7 +880,9 @@ EXP.paint = {
   makeLayer() { this.layer = document.createElement('canvas'); this.layer.width = cv.width; this.layer.height = cv.height; this.lg = this.layer.getContext('2d'); this.lg.setTransform(DPR, 0, 0, DPR, 0, 0); },
   clearLayer() { if (this.lg) { this.lg.save(); this.lg.setTransform(1, 0, 0, 1, 0, 0); this.lg.clearRect(0, 0, this.layer.width, this.layer.height); this.lg.restore(); } },
   resize() { this.makeLayer(); this.trails.clear(); },
-  life() { return this.mode === 'short' ? 1 : 2.6; },
+  life() { return this.mode === 'short' ? 2.5 : 8; },
+  // stays at full brightness for most of its life, then fades out over the last part
+  fade(f) { return f >= .35 ? 1 : (f / .35) ** 1.5; },
   update(dt, t) {
     const seen = new Set();
     for (const h of allHands()) {
@@ -889,14 +891,20 @@ EXP.paint = {
       if (!tr) { tr = { pts: [], hue: h.p.hue + h.side * 40 }; this.trails.set(h.key, tr); }
       const last = tr.pts[tr.pts.length - 1];
       const sp = Math.hypot(h.vx, h.vy);
-      const w = clamp(H * .006 + sp * .0035, H * .006, H * .028);
+      // steady the hand: slow hands are smoothed a lot (no camera jitter), fast hands a little (no lag)
+      if (tr.sx === undefined || !last || last.brk) { tr.sx = h.x; tr.sy = h.y; }
+      else { const k = 1 - Math.exp(-dt * clamp(9 + sp / H * 14, 9, 40)); tr.sx += (h.x - tr.sx) * k; tr.sy += (h.y - tr.sy) * k; }
+      const hx = tr.sx, hy = tr.sy;
+      const w = clamp(H * .009 + sp * .004, H * .009, H * .034);
       const hue = (tr.hue + t * 50) % 360;
-      if (!last || last.brk || Math.hypot(h.x - last.x, h.y - last.y) > 2) {
+      if (!last || last.brk || Math.hypot(hx - last.x, hy - last.y) > Math.max(3, H * .005)) {
         const jump = last && !last.brk && Math.hypot(h.x - last.x, h.y - last.y) > H * .3;
         if (jump) tr.pts.push({ brk: true, t });
         const pw = last && !last.brk && !jump ? lerp(last.w, w, .35) : w;
-        const np = { x: h.x, y: h.y, t, w: pw, hue };
-        if (this.mode === 'stay' && last && !last.brk && !jump) this.paintSeg(last, np);
+        if (jump) { tr.sx = h.x; tr.sy = h.y; }
+        const np = { x: jump ? h.x : hx, y: jump ? h.y : hy, t, w: pw, hue };
+        const prev = tr.pts[tr.pts.length - 2];
+        if (this.mode === 'stay' && last && !last.brk && !jump) this.paintSeg(prev && !prev.brk ? prev : last, last, np);
         tr.pts.push(np);
       }
       if (sp > H * 1.4 && Math.random() < .6) burst(h.x, h.y, hue, 1, H * .15, H * .012, .7, H * .1);
@@ -908,36 +916,65 @@ EXP.paint = {
       if (!tr.pts.length && !seen.has(k)) this.trails.delete(k);
     }
   },
-  paintSeg(a, b) {
-    const x = this.lg; x.globalCompositeOperation = 'lighter'; x.lineCap = 'round';
-    x.strokeStyle = `hsla(${b.hue},100%,60%,.10)`; x.lineWidth = b.w * 3.2;
-    x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke();
-    x.strokeStyle = `hsla(${b.hue},100%,70%,.75)`; x.lineWidth = b.w;
-    x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke();
-    x.strokeStyle = `hsla(${b.hue},100%,92%,.5)`; x.lineWidth = b.w * .35;
-    x.beginPath(); x.moveTo(a.x, a.y); x.lineTo(b.x, b.y); x.stroke();
+  paintSeg(a0, a1, b) {
+    // a curve from the middle of the last piece to the middle of this one, bending through the last point
+    // flat ends: the pieces meet exactly in line, and round ends would overlap into beads
+    const x = this.lg; x.globalCompositeOperation = 'source-over'; x.lineCap = 'butt'; x.lineJoin = 'round';
+    const a = { x: (a0.x + a1.x) / 2, y: (a0.y + a1.y) / 2 }, m = { x: (a1.x + b.x) / 2, y: (a1.y + b.y) / 2 };
+    const seg = () => { x.beginPath(); x.moveTo(a.x, a.y); x.quadraticCurveTo(a1.x, a1.y, m.x, m.y); x.stroke(); };
+    x.strokeStyle = `hsla(${b.hue},100%,55%,.1)`; x.lineWidth = b.w * 5; seg();
+    x.strokeStyle = `hsla(${b.hue},100%,60%,.35)`; x.lineWidth = b.w * 2.2; seg();
+    x.strokeStyle = `hsl(${b.hue},100%,64%)`; x.lineWidth = b.w * 1.15; seg();
+    x.strokeStyle = `hsla(${b.hue},100%,93%,.95)`; x.lineWidth = b.w * .45; seg();
   },
   draw(t) {
     for (const p of people) drawBody(p, .3);
     g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
     if (this.mode === 'stay') { g.globalAlpha = 1; g.drawImage(this.layer, 0, 0, W, H); }
     else {
-      const L = this.life();
-      for (const tr of this.trails.values()) {
-        const P = tr.pts;
-        for (let pass = 0; pass < 3; pass++) {
-          for (let i = 1; i < P.length; i++) {
-            const a = P[i - 1], b = P[i];
-            if (a.brk || b.brk) continue;
-            const f = 1 - (t - b.t) / L; if (f <= 0) continue;
-            const e = f * f;
-            if (pass === 0) { g.globalAlpha = .12 * e; g.strokeStyle = `hsl(${b.hue},100%,60%)`; g.lineWidth = b.w * 3.4 * (.6 + .4 * f); }
-            else if (pass === 1) { g.globalAlpha = .8 * e; g.strokeStyle = `hsl(${b.hue},100%,68%)`; g.lineWidth = b.w * (.5 + .5 * f); }
-            else { g.globalAlpha = .55 * e; g.strokeStyle = `hsl(${b.hue},100%,92%)`; g.lineWidth = b.w * .35 * (.5 + .5 * f); }
-            g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(b.x, b.y); g.stroke();
+      const L = this.life(), x = this.lg;
+      // paint every trail onto its own layer first: crossings stay colourful instead of piling up to white
+      this.clearLayer();
+      x.globalCompositeOperation = 'source-over'; x.lineCap = 'round'; x.lineJoin = 'round';
+      for (let pass = 0; pass < 4; pass++) {
+        for (const tr of this.trails.values()) {
+          const P = tr.pts;
+          // each unbroken run is one smooth curve (a curve through the middles of its pieces, bending at each point).
+          // It is drawn in short chunks so older parts can fade; chunks meet end to end with the same direction, so no seams
+          let r0 = 0;
+          while (r0 < P.length) {
+            if (P[r0].brk) { r0++; continue; }
+            let r1 = r0; while (r1 + 1 < P.length && !P[r1 + 1].brk) r1++;
+            const n = r1 - r0 + 1;
+            if (n >= 2) {
+              const M = q => ({ x: (P[q].x + P[q + 1].x) / 2, y: (P[q].y + P[q + 1].y) / 2 });
+              // pieces: k = r0 .. r1-1, piece k runs from (k === r0 ? P[r0] : mid(k-1)) to (k === r1-1 ? P[r1] : mid(k)), bending at P[k] (not for the first)
+              for (let c = r0; c < r1; c += 6) {
+                const ce = Math.min(r1, c + 6), mid = P[Math.min(r1, c + 3)], f = 1 - (t - mid.t) / L;
+                if (f <= 0) continue;
+                const e = this.fade(f), thin = .7 + .3 * e;
+                // wide soft glow, a brighter glow close in, the coloured line, then a hot white centre
+                if (pass === 0) { x.globalAlpha = .18 * e; x.strokeStyle = `hsl(${mid.hue},100%,55%)`; x.lineWidth = mid.w * 5 * thin; }
+                else if (pass === 1) { x.globalAlpha = .45 * e; x.strokeStyle = `hsl(${mid.hue},100%,60%)`; x.lineWidth = mid.w * 2.2 * thin; }
+                else if (pass === 2) { x.globalAlpha = e; x.strokeStyle = `hsl(${mid.hue},100%,64%)`; x.lineWidth = mid.w * 1.15 * thin; }
+                else { x.globalAlpha = .95 * e; x.strokeStyle = `hsl(${mid.hue},100%,93%)`; x.lineWidth = mid.w * .45 * thin; }
+                // round ends only at the very start and end of the run
+                x.lineCap = (c === r0 || ce === r1) ? 'round' : 'butt';
+                x.beginPath();
+                const st = c === r0 ? P[r0] : M(c - 1); x.moveTo(st.x, st.y);
+                for (let k = c; k < ce; k++) {
+                  const end = k === r1 - 1 ? P[r1] : M(k);
+                  if (k === r0) x.lineTo(end.x, end.y); else x.quadraticCurveTo(P[k].x, P[k].y, end.x, end.y);
+                }
+                x.stroke();
+              }
+            }
+            r0 = r1 + 1;
           }
         }
       }
+      x.globalAlpha = 1;
+      g.globalAlpha = 1; g.drawImage(this.layer, 0, 0, W, H);
     }
     g.globalAlpha = 1;
     for (const p of people) {
