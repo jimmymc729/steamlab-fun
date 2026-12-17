@@ -1,6 +1,13 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+<!-- Google tag (Analytics: STEAMLab Fun) -->
+<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TWNTDQ7W"></script>
+<script>
+  window.dataLayer = window.dataLayer || [];
+  function gtag(){dataLayer.push(arguments);}
+  gtag('js', new Date());
+</script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>STEAMLab Fun | Move your body to play</title>
@@ -3091,6 +3098,8 @@ function open(id) {
   $('#title').textContent = cur.title;
   cur.start();
   location.hash = id;
+  // Analytics: which activity was opened (counts only, no camera data ever leaves the computer)
+  if (window.gtag) window.gtag('event', 'open_activity', { activity: id, activity_name: cur.title });
 }
 function close() {
   if (!cur) return;
