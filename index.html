@@ -1639,7 +1639,8 @@ function paintSnowField() {
 EXP.snowball = {
   title: 'Snowball Fight', camFull: true, wantSeg: true,
   mode: store.get('sb_mode', 'targets'), scoop: store.get('sb_scoop', 'scoop'), back: store.get('sb_back', 'on'),
-  roundLen: store.get('sb_round', '1'), line: store.get('sb_line', 'on'),
+  roundLen: store.get('sb_round', '1'), line: store.get('sb_line', 'on'), pace: store.get('sb_pace', 'calm'),
+  slow() { return this.pace === 'lively' ? 1 : 1.7; },   // how much longer the waits are in the calm game
   start() {
     this.hs = new Map(); this.balls = []; this.inc = []; this.splats = new Map(); this.screen = []; this.bits = []; this.chunks = [];
     this.men = []; this.pens = []; this.flake = null; this.flakeT = rand(8, 14); this.manT = 0; this.penT = 1.2; this.backT = rand(5, 8);
@@ -1655,6 +1656,8 @@ EXP.snowball = {
         set: v => { this.mode = v; store.set('sb_mode', v); this.reset(); } },
       { label: 'Snowballs', opts: [['scoop', 'Scoop them from the snow'], ['ready', 'Always ready']], val: this.scoop,
         set: v => { this.scoop = v; store.set('sb_scoop', v); } },
+      { label: 'Game speed', opts: [['calm', 'Calm'], ['lively', 'Lively']], val: this.pace,
+        set: v => { this.pace = v; store.set('sb_pace', v); } },
       { label: 'Aim line', opts: [['off', 'Off'], ['on', 'On']], val: this.line,
         set: v => { this.line = v; store.set('sb_line', v); } },
       { label: 'Penguins throw back', opts: [['off', 'Off'], ['on', 'On']], val: this.back,
@@ -1751,18 +1754,19 @@ EXP.snowball = {
   },
   manSpot(m) { return { x: m.x, y: m.y - m.h * .5, r: m.h * .36 }; },
   /* ---- the throw ---- */
-  speed() { return this.mode === 'teams' ? H * 2.5 : H * 2.25; },
-  grav() { return this.mode === 'teams' ? H * .85 : H * 2.1; },
+  // snowballs float rather than zip, so children can watch them fly (the same arcs as before, just slower)
+  speed() { return this.mode === 'teams' ? H * 1.9 : H * 1.6; },
+  grav() { return this.mode === 'teams' ? H * .49 : H * 1.06; },
   // in the far-away game the snowball flies off into the field, so its path on screen shrinks with distance (a lob that drops onto the snow)
   ballAt(b, tt) {
-    const f = this.mode === 'teams' ? 1 : 1 / (1 + tt * 1.5);
+    const f = this.mode === 'teams' ? 1 : 1 / (1 + tt * 1.07);
     return { x: b.x0 + b.dx * b.sp * tt * f, y: b.y0 + (b.dy * b.sp * tt + .5 * b.g * tt * tt) * f, r: this.ballR(b.r0, tt) };
   },
-  ballR(r0, tt) { return this.mode === 'teams' ? r0 : r0 / (1 + tt * 1.5); },
-  life() { return this.mode === 'teams' ? 1.7 : 1.15; },
+  ballR(r0, tt) { return this.mode === 'teams' ? r0 : r0 / (1 + tt * 1.07); },
+  life() { return this.mode === 'teams' ? 2.2 : 1.6; },
   slack() { return this.line === 'on' ? H * .02 : 0; },
   // snowmen and penguins are far off across the field: a snowball has to fly a moment before it can reach them
-  reach() { return this.mode === 'teams' ? 0 : .16; },
+  reach() { return this.mode === 'teams' ? 0 : .22; },
   targets() {
     const out = [];
     if (this.mode !== 'teams') {
@@ -1785,6 +1789,17 @@ EXP.snowball = {
     return { b, end: T, hit: null };
   },
   kids() { return people.filter(p => !p.touch && !p.lost && p.pts); },
+  // hands for this game: kept even when the camera is unsure of a wrist (a throwing hand is often blurred)
+  handsOf(p) {
+    const out = [];
+    for (const [w, ix, side] of [[15, 19, 0], [16, 20, 1]]) {
+      const a = p.pts[w], b = p.pts[ix];
+      if (!a || a.v < .08) continue;
+      const ok = b && b.v > .08, x = ok ? a.x + (b.x - a.x) * .55 : a.x, y = ok ? a.y + (b.y - a.y) * .55 : a.y;
+      out.push({ x, y, side, key: p.id + ':' + side, r: clamp(p.sc * .32, H * .026, H * .07) });
+    }
+    return out;
+  },
   /* A throw at the board with no aim line: send it at whatever is in front of the child,
      leaning the way the hand swung. Finds the launch angle that hits it, so a good throw lands. */
   autoAim(p, x0, y0, lean) {
@@ -1792,14 +1807,13 @@ EXP.snowball = {
     let cands = teams
       ? this.kids().filter(k => k.id !== p.id && this.teamOf(k) !== this.teamOf(p)).map(k => ({ x: k.cx, y: k.cy + k.sc * .45, r: k.sc * .35 }))
       : this.targets().map(o => ({ x: o.x, y: o.y, r: o.r }));
-    cands = cands.filter(o => Math.abs(o.x - bias) < W * .3);
     if (!cands.length) {
       const side = teams ? (this.teamOf(p) === 'L' ? 1 : -1) : clamp(lean * 1.6, -.7, .7);
       const v = { x: teams ? side * .95 : side, y: teams ? -.3 : -.75 }, l = Math.hypot(v.x, v.y);
       return { dir: { x: v.x / l, y: v.y / l } };
     }
     const o = cands.sort((a, b) => Math.abs(a.x - bias) - Math.abs(b.x - bias))[0];
-    const tx = o.x + rand(-.5, .5) * o.r, ty = o.y + rand(-.5, .5) * o.r, sgn = tx >= x0 ? 1 : -1;
+    const tx = o.x + rand(-.25, .25) * o.r, ty = o.y + rand(-.25, .25) * o.r, sgn = tx >= x0 ? 1 : -1;
     let best = null, bd = 1e9;
     for (let a = -88; a <= 30; a += 2) {
       const r = a * D2R, b = { x0, y0, dx: Math.cos(r) * sgn, dy: Math.sin(r), sp: this.speed(), g: this.grav(), r0: H * .03 };
@@ -1914,7 +1928,7 @@ EXP.snowball = {
         const used = this.men.filter(m => m.st !== 'gone').map(m => m.x), free = this.slots.filter(x => !used.includes(x) && x !== this.lastSlot);
         const x = free[Math.floor(Math.random() * free.length)];
         if (x !== undefined) { this.men.push(this.makeMan(x)); this.lastSlot = x; }
-        this.manT = rand(.8, 1.6);
+        this.manT = rand(.8, 1.6) * this.slow();
       }
       this.men = this.men.filter(m => m.st !== 'gone');
       for (const m of this.men) {
@@ -1925,16 +1939,16 @@ EXP.snowball = {
       }
       this.penT -= dt;
       const up = this.pens.filter(p => p.st !== 'hidden').length;
-      if (this.penT <= 0 && up < 2) {
+      if (this.penT <= 0 && up < (this.pace === 'lively' ? 2 : 1)) {
         const hid = this.pens.filter(p => p.st === 'hidden');
-        if (hid.length) { const p = hid[Math.floor(Math.random() * hid.length)]; p.st = 'rise'; p.t = 0; p.stay = rand(2.4, 3.6); p.snow = 0; p.look = rand(-1, 1); }
-        this.penT = rand(1, 2.4);
+        if (hid.length) { const p = hid[Math.floor(Math.random() * hid.length)]; p.st = 'rise'; p.t = 0; p.stay = rand(2.4, 3.6) * Math.sqrt(this.slow()); p.snow = 0; p.look = rand(-1, 1); }
+        this.penT = rand(1, 2.4) * this.slow();
       }
       // a penguin throws one back now and then
       this.backT -= dt;
       if (this.back === 'on' && this.backT <= 0 && kids.length) {
         const ready = this.pens.filter(p => p.st === 'up');
-        if (ready.length) { const p = ready[Math.floor(Math.random() * ready.length)], kid = kids[Math.floor(Math.random() * kids.length)]; p.st = 'wind'; p.t = 0; p.aim = kid.id; this.backT = rand(6, 10); }
+        if (ready.length) { const p = ready[Math.floor(Math.random() * ready.length)], kid = kids[Math.floor(Math.random() * kids.length)]; p.st = 'wind'; p.t = 0; p.aim = kid.id; this.backT = rand(6, 10) * this.slow(); }
         else this.backT = .5;
       }
       for (const p of this.pens) {
@@ -1942,13 +1956,14 @@ EXP.snowball = {
         if (p.st === 'rise') { p.pop = Math.min(1, p.pop + dt * 5); if (p.pop >= 1) { p.st = 'up'; p.t = 0; sbSfx.squeak(); } }
         else if (p.st === 'up') { if (p.t > p.stay) { p.st = 'down'; } }
         else if (p.st === 'wind') {
-          if (p.t > .75) {
+          if (p.t > (this.pace === 'lively' ? .75 : 1.2)) {
             const kid = kids.find(k => k.id === p.aim);
             if (kid) {
               const c = kid.pts[0].v > .4 ? { x: (kid.pts[0].x + kid.cx) / 2, y: (kid.pts[0].y + kid.cy) / 2 } : { x: kid.cx, y: kid.cy };
               const s = this.penSpot(p);
-              this.inc.push({ x0: s.x + this.penH() * .3, y0: s.y - this.penH() * .35, tx: c.x + rand(-.15, .15) * kid.sc, ty: c.y + rand(-.1, .2) * kid.sc, u: 0, T: 1.45, kid: kid.id, rot: rand(0, TAU) });
-              sbSfx.incoming(1.45);
+              const fT = this.pace === 'lively' ? 1.45 : 2.2;
+              this.inc.push({ x0: s.x + this.penH() * .3, y0: s.y - this.penH() * .35, tx: c.x + rand(-.15, .15) * kid.sc, ty: c.y + rand(-.1, .2) * kid.sc, u: 0, T: fT, kid: kid.id, rot: rand(0, TAU) });
+              sbSfx.incoming(fT);
             }
             p.st = 'up'; p.t = 0; p.stay = 1.1;
           }
@@ -1959,7 +1974,7 @@ EXP.snowball = {
     this.flakeT -= dt;
     if (!this.flake && this.flakeT <= 0 && (!teams || T.phase === 'play')) {
       const left = Math.random() < .5;
-      this.flake = { x: left ? -H * .05 : W + H * .05, y0: H * rand(.16, .3), y: 0, vx: (left ? 1 : -1) * W / rand(6, 8), r: H * .045, t: 0, ph: rand(0, TAU) };
+      this.flake = { x: left ? -H * .05 : W + H * .05, y0: H * rand(.16, .3), y: 0, vx: (left ? 1 : -1) * W / (rand(6, 8) * this.slow()), r: H * .045, t: 0, ph: rand(0, TAU) };
     }
     if (this.flake) {
       const f = this.flake; f.t += dt; f.x += f.vx * dt; f.y = f.y0 + Math.sin(f.t * 1.6 + f.ph) * H * .04;
@@ -1969,19 +1984,31 @@ EXP.snowball = {
     const seen = new Set();
     for (const p of people) {
       if (p.lost) continue;
-      for (const h of p.hands) {
-        seen.add(h.key);
-        let s = this.hs.get(h.key); if (!s) { s = { cd: 0, ball: this.scoop === 'ready' ? 1 : 0, k: 0, crunch: 0, aimT: -9 }; this.hs.set(h.key, s); }
-        s.cd -= dt;
-        const sp = Math.hypot(h.vx, h.vy);
-        if (p.touch) {
+      if (p.touch) {
+        for (const h of p.hands) {
+          seen.add(h.key);
+          let s = this.hs.get(h.key); if (!s) { s = { cd: 0, ball: 1, hist: [] }; this.hs.set(h.key, s); }
+          s.cd -= dt; s.gone = 0;
+          const sp = Math.hypot(h.vx, h.vy);
           // the board: flick to throw, tap a target to hit it
           if (canThrow && s.cd <= 0 && sp > H * 1.6) { this.throwBall(p, h, h.vx / sp, h.vy / sp, t); s.cd = .3; }
           for (const o of this.targets()) if (Math.hypot(h.x - o.x, h.y - o.y) < o.r + h.r * .6) this.hitTarget(o, h.x, h.y, t, teams ? this.teamOf(p) : null);
-          continue;
         }
-        const kv = 1 - Math.exp(-dt * 16);
-        s.vx = s.vx === undefined ? h.vx : lerp(s.vx, h.vx, kv); s.vy = s.vy === undefined ? h.vy : lerp(s.vy, h.vy, kv);
+        continue;
+      }
+      const hands = this.handsOf(p); p.sbHands = hands;
+      const sh0 = p.pts[11], sh1 = p.pts[12];
+      for (const h of hands) {
+        seen.add(h.key);
+        let s = this.hs.get(h.key);
+        if (!s) { s = { cd: 0, ball: this.scoop === 'ready' ? 1 : 0, crunch: 0, aimT: -9, hist: [], upT: -9, holdT: 0 }; this.hs.set(h.key, s); }
+        s.cd -= dt; s.gone = 0;
+        // where the hand was a moment ago: movement is measured over a short window, so it works at any camera speed
+        s.hist.push({ t, x: h.x, y: h.y });
+        while (s.hist.length > 1 && t - s.hist[0].t > .45) s.hist.shift();
+        const ref = s.hist.find(e => t - e.t <= .2) || s.hist[s.hist.length - 1];
+        const mx = h.x - ref.x, my = h.y - ref.y, D = Math.hypot(mx, my), span = t - ref.t, sp = span > .03 ? D / span : 0;
+        const sh = h.side ? sh1 : sh0, shY = sh && sh.v > .2 ? sh.y : p.cy;
         // making a snowball
         if (s.ball < 1) {
           if (this.scoop === 'ready') { s.ball = Math.min(1, s.ball + dt / .45); if (s.ball >= 1) sbSfx.pat(); }
@@ -1993,7 +2020,7 @@ EXP.snowball = {
           } else s.ball = Math.max(0, s.ball - dt * .15);
         }
         // aiming: an arm held out to the side with a snowball shows the arc, and the throw follows it
-        const ad = this.armDir(p, h), sh = p.pts[h.side ? 12 : 11];
+        const ad = this.armDir(p, h);
         const out = ad && sh && sh.v > .3 && Math.hypot(h.x - sh.x, h.y - sh.y) > p.sc * .95;
         if (ad && out && Math.abs(ad.x) > .45 && ad.y < .35 && sp < H * .9 && s.ball >= 1) {
           if (t - s.aimT > .5 || s.aimX == null) { s.aimX = ad.x; s.aimY = ad.y; }
@@ -2002,31 +2029,37 @@ EXP.snowball = {
         }
         s.aimOK = s.aimX != null && t - s.aimT < .6;
         s.pred = s.aimOK && sp < H * .9 ? this.predict(h.x, h.y, s.aimX, s.aimY, H * .03, p) : (s.aimOK ? s.pred : null);
-        /* A throw is judged as a whole stroke, from when the hand starts moving fast to when it slows down.
-           Facing the board, an overhand throw looks like: hand up by the head (the wind-up), then a fast push forward and down.
-           So a stroke that ends high after going up is a wind-up (no throw yet), one that dives into the snow is a scoop,
-           and anything else fast enough is the throw. */
-        if (!s.stroke) {
-          if (sp > H * .68) s.stroke = { x0: h.x - h.vx * dt, y0: h.y - h.vy * dt, t0: t, n: 0 };
-        } else {
-          const st = s.stroke; st.n++;
-          if (sp < H * .32 || t - st.t0 > .5) {
-            s.stroke = null;
-            const dx = h.x - st.x0, dy = h.y - st.y0, D = Math.hypot(dx, dy), shY = sh && sh.v > .3 ? sh.y : p.cy;
-            const windUp = dy < -D * .45 && h.y < shY + p.sc * .25;
-            const scoop = dy > D * .6 && h.y > this.scoopLine(p) - p.sc * .3;
-            if (D > p.sc * .8 && !windUp && !scoop && canThrow && s.cd <= 0 && s.ball >= 1) {
-              let dir, x0 = h.x, y0 = h.y, lock;
-              if (s.aimOK) { dir = { x: s.aimX, y: s.aimY }; x0 = s.ax0; y0 = s.ay0; }
-              else ({ dir, lock } = this.autoAim(p, h.x, h.y, dx / D));
-              this.throwBall(p, { x: x0, y: y0 }, dir.x, dir.y, t);
-              s.ball = 0; s.cd = .3; s.aimT = -9; s.aimOK = false; s.pred = null;
-            }
+        /* Holding a snowball, the next real arm move is the throw.
+           - Lifting the hand (standing up from the scoop, winding up) never throws.
+           - With the hand up near the head, a short push forward or down throws.
+           - From lower down, a bigger swing throws (sideways or across).
+           - A fast throw can blur the hand so the camera misses it for a moment: if it comes back somewhere else, that was the throw. */
+        if (h.y < shY + p.sc * .35) s.upT = t;
+        const armed = s.ball >= 1 && canThrow && s.cd <= 0;
+        s.holdT = s.ball >= 1 ? s.holdT + dt : 0;
+        let go = null;
+        if (armed) {
+          const gap = s.lastT != null ? t - s.lastT : 0;
+          if (gap > .07 && gap < .8) {
+            const jx = h.x - s.lastX, jy = h.y - s.lastY, J = Math.hypot(jx, jy);
+            if (J > p.sc * .6 && jy > -J * .5) go = { x: jx, y: jy };
           }
+          const high = t - s.upT < .6, rising = my < -D * .5, diving = my > D * .6 && h.y > this.scoopLine(p) - p.sc * .3;
+          if (!go && !rising && !diving && D > p.sc * (high ? .5 : .9)) go = { x: mx, y: my };
         }
+        if (go) {
+          const L = Math.hypot(go.x, go.y) || 1;
+          let dir, x0 = h.x, y0 = h.y;
+          if (s.aimOK) { dir = { x: s.aimX, y: s.aimY }; x0 = s.ax0; y0 = s.ay0; }
+          else dir = this.autoAim(p, h.x, h.y, go.x / L).dir;
+          this.throwBall(p, { x: x0, y: y0 }, dir.x, dir.y, t);
+          s.ball = 0; s.cd = .3; s.aimT = -9; s.aimOK = false; s.pred = null; s.hist = [{ t, x: h.x, y: h.y }];
+        }
+        s.lastX = h.x; s.lastY = h.y; s.lastT = t;
       }
     }
-    for (const k of this.hs.keys()) if (!seen.has(k)) this.hs.delete(k);
+    // a hand the camera briefly loses keeps its snowball
+    for (const [k, s] of this.hs) if (!seen.has(k)) { s.gone = (s.gone || 0) + dt; if (s.gone > 1.5) this.hs.delete(k); }
     // ---- snowballs in the air
     const tg = this.targets(), sl = this.slack();
     for (let i = this.balls.length - 1; i >= 0; i--) {
@@ -2058,7 +2091,7 @@ EXP.snowball = {
       const b = this.inc[i]; b.u += dt / b.T; b.rot += dt * 6;
       const q = this.incAt(b);
       let blocked = null;
-      if (b.u > .35) for (const p of people) { if (p.lost) continue; for (const h of p.hands) if (Math.hypot(h.x - q.x, h.y - q.y) < q.r + h.r * .9) { blocked = h; break; } if (blocked) break; }
+      if (b.u > .35) for (const p of people) { if (p.lost) continue; for (const h of (p.sbHands || p.hands)) if (Math.hypot(h.x - q.x, h.y - q.y) < q.r + h.r * .9) { blocked = h; break; } if (blocked) break; }
       if (blocked) {
         this.bitsAt(q.x, q.y, 26, H * .6, 1.2); ring(q.x, q.y, 200, q.r, q.r * 3, .35, H * .01); sbSfx.block();
         this.score += 1; this.say('Blocked! +1', q.x, q.y - H * .05, 140, H * .055);
@@ -2115,7 +2148,7 @@ EXP.snowball = {
     }
     for (const f of this.fall) { f.y += f.vy * dt; f.x += Math.sin(t * .8 + f.ph) * H * .012 * dt; if (f.y > H + 5) Object.assign(f, this.flakeNew(false)); }
     // tip for children who have not made a snowball yet
-    const empty = this.scoop === 'scoop' && kids.length && kids.every(p => p.hands.every(h => (this.hs.get(h.key)?.ball || 0) < 1));
+    const empty = this.scoop === 'scoop' && kids.length && kids.every(p => (p.sbHands || p.hands).every(h => (this.hs.get(h.key)?.ball || 0) < 1));
     this.noBallT = empty ? this.noBallT + dt : Math.max(0, this.noBallT - dt * 2);
   },
   incAt(b) {
@@ -2258,7 +2291,7 @@ EXP.snowball = {
     // aiming arcs and held snowballs
     for (const p of people) {
       if (p.lost || p.touch) continue;
-      for (const h of p.hands) {
+      for (const h of (p.sbHands || p.hands)) {
         const s = this.hs.get(h.key); if (!s) continue;
         if (this.line === 'on' && s.pred && s.ball >= 1 && (!teams || this.tm.phase === 'play')) {
           const pr = s.pred, hue = teams ? SB_TEAMS[this.teamOf(p)].hue : (pr.hit ? 135 : 195);
@@ -2280,6 +2313,13 @@ EXP.snowball = {
               for (let i = 0; i < 4; i++) { const a = t * 1.5 + i * Math.PI / 2; g.beginPath(); g.arc(o.x, o.y, R, a, a + .9); g.stroke(); }
             }
           }
+        }
+        if (s.ball >= 1 && t - s.upT < .6 && (!teams || this.tm.phase === 'play')) {
+          // ready to throw: a pulsing ring round the snowball
+          const R = H * .05 * (1 + .12 * Math.sin(t * 10));
+          g.lineWidth = Math.max(2, H * .006);
+          g.strokeStyle = 'rgba(20,35,90,.55)'; g.beginPath(); g.arc(h.x, h.y, R + H * .004, 0, TAU); g.stroke();
+          g.strokeStyle = 'hsl(135,95%,60%)'; g.beginPath(); g.arc(h.x, h.y, R, 0, TAU); g.stroke();
         }
         if (s.ball > 0) {
           const r = H * .03 * (.35 + .65 * s.ball);
@@ -2342,6 +2382,7 @@ EXP.snowball = {
       text(`${Math.round(this.shown)} ${Math.round(this.shown) === 1 ? 'hit' : 'hits'}`, W * .025, H * .12, H * .034, { weight: 600, color: '#ffffff', align: 'left' });
     }
     if (!kids.length && camOK && poseState === 'ready') text('Stand in front of the camera to play', W / 2, H * .9, H * .034, { weight: 600, color: '#ffffff', edge: 'rgba(14,24,70,.8)' });
+    else if (this.noBallT <= 2.5 && [...this.hs.values()].some(s => s.holdT > 4)) text('Lift your snowball up, then throw it!', W / 2, H * .9, H * .036, { weight: 600, color: '#ffffff', edge: 'rgba(14,24,70,.8)', alpha: .8 + .2 * Math.sin(t * 3) });
     else if (this.noBallT > 2.5) text('Reach down to the snow to make a snowball', W / 2, H * .9, H * .036, { weight: 600, color: '#ffffff', alpha: Math.min(1, (this.noBallT - 2.5) * 2) * (.8 + .2 * Math.sin(t * 3)), edge: 'rgba(14,24,70,.8)' });
   }
 };
