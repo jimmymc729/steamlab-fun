@@ -74,6 +74,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .card p{margin-top:6px;padding-right:52px;font-size:clamp(15px,1.15vw,20px);color:var(--dim);line-height:1.3}
 .card.fest{background:linear-gradient(160deg,rgba(120,20,40,.75),rgba(14,60,34,.75));border-color:rgba(255,210,120,.35)}
 .card .tag{position:absolute;top:26px;left:26px;z-index:1;padding:4px 12px;border-radius:999px;background:#d81e33;color:#fff;font-size:15px;font-weight:600;box-shadow:0 0 14px rgba(255,60,80,.6)}
+.card .tag.new{background:linear-gradient(90deg,#7c3aed,#2563eb);box-shadow:0 0 14px rgba(124,58,237,.6)}
 .card .go{position:absolute;right:18px;bottom:20px;width:46px;height:46px;border-radius:50%;display:grid;place-items:center;
   background:linear-gradient(135deg,#5ee7ff,#8a5cff);box-shadow:0 0 20px rgba(110,170,255,.6)}
 .card .go svg{width:22px;height:22px;fill:#fff}
@@ -1717,6 +1718,305 @@ function drawNorthPole(t, dt) {
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
 }
 
+/* ---------- Magic Hands ---------- */
+const MAGIC = {
+  fire:      { name: 'Fire', hue: 22, hue2: 48, grav: -.55 },
+  ice:       { name: 'Ice', hue: 192, hue2: 210, grav: .25 },
+  lightning: { name: 'Lightning', hue: 52, hue2: 275, grav: 0 },
+  rainbow:   { name: 'Rainbow', hue: 0, hue2: 0, grav: 0 }
+};
+const MAGIC_ORDER = ['fire', 'ice', 'lightning', 'rainbow'];
+const magicSfx = {
+  fire() { noise(.38, { vol: .2, type: 'bandpass', freq: 260, to: 1900, q: .8 }); tone(170, .32, { type: 'sawtooth', vol: .07, to: 60, filter: 900 }); },
+  ice() { tone(1760, .22, { type: 'triangle', vol: .08, to: 2637 }); tone(2637, .45, { type: 'sine', vol: .05, at: .05 }); noise(.22, { vol: .05, type: 'highpass', freq: 6500 }); },
+  lightning() { noise(.28, { vol: .22, type: 'highpass', freq: 1400 }); noise(.12, { vol: .12, type: 'bandpass', freq: 4000, at: .05, q: 3 }); tone(90, .3, { type: 'square', vol: .06, to: 40, filter: 600 }); },
+  rainbow() { [0, 4, 7, 12, 16].forEach((s, i) => tone(784 * 2 ** (s / 12), .28, { type: 'triangle', vol: .09, at: i * .035 })); },
+  shatter(gold) {
+    tone(gold ? 1568 : 2200, .16, { type: 'triangle', vol: .09, to: gold ? 2350 : 1300 });
+    noise(.18, { vol: .1, type: 'highpass', freq: 4200 });
+    if (gold) sfx.gold();
+  },
+  charge(k) { tone(260 + k * 900, .09, { type: 'sine', vol: .045 + k * .03 }); },
+  blast() { noise(1, { vol: .38, type: 'lowpass', freq: 1400, to: 70 }); tone(120, .9, { type: 'sine', vol: .32, to: 32 }); tone(240, .5, { type: 'triangle', vol: .08, to: 60, at: .02 }); }
+};
+// glassy crystal targets, drawn once per colour
+const gemCache = new Map();
+function gemSprite(hue, gold) {
+  const k = hue + (gold ? 'g' : '');
+  if (gemCache.has(k)) return gemCache.get(k);
+  const c = document.createElement('canvas'); c.width = c.height = 256;
+  const x = c.getContext('2d'); x.translate(128, 128);
+  if (gold) {
+    // five-point star
+    const star = (R, r) => { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r : R; x.lineTo(Math.cos(a) * q, Math.sin(a) * q); } x.closePath(); };
+    let gr = x.createRadialGradient(-20, -30, 6, 0, 0, 120);
+    gr.addColorStop(0, '#fffbe0'); gr.addColorStop(.45, '#ffd23a'); gr.addColorStop(1, '#b8740a');
+    star(116, 50); x.fillStyle = gr; x.fill();
+    x.lineWidth = 6; x.strokeStyle = 'rgba(255,250,220,.9)'; x.stroke();
+    x.fillStyle = 'rgba(255,255,255,.35)';
+    for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * TAU / 5; x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(a) * 112, Math.sin(a) * 112); x.lineTo(Math.cos(a + .63) * 48, Math.sin(a + .63) * 48); x.closePath(); x.fill(); }
+  } else {
+    // cut crystal: a tall hexagon with a crown and facets
+    const P = [[0, -118], [70, -52], [70, 52], [0, 118], [-70, 52], [-70, -52]];
+    const poly = pts => { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); };
+    let gr = x.createLinearGradient(-70, -118, 70, 118);
+    gr.addColorStop(0, `hsla(${hue},100%,86%,.95)`); gr.addColorStop(.5, `hsla(${hue},95%,58%,.9)`); gr.addColorStop(1, `hsla(${hue},100%,32%,.95)`);
+    poly(P); x.fillStyle = gr; x.fill();
+    const facet = (pts, a) => { poly(pts); x.fillStyle = `rgba(255,255,255,${a})`; x.fill(); };
+    facet([[0, -118], [70, -52], [0, -30]], .45);
+    facet([[0, -118], [-70, -52], [0, -30]], .22);
+    facet([[-70, -52], [0, -30], [-70, 52]], .1);
+    facet([[70, -52], [0, -30], [70, 52]], .03);
+    facet([[0, -30], [70, 52], [0, 118], [-70, 52]], .06);
+    x.strokeStyle = `hsla(${hue},100%,94%,.8)`; x.lineWidth = 3;
+    poly(P); x.stroke();
+    x.beginPath(); x.moveTo(-70, -52); x.lineTo(0, -30); x.lineTo(70, -52); x.moveTo(0, -30); x.lineTo(0, 118); x.stroke();
+    x.fillStyle = 'rgba(255,255,255,.9)';
+    x.beginPath(); x.ellipse(-30, -62, 12, 5, -.7, 0, TAU); x.fill();
+  }
+  gemCache.set(k, c);
+  return c;
+}
+function zigzag(x0, y0, x1, y1, jag) {
+  const pts = [{ x: x0, y: y0 }], L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(3, Math.round(L / (H * .045)));
+  const nx = -(y1 - y0) / (L || 1), ny = (x1 - x0) / (L || 1);
+  for (let i = 1; i < n; i++) {
+    const u = i / n, o = rand(-1, 1) * jag * Math.sin(u * Math.PI);
+    pts.push({ x: lerp(x0, x1, u) + nx * o, y: lerp(y0, y1, u) + ny * o });
+  }
+  pts.push({ x: x1, y: y1 });
+  return pts;
+}
+function segDist(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy || 1;
+  const u = clamp(((px - ax) * dx + (py - ay) * dy) / L, 0, 1);
+  return Math.hypot(px - ax - dx * u, py - ay - dy * u);
+}
+EXP.magic = {
+  title: 'Magic Hands', kind: store.get('mg_kind', 'mix'), targets: store.get('mg_targets', 'some'),
+  start() { this.shots = []; this.bolts = []; this.gems = []; this.score = 0; this.shown = 0; this.hs = new Map(); this.ch = new Map(); this.flash = 0; this.flashHue = 40; this.spawn = .5; this.sucks = []; this.controls(); },
+  controls() {
+    setControls([
+      { label: 'Magic', opts: [['mix', 'Mix'], ['fire', 'Fire'], ['ice', 'Ice'], ['lightning', 'Lightning'], ['rainbow', 'Rainbow']], val: this.kind,
+        set: v => { this.kind = v; store.set('mg_kind', v); } },
+      { label: 'Crystals', opts: [['off', 'Off'], ['some', 'Some'], ['lots', 'Lots']], val: this.targets,
+        set: v => { this.targets = v; store.set('mg_targets', v); if (v === 'off') this.gems = []; } },
+      { button: 'Reset score', on: () => { this.score = 0; sfx.whoosh(); } }
+    ]);
+  },
+  kindOf(p) { return this.kind === 'mix' ? MAGIC_ORDER[(p.id + (p.touch ? 2 : 0)) % 4] : this.kind; },
+  hueOf(kind, t, k = 0) { return kind === 'rainbow' ? (t * 140 + k * 60) % 360 : MAGIC[kind].hue; },
+  update(dt, t) {
+    this.flash = Math.max(0, this.flash - dt * 2.2);
+    // ---- crystals drift in from the sides and bob
+    const cap = this.targets === 'off' ? 0 : (this.targets === 'lots' ? 14 : 7) * clamp(W / 1700, .6, 1.3);
+    this.spawn -= dt;
+    if (this.spawn <= 0 && this.gems.length < cap) {
+      const left = Math.random() < .5, r = H * rand(.045, .07), gold = Math.random() < .08;
+      this.gems.push({ x: left ? -r : W + r, y: rand(H * .2, H * .72), r: gold ? r * 1.15 : r, vx: (left ? 1 : -1) * H * rand(.05, .11),
+        hue: [190, 280, 320, 150, 220, 40][Math.floor(Math.random() * 6)], gold, ph: rand(0, TAU), t: 0, spin: rand(-.6, .6) });
+      this.spawn = (this.targets === 'lots' ? .5 : 1) * rand(.6, 1.4);
+    }
+    for (let i = this.gems.length - 1; i >= 0; i--) {
+      const gm = this.gems[i]; gm.t += dt;
+      gm.x += gm.vx * dt; gm.y += Math.sin(gm.t * 1.3 + gm.ph) * H * .03 * dt;
+      if (gm.x < -gm.r * 3 || gm.x > W + gm.r * 3) this.gems.splice(i, 1);
+    }
+    // ---- hands: throw to shoot, hold both hands together to charge
+    const seen = new Set();
+    for (const p of people) {
+      if (p.lost) continue;
+      const kind = this.kindOf(p), M = MAGIC[kind];
+      let charging = false;
+      if (!p.touch && p.hands.length === 2) {
+        const [a, b] = p.hands, d = Math.hypot(a.x - b.x, a.y - b.y);
+        let c = this.ch.get(p.id) || { k: 0, tick: 0 };
+        const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        if (d < p.sc * 1.05) {
+          charging = true;
+          c.k = Math.min(1.6, c.k + dt); c.x = mx; c.y = my;
+          c.tick -= dt; if (c.tick <= 0 && c.k > .15) { magicSfx.charge(Math.min(1, c.k / 1.6)); c.tick = .14; }
+          // sparks pulled in towards the hands
+          if (Math.random() < dt * 40) { const ang = rand(0, TAU), R = p.sc * rand(1.2, 2.2); this.sucks.push({ x: mx + Math.cos(ang) * R, y: my + Math.sin(ang) * R, tx: mx, ty: my, life: .35, hue: this.hueOf(kind, t, Math.random() * 4) }); }
+        } else if (c.k > .45) {
+          // hands burst apart: fire the big one
+          let vx = (a.vx + b.vx) / 2, vy = (a.vy + b.vy) / 2, sp = Math.hypot(vx, vy);
+          if (sp < H * .9) { vx = c.x - p.cx; vy = c.y - p.cy; sp = Math.hypot(vx, vy); if (sp < p.sc * .3) { vx = 0; vy = -1; sp = 1; } }
+          this.cast(kind, c.x, c.y, vx / sp, vy / sp, 1 + c.k / 1.6 * 1.6, p, t);
+          c.k = 0;
+          for (const h of p.hands) { const hs = this.hs.get(h.key) || {}; hs.cd = .6; this.hs.set(h.key, hs); }   // no small spells from the same push
+        } else c.k = Math.max(0, c.k - dt * 2);
+        this.ch.set(p.id, c);
+      }
+      for (const h of p.hands) {
+        seen.add(h.key);
+        let s = this.hs.get(h.key); if (!s) { s = { cd: 0 }; this.hs.set(h.key, s); }
+        s.cd -= dt;
+        // ember / frost / spark trail around each hand
+        if (Math.random() < dt * 14) burst(h.x + rand(-1, 1) * h.r * .5, h.y + rand(-1, 1) * h.r * .5, this.hueOf(kind, t, Math.random() * 3), 1, H * .06, h.r * .35, .6, H * M.grav * .5, 8);
+        if (charging || s.cd > 0) continue;
+        const sp = Math.hypot(h.vx, h.vy);
+        if (sp < H * (p.touch ? 1.6 : 1.9)) continue;
+        // a throw goes away from the body (touches can flick any way)
+        let ok = true;
+        if (!p.touch) {
+          const ox = h.x - p.cx, oy = h.y - p.cy, ol = Math.hypot(ox, oy) || 1;
+          ok = (ox * h.vx + oy * h.vy) / (ol * sp) > .25;
+        }
+        if (!ok) continue;
+        this.cast(kind, h.x, h.y, h.vx / sp, h.vy / sp, 1, p, t);
+        s.cd = .38;
+      }
+    }
+    for (const k of this.hs.keys()) if (!seen.has(k)) this.hs.delete(k);
+    // touches on the board also zap a crystal they land on
+    for (const p of people) if (p.touch) for (const h of p.hands) for (let i = this.gems.length - 1; i >= 0; i--) {
+      const gm = this.gems[i]; if (Math.hypot(h.x - gm.x, h.y - gm.y) < gm.r + h.r) { this.shatter(i, this.kindOf(p), t); }
+    }
+    // ---- moving spells
+    for (let i = this.shots.length - 1; i >= 0; i--) {
+      const s = this.shots[i]; s.age += dt;
+      s.x += s.vx * dt; s.y += s.vy * dt;
+      const M = MAGIC[s.kind], hue = this.hueOf(s.kind, t + s.age);
+      const n = s.big ? 5 : 2;
+      for (let k = 0; k < n; k++) burst(s.x - s.vx * dt * rand(0, 1), s.y - s.vy * dt * rand(0, 1), s.kind === 'rainbow' ? (hue + rand(-40, 40)) % 360 : (Math.random() < .5 ? M.hue : M.hue2),
+        1, H * .12 * s.size, s.r * rand(.35, .6), s.big ? .8 : .5, H * M.grav, 10);
+      let hitAt = null;
+      for (let j = this.gems.length - 1; j >= 0; j--) {
+        const gm = this.gems[j];
+        if (Math.hypot(gm.x - s.x, gm.y - s.y) < gm.r + s.r) { hitAt = { x: s.x, y: s.y }; if (!s.big) { this.shatter(j, s.kind, t); break; } }
+      }
+      const out = s.x < -s.r || s.x > W + s.r || s.y < -s.r || s.y > H + s.r;
+      if (hitAt || out || s.age > 3) {
+        if (s.big && !out) this.explode(s, t);
+        else if (hitAt) { burst(s.x, s.y, hue, 14, H * .4, s.r * .4, .5, H * M.grav, 14); ring(s.x, s.y, hue, s.r, s.r * 3, .35, H * .008); }
+        else if (s.big) this.explode(s, t);
+        this.shots.splice(i, 1);
+      }
+    }
+    for (let i = this.bolts.length - 1; i >= 0; i--) { this.bolts[i].life -= dt; if (this.bolts[i].life <= 0) this.bolts.splice(i, 1); }
+    for (let i = this.sucks.length - 1; i >= 0; i--) {
+      const q = this.sucks[i]; q.life -= dt;
+      q.x = lerp(q.x, q.tx, Math.min(1, dt * 9)); q.y = lerp(q.y, q.ty, Math.min(1, dt * 9));
+      if (q.life <= 0) this.sucks.splice(i, 1);
+    }
+    this.shown += (this.score - this.shown) * Math.min(1, dt * 10);
+  },
+  cast(kind, x, y, dx, dy, power, p, t) {
+    const big = power > 1.05, M = MAGIC[kind];
+    if (big) { magicSfx.blast(); magicSfx[kind](); }
+    else magicSfx[kind]();
+    if (kind === 'lightning' && !big) {
+      // lightning is instant: a crackling bolt to the edge of the screen
+      const L = Math.hypot(W, H), x1 = x + dx * L, y1 = y + dy * L;
+      this.bolts.push({ pts: zigzag(x, y, x1, y1, H * .05), life: .28, max: .28, w: H * .012 });
+      for (let b = 0; b < 2; b++) {
+        const u = rand(.15, .5), bx = lerp(x, x1, u), by = lerp(y, y1, u), a = Math.atan2(dy, dx) + rand(-.9, .9);
+        this.bolts.push({ pts: zigzag(bx, by, bx + Math.cos(a) * H * rand(.15, .3), by + Math.sin(a) * H * rand(.15, .3), H * .03), life: .2, max: .2, w: H * .006 });
+      }
+      for (let j = this.gems.length - 1; j >= 0; j--) { const gm = this.gems[j]; if (segDist(gm.x, gm.y, x, y, x1, y1) < gm.r + H * .03) this.shatter(j, kind, t); }
+      burst(x, y, M.hue, 10, H * .4, H * .012, .3, 0, 20);
+      return;
+    }
+    const r = H * (big ? .05 * power : .028), sp = H * (big ? 1.3 : 2.1);
+    this.shots.push({ kind, x, y, vx: dx * sp, vy: dy * sp, r, size: big ? power : 1, big, age: 0 });
+    burst(x, y, this.hueOf(kind, t), big ? 30 : 10, H * (big ? .6 : .35), r * .35, .45, 0, 16);
+    if (big) { this.flash = .5; this.flashHue = M.hue; ring(x, y, this.hueOf(kind, t), r, r * 4, .5, H * .014); }
+  },
+  explode(s, t) {
+    const M = MAGIC[s.kind], R = H * .14 * s.size, hue = this.hueOf(s.kind, t);
+    magicSfx.blast();
+    this.flash = .7; this.flashHue = M.hue;
+    for (let j = this.gems.length - 1; j >= 0; j--) { const gm = this.gems[j]; if (Math.hypot(gm.x - s.x, gm.y - s.y) < R + gm.r) this.shatter(j, s.kind, t); }
+    ring(s.x, s.y, hue, s.r, R * 1.6, .7, H * .02);
+    ring(s.x, s.y, s.kind === 'rainbow' ? (hue + 120) % 360 : M.hue2, s.r * .5, R * 1.1, .55, H * .012);
+    burst(s.x, s.y, hue, 70, H * 1.1, H * .02, 1, H * M.grav, 30);
+    if (s.kind === 'lightning') for (let b = 0; b < 6; b++) { const a = rand(0, TAU); this.bolts.push({ pts: zigzag(s.x, s.y, s.x + Math.cos(a) * R * 1.4, s.y + Math.sin(a) * R * 1.4, H * .035), life: .35, max: .35, w: H * .009 }); }
+  },
+  shatter(i, kind, t) {
+    const gm = this.gems[i]; if (!gm) return;
+    this.gems.splice(i, 1);
+    const pts = gm.gold ? 5 : 1; this.score += pts;
+    magicSfx.shatter(gm.gold);
+    const M = MAGIC[kind];
+    burst(gm.x, gm.y, gm.gold ? 46 : gm.hue, gm.gold ? 40 : 26, H * .55, H * .014, .8, H * .9, 10);
+    burst(gm.x, gm.y, kind === 'rainbow' ? this.hueOf(kind, t) : M.hue, 12, H * .3, H * .016, .5, H * M.grav, 10);
+    ring(gm.x, gm.y, gm.gold ? 48 : gm.hue, gm.r * .6, gm.r * 2.4, .4, H * .009);
+    floatText('+' + pts, gm.x, gm.y - gm.r, gm.gold ? 48 : gm.hue, H * (gm.gold ? .07 : .05));
+  },
+  draw(t) {
+    for (const p of people) drawBody(p, .3, p.touch ? p.hue : this.hueOf(this.kindOf(p), t));
+    // crystals
+    g.globalCompositeOperation = 'source-over';
+    for (const gm of this.gems) {
+      const rr = gm.r * Math.min(1, gm.t * 3);
+      g.globalCompositeOperation = 'lighter';
+      dot(gm.gold ? 48 : gm.hue, gm.x, gm.y, rr * 2.2, .22 + .08 * Math.sin(t * 3 + gm.ph));
+      g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      g.save(); g.translate(gm.x, gm.y); g.rotate(gm.gold ? gm.t * gm.spin : Math.sin(gm.t * .9 + gm.ph) * .18);
+      g.drawImage(gemSprite(gm.hue, gm.gold), -rr, -rr, rr * 2, rr * 2);
+      g.restore();
+    }
+    g.globalCompositeOperation = 'lighter';
+    // charging orbs between the hands
+    for (const p of people) {
+      const c = this.ch.get(p.id); if (!c || c.k <= .05 || p.lost) continue;
+      const kind = this.kindOf(p), M = MAGIC[kind], k = Math.min(1, c.k / 1.6), hue = this.hueOf(kind, t);
+      const R = p.sc * (.22 + .42 * k) * (1 + .06 * Math.sin(t * 22));
+      dot(hue, c.x, c.y, R * 2.6, .28 + .22 * k);
+      dot(kind === 'rainbow' ? (hue + 90) % 360 : M.hue2, c.x, c.y, R * 1.4, .55 + .25 * k);
+      dot(hue, c.x, c.y, R * .55, .9, 100, 85);
+      g.strokeStyle = `hsla(${hue},100%,80%,${.35 + .4 * k})`; g.lineWidth = Math.max(1.5, R * .06);
+      for (let i = 0; i < 3; i++) { const a = t * (3 + i) + i * 2; g.beginPath(); g.arc(c.x, c.y, R * (1.15 + i * .18), a, a + 1.6 + k); g.stroke(); }
+    }
+    for (const q of this.sucks) dot(q.hue, q.x, q.y, H * .012, Math.min(1, q.life * 4));
+    // spells in flight
+    for (const s of this.shots) {
+      const M = MAGIC[s.kind], hue = this.hueOf(s.kind, t + s.age), wob = 1 + .12 * Math.sin(t * 30 + s.age * 9);
+      dot(hue, s.x, s.y, s.r * 3.4 * wob, .55);
+      dot(s.kind === 'rainbow' ? (hue + 120) % 360 : M.hue2, s.x, s.y, s.r * 1.8, .8);
+      dot(hue, s.x, s.y, s.r * .9, 1, 100, 90);
+      if (s.kind === 'ice') { g.strokeStyle = 'rgba(230,250,255,.8)'; g.lineWidth = Math.max(1.5, s.r * .12); for (let i = 0; i < 3; i++) { const a = s.age * 6 + i * Math.PI / 3; g.beginPath(); g.moveTo(s.x - Math.cos(a) * s.r * 1.2, s.y - Math.sin(a) * s.r * 1.2); g.lineTo(s.x + Math.cos(a) * s.r * 1.2, s.y + Math.sin(a) * s.r * 1.2); g.stroke(); } }
+    }
+    // lightning
+    g.lineCap = 'round'; g.lineJoin = 'round';
+    for (const b of this.bolts) {
+      const f = b.life / b.max, flick = .6 + .4 * Math.random();
+      for (const [w, col, a] of [[b.w * 4, 'hsl(275,100%,70%)', .25], [b.w * 1.6, 'hsl(52,100%,75%)', .8], [b.w * .5, '#fff', 1]]) {
+        g.globalAlpha = a * f * flick; g.strokeStyle = col; g.lineWidth = w;
+        g.beginPath(); b.pts.forEach((q, i) => i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)); g.stroke();
+      }
+    }
+    g.globalAlpha = 1;
+    // glowing magic hands
+    for (const p of people) {
+      if (p.lost) continue;
+      const kind = this.kindOf(p), M = MAGIC[kind];
+      for (const h of p.hands) {
+        const hue = this.hueOf(kind, t, h.side), fl = 1 + .1 * Math.sin(t * 17 + h.side * 3);
+        dot(hue, h.x, h.y, h.r * 3 * fl, .5);
+        dot(kind === 'rainbow' ? (hue + 120) % 360 : M.hue2, h.x, h.y, h.r * 1.5, .75);
+        dot(hue, h.x, h.y, h.r * .7, 1, 100, 88);
+        if (kind === 'lightning' && Math.random() < .5) {
+          const a = rand(0, TAU), L = h.r * rand(1.2, 2.4), pts = zigzag(h.x, h.y, h.x + Math.cos(a) * L, h.y + Math.sin(a) * L, h.r * .4);
+          g.globalAlpha = .8; g.strokeStyle = 'hsl(52,100%,80%)'; g.lineWidth = Math.max(1, h.r * .08);
+          g.beginPath(); pts.forEach((q, i) => i ? g.lineTo(q.x, q.y) : g.moveTo(q.x, q.y)); g.stroke(); g.globalAlpha = 1;
+        }
+      }
+    }
+    if (this.flash > 0) { g.globalAlpha = this.flash * .35; g.fillStyle = `hsl(${this.flashHue},100%,60%)`; g.fillRect(0, 0, W, H); g.globalAlpha = 1; }
+    g.globalCompositeOperation = 'source-over';
+    if (this.targets !== 'off') {
+      text(String(Math.round(this.shown)), W / 2, H * .17, H * .1);
+      text('crystals smashed', W / 2, H * .245, H * .03, { weight: 500, color: '#b8c8f0' });
+    }
+    // a reminder of the two moves now and then
+    const tip = t % 16;
+    if (tip < 6) text(tip < 3 ? 'Throw your hand to cast a spell' : 'Hold both hands together to charge a big one', W / 2, H * (this.targets !== 'off' ? .31 : .2), H * .034,
+      { weight: 600, color: '#dfe8ff', alpha: Math.min(1, tip * 2, (6 - tip) * 2, tip < 3 ? (3 - tip) * 2 : (tip - 3) * 2) * .9 });
+  }
+};
+
 /* ---------- print a photo (one landscape page, photo-booth card) ---------- */
 function printPhoto(cvs) {
   const url = cvs.toDataURL('image/jpeg', .92);
@@ -2044,6 +2344,7 @@ sfx.sleighOn = () => INST.sleigh();
    ========================================================= */
 const CARDS = [
   { id: 'xmas', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
+  { id: 'magic', name: 'Magic Hands', desc: 'Throw your hands to cast fire, ice and lightning.', art: artMagic, tag: 'New' },
   { id: 'bubbles', name: 'Color Bubbles', desc: 'Pop a bubble and hear its color.', art: artBubbles },
   { id: 'strings', name: 'Music Strings', desc: 'Swipe through the glowing strings to play notes.', art: artStrings },
   { id: 'band', name: 'Body Band', desc: 'Reach out to play drums, bells and more.', art: artBand },
@@ -2060,6 +2361,21 @@ function artXmas() {
   <polyline points="94,145 106,138 118,152 130,138 142,152 154,138 166,152 178,138 190,152 202,138" fill="none" stroke="#ffd54a" stroke-width="4" stroke-linejoin="round"/>
   <circle cx="200" cy="57" r="11" fill="url(#xb)"/>
   <path d="M82 160 q-30 -18 -38 -44 q22 10 44 30z M218 160 q30 -18 38 -44 q-22 10 -44 30z" fill="#e7b08a"/></svg>`;
+}
+function artMagic() {
+  return `<svg viewBox="0 0 300 188"><defs><filter id="mf" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="7"/></filter>
+  <radialGradient id="mb" cx="50%" cy="50%"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#ffd25a"/><stop offset="1" stop-color="#ff5a1a" stop-opacity="0"/></radialGradient>
+  <linearGradient id="mg" x1="0" x2="1" y1="0" y2="1"><stop offset="0" stop-color="#d8c4ff"/><stop offset=".5" stop-color="#9b6bff"/><stop offset="1" stop-color="#4d2bb8"/></linearGradient></defs>
+  <g stroke="#8fd8ff" stroke-width="6" stroke-linecap="round" opacity=".9"><line x1="70" y1="88" x2="70" y2="140"/><line x1="70" y1="98" x2="108" y2="84"/><line x1="70" y1="98" x2="44" y2="122"/><line x1="70" y1="140" x2="56" y2="178"/><line x1="70" y1="140" x2="84" y2="178"/></g>
+  <circle cx="70" cy="72" r="12" fill="#8fd8ff"/>
+  <path d="M112 84 C150 70 170 66 196 72" stroke="#ff8a2a" stroke-width="22" stroke-linecap="round" fill="none" filter="url(#mf)" opacity=".85"/>
+  <path d="M112 84 C150 70 170 66 196 72" stroke="#ffd25a" stroke-width="8" stroke-linecap="round" fill="none"/>
+  <circle cx="200" cy="72" r="34" fill="url(#mb)"/>
+  <circle cx="112" cy="84" r="16" fill="#ffd25a" filter="url(#mf)"/><circle cx="112" cy="84" r="7" fill="#fff"/>
+  <g transform="translate(252 120) rotate(14)"><path d="M0 -34 L22 -15 L22 15 L0 34 L-22 15 L-22 -15Z" fill="url(#mg)"/><path d="M0 -34 L22 -15 L0 -8Z" fill="#fff" opacity=".5"/></g>
+  ${[[228, 84], [270, 92], [236, 150], [280, 140], [214, 112]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="#e6d8ff"/>`).join('')}
+  <polyline points="150,150 166,138 160,158 178,146" fill="none" stroke="#fff17a" stroke-width="3" stroke-linejoin="round"/>
+  <path d="M28 40 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z" fill="#bfe9ff"/></svg>`;
 }
 function artStrings() {
   const hs = STRING_HUES;
@@ -2112,7 +2428,7 @@ function artPower() {
 }
 
 const grid = $('#grid');
-grid.innerHTML = CARDS.map(c => `<button class="card${c.tag ? ' fest' : ''}" data-id="${c.id}">${c.tag ? `<span class="tag">${c.tag}</span>` : ''}<div class="art">${c.art()}</div><h2>${c.name}</h2><p>${c.desc}</p>
+grid.innerHTML = CARDS.map(c => `<button class="card${c.tag === 'Christmas' ? ' fest' : ''}" data-id="${c.id}">${c.tag ? `<span class="tag${c.tag === 'New' ? ' new' : ''}">${c.tag}</span>` : ''}<div class="art">${c.art()}</div><h2>${c.name}</h2><p>${c.desc}</p>
   <span class="go"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span></button>`).join('');
 grid.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) open(c.dataset.id); });
 
