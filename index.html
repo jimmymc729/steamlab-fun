@@ -415,7 +415,33 @@ const Music = {
 
 /* ---------------- camera + body tracking ---------------- */
 let camOK = false, camTried = false, camMsg = '';
-let landmarker = null, poseState = 'loading', visionMod = null, visionFiles = null;     // loading | ready | failed
+let landmarker = null, poseState = 'loading', visionMod = null, visionFiles = null;
+// The main tracker follows people from frame to frame, but when two bodies overlap it treats them as one
+// and drops someone. The rescuer looks at the whole picture fresh (no frame-to-frame merging) and is only
+// run while someone has gone missing, to find them again.
+let rescuer = null, rescueTick = 0, seenMax = 0, seenMaxT = 0;
+async function initRescuer(vision, files) {
+  const opts = { baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 6,
+    minPoseDetectionConfidence: .35, minPosePresenceConfidence: .3, minTrackingConfidence: .3 };
+  try { rescuer = await vision.PoseLandmarker.createFromOptions(files, opts); }
+  catch (e) { try { opts.baseOptions.delegate = 'CPU'; rescuer = await vision.PoseLandmarker.createFromOptions(files, opts); } catch (e2) { console.warn('Rescue tracker failed', e2); } }
+}
+const poseMid = l => ({ x: (l[11].x + l[12].x) / 2, y: (l[11].y + l[12].y) / 2, w: Math.hypot(l[11].x - l[12].x, l[11].y - l[12].y) });
+function rescuePoses(poses, now) {
+  // how many people were in view lately?
+  if (poses.length >= seenMax || now - seenMaxT > 4000) { seenMax = poses.length; seenMaxT = now; }
+  const missing = poses.length < seenMax || bodies.some(p => p.lost > 0);
+  if (!rescuer || !missing || (++rescueTick % 2)) return poses;
+  let extra;
+  try { extra = rescuer.detect(video).landmarks || []; } catch (e) { return poses; }
+  const out = poses.slice();
+  for (const l of extra) {
+    const m = poseMid(l);
+    // a new person only if their shoulders are clearly apart from everyone already found
+    if (out.every(o => { const q = poseMid(o); return Math.hypot(q.x - m.x, q.y - m.y) > Math.max(.035, Math.min(q.w, m.w) * .6); })) out.push(l);
+  }
+  return out;
+}     // loading | ready | failed
 let camView = store.get('camview2', 'on');        // off | dim | on
 let mirror = store.get('mirror', 'on') !== 'off';  // some cameras already flip their picture
 const flipX = () => { if (mirror) { g.translate(W, 0); g.scale(-1, 1); } };
@@ -453,6 +479,7 @@ async function initPose() {
     try { landmarker = await vision.PoseLandmarker.createFromOptions(files, opts); }
     catch (e) { opts.baseOptions.delegate = 'CPU'; landmarker = await vision.PoseLandmarker.createFromOptions(files, opts); }
     poseState = 'ready';
+    initRescuer(vision, files);
   } catch (e) {
     console.warn('Pose model failed', e);
     poseState = 'failed';
@@ -495,38 +522,49 @@ function computeHands(p, dt) {
   });
   p.hands = hands;
 }
+function matchDist(p, c) {
+  // shoulders and nose together, so two kids side by side are told apart by more than one point
+  let sum = 0, n = 0;
+  for (const k of [0, 11, 12]) {
+    const a = p.pts[k], b = c.pts[k];
+    if (a.v > .3 && b.v > .3) { sum += Math.hypot(a.x - b.x, a.y - b.y); n++; }
+  }
+  return n ? sum / n : Math.hypot(p.cx - c.cx, p.cy - c.cy);
+}
 function updateBodies(poses, dt) {
   const cands = poses.map(candidate);
-  const used = new Set(), out = [];
-  for (const c of cands) {
-    let best = null, bd = Infinity;
-    for (const p of bodies) {
-      if (used.has(p)) continue;
-      const d = Math.hypot(p.cx - c.cx, p.cy - c.cy);
-      if (d < bd) { bd = d; best = p; }
+  // pair every person with every found pose, then take the closest pairs first
+  const pairs = [];
+  cands.forEach((c, ci) => bodies.forEach(p => {
+    const d = matchDist(p, c);
+    if (d < Math.max(W * .16, p.sc * 2.2) * (p.lost ? 1.5 : 1)) pairs.push({ d, c, ci, p });
+  }));
+  pairs.sort((a, b) => a.d - b.d);
+  const usedP = new Set(), usedC = new Set(), out = [];
+  for (const { c, ci, p: best } of pairs) {
+    if (usedP.has(best) || usedC.has(ci)) continue;
+    usedP.add(best); usedC.add(ci);
+    // motion = average key-point movement in shoulder widths per second
+    let sum = 0, n = 0;
+    for (const i of KEY) {
+      const a = best.pts[i], b = c.pts[i];
+      if (a.v > .4 && b.v > .4) { sum += Math.hypot(b.x - a.x, b.y - a.y); n++; }
     }
-    if (best && bd < Math.max(W * .16, best.sc * 2.2)) {
-      used.add(best);
-      // motion = average key-point movement in shoulder widths per second
-      let sum = 0, n = 0;
-      for (const i of KEY) {
-        const a = best.pts[i], b = c.pts[i];
-        if (a.v > .4 && b.v > .4) { sum += Math.hypot(b.x - a.x, b.y - a.y); n++; }
-      }
-      const inst = n && dt > 0 ? (sum / n) / best.sc / dt : 0;
-      best.motion += (Math.min(inst, 8) - best.motion) * Math.min(1, dt * 6);
-      const al = .6;
-      for (let i = 0; i < 33; i++) {
-        const a = best.pts[i], b = c.pts[i];
-        a.x += (b.x - a.x) * al; a.y += (b.y - a.y) * al; a.v = b.v;
-      }
-      best.sc += (c.sc - best.sc) * .3;
-      best.cx = c.cx; best.cy = c.cy; best.raw = c.raw; best.lost = 0; best.age += dt;
-      computeHands(best, dt);
-      out.push(best);
-    } else out.push(makeBody(c));
+    const inst = n && dt > 0 && !best.lost ? (sum / n) / best.sc / dt : 0;
+    best.motion += (Math.min(inst, 8) - best.motion) * Math.min(1, dt * 6);
+    const al = best.lost ? 1 : .6;                  // someone found again jumps straight to where they are
+    for (let i = 0; i < 33; i++) {
+      const a = best.pts[i], b = c.pts[i];
+      a.x += (b.x - a.x) * al; a.y += (b.y - a.y) * al; a.v = b.v;
+    }
+    best.sc += (c.sc - best.sc) * .3;
+    best.cx = c.cx; best.cy = c.cy; best.raw = c.raw; best.lost = 0; best.age += dt;
+    computeHands(best, dt);
+    out.push(best);
   }
-  for (const p of bodies) if (!used.has(p) && !out.includes(p)) { p.lost += dt; if (p.lost < HOLD) out.push(p); }
+  cands.forEach((c, ci) => { if (!usedC.has(ci)) out.push(makeBody(c)); });
+  // a missed person starts counting here; the main loop ages them once per frame (not twice)
+  for (const p of bodies) if (!usedP.has(p)) { if (!p.lost) p.lost = 1e-4; if (p.lost < HOLD) out.push(p); }
   bodies = out;
 }
 function detect(now) {
@@ -540,7 +578,7 @@ function detect(now) {
   let res;
   try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
   const dt = lastDetect ? Math.min(.25, (now - lastDetect) / 1000) : 0; lastDetect = now;
-  updateBodies(res.landmarks || [], dt);
+  updateBodies(rescuePoses(res.landmarks || [], now), dt);
   if (poseMasksOn) takePoseMasks(res);
 }
 
@@ -2202,7 +2240,7 @@ if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
   const id = location.hash.slice(1); setTimeout(() => open(id), 50);
 }
-window.__motionlab = { get people() { return people; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
+window.__motionlab = { get people() { return people; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
 </script>
 </body>
 </html>
