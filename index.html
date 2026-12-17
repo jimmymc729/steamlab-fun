@@ -1624,37 +1624,21 @@ function paintSnowField() {
 
   /* ---- land ---- */
   const [land, l] = layerCanvas();
-  // mountain ranges: faces away from the low sun sit in cool shade, peaks carry jagged snow caps
-  const range = (base, amp, n, c0, c1, cap0, cap1, shade, seed) => {
+  // far mountains with snowy tops
+  const range = (base, amp, n, c0, c1, seed) => {
     const r = seeded(seed), pts = [];
-    for (let i = 0; i <= n; i++) pts.push([W * (i - .3 + r() * .6) / n, base - amp * (i % 2 ? .22 + r() * .3 : .62 + r() * .38)]);
+    for (let i = 0; i <= n; i++) pts.push([W * (i - .3 + r() * .6) / n, base - amp * (i % 2 ? .25 + r() * .3 : .6 + r() * .4)]);
     l.save();
     l.beginPath(); l.moveTo(-10, hz + 6); for (const [px, py] of pts) l.lineTo(px, py); l.lineTo(W + 10, hz + 6); l.closePath();
     const gg = l.createLinearGradient(0, base - amp, 0, hz); gg.addColorStop(0, c0); gg.addColorStop(1, c1);
     l.fillStyle = gg; l.fill(); l.clip();
-    for (let i = 0; i <= n; i += 2) {
-      const P = pts[i], A = pts[i - 1] || [P[0] - W / n, base], B = pts[i + 1] || [P[0] + W / n, base];
-      // snow cap
-      const f = .34 + r() * .16, La = [lerp(P[0], A[0], f), lerp(P[1], A[1], f)], Lb = [lerp(P[0], B[0], f), lerp(P[1], B[1], f)];
-      const cg = l.createLinearGradient(0, P[1], 0, Math.max(La[1], Lb[1])); cg.addColorStop(0, cap0); cg.addColorStop(1, cap1);
-      l.fillStyle = cg; l.beginPath(); l.moveTo(P[0], P[1]); l.lineTo(Lb[0], Lb[1]);
-      for (let k = 1; k <= 5; k++) { const u = k / 6, px = lerp(Lb[0], La[0], u), py = lerp(Lb[1], La[1], u) + (k % 2 ? amp * (.08 + r() * .1) : -amp * .02); l.lineTo(px, py); }
-      l.lineTo(La[0], La[1]); l.closePath(); l.fill();
-      // the shaded face
-      const S = P[0] < sunX ? A : B;
-      l.fillStyle = shade; l.beginPath(); l.moveTo(P[0], P[1]); l.lineTo(S[0], S[1]); l.lineTo(S[0], hz + 6); l.lineTo(P[0] + (S[0] - P[0]) * .15, hz + 6); l.closePath(); l.fill();
-      // a few ridges running down the lit face
-      l.strokeStyle = 'rgba(255,255,255,.18)'; l.lineWidth = Math.max(1, H * .0015);
-      const O = S === A ? B : A;
-      for (let k = 0; k < 2; k++) { const u = .3 + k * .25; l.beginPath(); l.moveTo(lerp(P[0], O[0], u * .5), lerp(P[1], O[1], u * .5)); l.lineTo(lerp(P[0], O[0], u) + (O[0] - P[0]) * .05, lerp(P[1], hz, u * .8)); l.stroke(); }
-    }
-    // haze at the foot
-    const hg = l.createLinearGradient(0, base - amp * .4, 0, hz + 6); hg.addColorStop(0, 'rgba(246,210,226,0)'); hg.addColorStop(1, 'rgba(246,210,226,.55)');
-    l.fillStyle = hg; l.fillRect(0, base - amp * .4, W, hz - base + amp * .4 + 6);
+    const sg = l.createLinearGradient(0, base - amp, 0, base - amp * .35);
+    sg.addColorStop(0, 'rgba(255,245,250,.95)'); sg.addColorStop(1, 'rgba(255,245,250,0)');
+    l.fillStyle = sg; l.fillRect(0, base - amp * 1.1, W, amp * .8);
     l.restore();
   };
-  range(hz - H * .02, H * .22, 9, '#7c78b2', '#b8a2c8', '#fff4f6', '#eedcec', 'rgba(52,46,128,.3)', 3);
-  range(hz + H * .005, H * .13, 13, '#6873aa', '#a597c2', '#fbf3fb', '#dcd4ec', 'rgba(40,44,120,.32)', 8);
+  range(hz - H * .02, H * .2, 9, '#8f86b9', '#c4a8c7', 3);
+  range(hz + H * .005, H * .12, 13, '#6f78ad', '#a99cc4', 8);
   // rolling snowy hills with pine woods
   const hillY = (u, base, amp, waves, ph) => base - amp * (.5 + .5 * Math.sin(u * waves * TAU + ph));
   const hill = (base, amp, waves, ph, c0, c1) => {
@@ -1668,9 +1652,9 @@ function paintSnowField() {
     l.beginPath(); for (let i = 0; i <= 80; i++) { const u = i / 80; l[i ? 'lineTo' : 'moveTo'](u * W, hillY(u, base, amp, waves, ph) + 1); } l.stroke();
   };
   hill(hz + H * .015, H * .03, 1.3, .7, '#ebe4f4', '#c9cde9');
-  const cabinU = .78;
+  const cabinU = .3;
   for (let i = 0; i < 60; i++) {
-    const u = R(); if (Math.abs(u - .3) < .05 || Math.abs(u - cabinU) < .045) continue;
+    const u = R(); if (Math.abs(u - cabinU) < .06) continue;
     pine(l, u * W, hillY(u, hz + H * .015, H * .03, 1.3, .7) + H * .006, H * (.035 + R() * .035), R, { far: true });
   }
   // a little cabin with lit windows
@@ -1738,45 +1722,6 @@ function paintSnowField() {
   return { sky, aur, land, glints, smoke: { x: cx + cs * .38, y: cy - cs * 1.25, s: cs } };
 }
 
-// a snow fort the penguins hide behind: packed blocks, a lumpy snow cap and a little pile of snowballs
-function sbFort(w, h, seed) {
-  const k = 2, Wd = w * 2.5, Ht = h * 1.7, R = seeded(seed);
-  return { c: sbSprite(Wd, Ht, k, x => {
-    const cx = Wd / 2, top = h * .3, bot = h * 1.42, hw = w * 1.02;
-    const outline = () => { x.beginPath(); x.moveTo(cx - hw, bot - h * .05); x.lineTo(cx - hw * .97, top + h * .12); x.quadraticCurveTo(cx - hw * .95, top, cx - hw * .8, top);
-      x.lineTo(cx + hw * .8, top); x.quadraticCurveTo(cx + hw * .95, top, cx + hw * .97, top + h * .12); x.lineTo(cx + hw, bot - h * .05);
-      x.quadraticCurveTo(cx, bot + h * .22, cx - hw, bot - h * .05); x.closePath(); };
-    x.save(); outline(); x.clip();
-    x.fillStyle = '#8b9fd2'; x.fillRect(0, 0, Wd, Ht);   // the gaps between blocks
-    const rows = 3, rh = (bot + h * .2 - top) / rows, gap = Math.max(1.2, h * .035);
-    for (let r = 0; r < rows; r++) {
-      const bw = w * .52, off = r % 2 ? bw * .5 : 0;
-      for (let bx = cx - hw - off - bw; bx < cx + hw + bw; bx += bw) {
-        const y0 = top + r * rh, u = (bx + bw / 2 - cx) / hw, curve = h * .1 * (1 - u * u) * (r + 1) / rows;
-        const gg = x.createLinearGradient(0, y0 + curve, 0, y0 + rh + curve);
-        gg.addColorStop(0, '#ffffff'); gg.addColorStop(.55, '#edf1fc'); gg.addColorStop(1, '#bccaec');
-        x.fillStyle = gg;
-        const X = bx + gap / 2, Y = y0 + gap / 2 + curve, BW = bw - gap, BH = rh - gap, rr = Math.min(BW, BH) * .25;
-        x.beginPath(); x.moveTo(X + rr, Y); x.arcTo(X + BW, Y, X + BW, Y + BH, rr); x.arcTo(X + BW, Y + BH, X, Y + BH, rr); x.arcTo(X, Y + BH, X, Y, rr); x.arcTo(X, Y, X + BW, Y, rr); x.closePath(); x.fill();
-        x.fillStyle = 'rgba(255,255,255,.8)'; x.fillRect(X + rr, Y + 1, BW - rr * 2, Math.max(1, BH * .1));
-        for (let i = 0; i < 3; i++) { x.fillStyle = 'rgba(140,160,210,.22)'; x.beginPath(); x.arc(X + R() * BW, Y + BH * (.3 + R() * .6), BH * (.04 + R() * .05), 0, TAU); x.fill(); }
-      }
-    }
-    // light from the low sun on the left, shade on the right
-    const sg = x.createLinearGradient(cx - hw, 0, cx + hw, 0);
-    sg.addColorStop(0, 'rgba(255,226,226,.22)'); sg.addColorStop(.5, 'rgba(255,255,255,0)'); sg.addColorStop(1, 'rgba(60,80,160,.2)');
-    x.fillStyle = sg; x.fillRect(0, 0, Wd, Ht);
-    x.restore();
-    // lumpy snow cap along the top
-    x.fillStyle = '#ffffff';
-    for (let i = 0; i <= 12; i++) { const u = i / 12, px = cx - hw * .98 + u * hw * 1.96; x.beginPath(); x.arc(px, top + h * .02, h * (.09 + R() * .07), 0, TAU); x.fill(); }
-    x.fillStyle = 'rgba(150,170,220,.35)'; x.fillRect(cx - hw * .9, top + h * .1, hw * 1.8, Math.max(1, h * .025));
-    // snowballs stacked by the wall
-    const pb = (bx, by, r, sd) => sbBall(x, bx, by, r, sd);
-    const sx = cx + hw * .78, sy = bot + h * .02, br = h * .13;
-    pb(sx - br * 1.05, sy, br, seed + 1); pb(sx + br * 1.05, sy, br, seed + 2); pb(sx, sy - br * 1.6, br, seed + 3);
-  }), ox: Wd / 2, oy: h * 1.3, k };
-}
 let sbSoftC = null;
 function sbSoftDot() {
   if (!sbSoftC) { const [c, x] = sbLayer(64, 64), gr = x.createRadialGradient(32, 32, 0, 32, 32, 32); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(.35, 'rgba(255,255,255,.75)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 64); sbSoftC = c; }
@@ -1827,8 +1772,7 @@ EXP.snowball = {
     const S = paintSnowField(); this.sky = S.sky; this.aur = S.aur; this.land = S.land; this.glints = S.glints; this.smoke = S.smoke;
     const n = W > H * 1.5 ? 4 : 3;
     this.mounds = Array.from({ length: n }, (_, i) => ({ x: W * (.5 + (i - (n - 1) / 2) * (n === 4 ? .25 : .3)), y: H * .655, w: H * .13, h: H * .05 }));
-    this.slots = (n === 4 ? [.07, .375, .625, .93] : [.1, .5, .9]).map(u => u * W);
-    for (const [i, m] of this.mounds.entries()) m.fort = sbFort(m.w, m.h, 40 + i * 7);
+    this.slots = (n === 4 ? [.2, .4, .6, .8] : [.35, .5, .65]).map(u => u * W);   // kept in from the big pines at the sides
     this.men = []; this.pens = this.mounds.map((m, i) => ({ m, i, st: 'hidden', pop: 0, t: 0, hue: [355, 205, 140, 45][i % 4], snow: 0, spin: 0, look: rand(-1, 1) }));
     this.sceneKey = W + 'x' + H;
     this.fall = Array.from({ length: Math.round(W * H / 9000) }, () => this.flakeNew(true));
@@ -2424,9 +2368,12 @@ EXP.snowball = {
       if (p.snow) { g.drawImage(sbSplat(1), -ph * .3, -ph * 1.12, ph * .6, ph * .42); }
       g.restore();
     }
-    // the snow fort in front
-    g.fillStyle = 'rgba(80,95,160,.22)'; g.beginPath(); g.ellipse(m.x + m.w * .1, m.y + m.h * .42, m.w * 1.25, m.h * .3, 0, 0, TAU); g.fill();
-    const F = m.fort; g.drawImage(F.c, m.x - F.ox, m.y - F.oy, F.c.width / F.k, F.c.height / F.k);
+    // the drift in front
+    const gr = g.createLinearGradient(0, m.y - m.h, 0, m.y + m.h * .4);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#ccd7ef');
+    g.fillStyle = 'rgba(80,95,150,.18)'; g.beginPath(); g.ellipse(m.x, m.y + m.h * .3, m.w * 1.05, m.h * .35, 0, 0, TAU); g.fill();
+    g.fillStyle = gr; g.beginPath(); g.ellipse(m.x, m.y, m.w, m.h, 0, Math.PI, TAU); g.ellipse(m.x, m.y, m.w, m.h * .3, 0, 0, Math.PI); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.ellipse(m.x - m.w * .25, m.y - m.h * .7, m.w * .35, m.h * .15, -.1, 0, TAU); g.fill();
   },
   drawFlake(f, t) {
     g.globalCompositeOperation = 'lighter';
@@ -4734,27 +4681,29 @@ function artPaint() {
   <circle cx="275" cy="120" r="14" fill="#ff8ccf" filter="url(#pf)"/><circle cx="275" cy="120" r="6" fill="#fff"/></svg>`;
 }
 function artSnowball() {
-  // a snowman losing its hat to a snowball, a dotted arc, and a penguin peeking out of a drift
-  const ball = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#sbw)" stroke="#9fb3db" stroke-width="1.2"/>`;
-  const dots = Array.from({ length: 9 }, (_, i) => { const u = i / 8, x = 34 + u * 118, y = 150 - 150 * u + 96 * u * u; return `<circle cx="${x}" cy="${y}" r="3.2" fill="#fff" opacity="${.4 + u * .6}"/>`; }).join('');
+  // on the dark card like the others: a glowing snowman losing its hat, a snowball flying along a dotted arc, a penguin peeking over a mound
+  const ball = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#sbw)"/>`;
+  const dots = Array.from({ length: 8 }, (_, i) => { const u = (i + 1) / 9, x = 58 + u * 112, y = 132 - 128 * u + 80 * u * u; return `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(2.2 + u * 1.6).toFixed(1)}" fill="#8fe6ff" opacity="${(.35 + u * .65).toFixed(2)}"/>`; }).join('');
+  const flakes = [[34, 30, 1], [268, 26, 1.2], [118, 22, .8], [250, 150, .9], [26, 120, .7], [150, 60, .6]].map(([x, y, k]) =>
+    `<g transform="translate(${x} ${y}) scale(${k})" stroke="#cfe6ff" stroke-width="1.6" stroke-linecap="round" opacity=".8">${[0, 60, 120].map(r => `<line x1="0" y1="-6" x2="0" y2="6" transform="rotate(${r})"/>`).join('')}</g>`).join('');
   return `<svg viewBox="0 0 300 188"><defs>
-  <linearGradient id="sbs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22307a"/><stop offset=".7" stop-color="#9a86c4"/><stop offset="1" stop-color="#f3c4b2"/></linearGradient>
-  <radialGradient id="sbw" cx=".38" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#eef3fd"/><stop offset="1" stop-color="#b3c4e4"/></radialGradient></defs>
-  <rect width="300" height="188" fill="url(#sbs)"/>
-  <path d="M0 120 Q60 104 120 116 T240 112 T300 116 V188 H0Z" fill="#e9eefa"/>
-  <path d="M0 140 Q80 128 160 138 T300 134 V188 H0Z" fill="#f7f9ff"/>
-  <g stroke="#5b3a20" stroke-width="3.2" stroke-linecap="round"><line x1="196" y1="104" x2="170" y2="86"/><line x1="230" y1="104" x2="256" y2="88"/></g>
-  ${ball(213, 140, 24)}${ball(213, 104, 18)}${ball(213, 74, 14)}
-  <circle cx="208" cy="71" r="2" fill="#1b1f2a"/><circle cx="218" cy="71" r="2" fill="#1b1f2a"/>
-  <path d="M213 76 L232 79 L213 81Z" fill="#ff8a2a"/>
-  <rect x="200" y="86" width="26" height="6" rx="3" fill="#e9374f"/><rect x="220" y="88" width="6" height="16" rx="2" fill="#e9374f"/>
-  <g transform="rotate(-24 236 44)"><rect x="224" y="24" width="24" height="24" fill="#20232e"/><rect x="224" y="40" width="24" height="5" fill="#e9374f"/><ellipse cx="236" cy="49" rx="20" ry="4" fill="#161922"/></g>
-  <g fill="#fff">${[[196, 52, 4], [188, 64, 3], [204, 46, 3], [186, 50, 2.5], [198, 38, 2.5]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>
-  ${dots}${ball(32, 152, 12)}
-  <g transform="translate(78 160)"><ellipse cx="0" cy="-22" rx="12" ry="18" fill="#1c2236"/><ellipse cx="0" cy="-18" rx="8" ry="12" fill="#fff"/>
+  <radialGradient id="sbw" cx=".38" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#e8f0ff"/><stop offset="1" stop-color="#9fb6e6"/></radialGradient>
+  <filter id="sbf" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+  ${flakes}
+  <g filter="url(#sbf)" opacity=".55" fill="#9fd8ff"><circle cx="212" cy="138" r="26"/><circle cx="212" cy="102" r="19"/><circle cx="212" cy="72" r="15"/><circle cx="58" cy="132" r="14"/></g>
+  <ellipse cx="212" cy="166" rx="48" ry="7" fill="#8fb4ff" opacity=".25"/>
+  <g stroke="#c08a5a" stroke-width="3.2" stroke-linecap="round"><line x1="195" y1="102" x2="170" y2="84"/><line x1="229" y1="102" x2="254" y2="86"/></g>
+  ${ball(212, 138, 24)}${ball(212, 102, 18)}${ball(212, 72, 14)}
+  <circle cx="207" cy="69" r="2" fill="#1b1f2a"/><circle cx="217" cy="69" r="2" fill="#1b1f2a"/>
+  <path d="M212 74 L231 77 L212 79Z" fill="#ff8a2a"/>
+  <rect x="199" y="84" width="26" height="6" rx="3" fill="#ff4d6d"/><rect x="219" y="86" width="6" height="15" rx="2" fill="#ff4d6d"/>
+  <g transform="rotate(-24 236 42)"><rect x="225" y="24" width="22" height="22" rx="2" fill="#2a2f45" stroke="#7d8cc4" stroke-width="1.2"/><rect x="225" y="38" width="22" height="5" fill="#ff4d6d"/><ellipse cx="236" cy="47" rx="18" ry="4" fill="#2a2f45" stroke="#7d8cc4" stroke-width="1.2"/></g>
+  <g fill="#fff">${[[195, 50, 4], [187, 62, 3], [203, 44, 3], [185, 48, 2.5], [197, 36, 2.5]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>
+  ${dots}${ball(58, 132, 11)}
+  <g transform="translate(96 158)"><ellipse cx="0" cy="-22" rx="12" ry="18" fill="#2a3150" stroke="#7d8cc4" stroke-width="1"/><ellipse cx="0" cy="-18" rx="8" ry="12" fill="#fff"/>
   <circle cx="-4" cy="-31" r="2.6" fill="#fff"/><circle cx="4" cy="-31" r="2.6" fill="#fff"/><circle cx="-4" cy="-31" r="1.3" fill="#111"/><circle cx="4" cy="-31" r="1.3" fill="#111"/>
   <path d="M-3 -27 L3 -27 L0 -23Z" fill="#ff9a2e"/></g>
-  <path d="M48 168 Q78 136 108 168Z" fill="#fbfcff" stroke="#d7e0f2" stroke-width="1"/></svg>`;
+  <path d="M62 170 Q96 136 130 170Z" fill="url(#sbw)"/></svg>`;
 }
 function artWall() {
   // a glowing wall with a star-jump shaped hole, rushing out of a neon tunnel
