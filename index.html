@@ -96,6 +96,18 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 #camPop.on{display:flex}
 #camPop .chips{background:rgba(255,255,255,.04)}
 #camPop .camTip{font-size:14px;color:var(--dim);padding:2px 12px 4px;max-width:440px}
+#optPop{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);z-index:9;display:none;flex-direction:column;align-items:stretch;gap:10px;
+  padding:14px;border-radius:26px;background:rgba(8,12,34,.94);border:1px solid var(--line);box-shadow:0 18px 50px rgba(0,0,0,.5);
+  min-width:min(440px,94vw);max-width:94vw;max-height:calc(100vh - 200px);overflow:auto;pointer-events:auto}
+#optPop.on{display:flex}
+#optPop .chips{background:rgba(255,255,255,.04);flex-wrap:wrap;border-radius:22px;justify-content:flex-start}
+#optPop .chips span{min-width:96px}
+#optPop .optHead{display:flex;align-items:center;justify-content:space-between;padding:0 4px 2px 8px;font-size:16px;font-weight:700;color:#e4ecff}
+#optPop .optHead button{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;color:#cfe0ff;background:rgba(255,255,255,.06)}
+#optPop .optHead svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.4;fill:none;stroke-linecap:round}
+.chip.optBtn{display:flex;align-items:center;gap:8px}
+.chip.optBtn svg{width:20px;height:20px;stroke:currentColor;stroke-width:2.2;fill:none;stroke-linecap:round}
+.chip.optBtn.open{background:rgba(255,255,255,.16)}
 .chip{padding:10px 18px;border-radius:999px;font-size:17px;font-weight:600;color:#cfe0ff;transition:background .15s}
 .chip:hover{background:rgba(255,255,255,.08)}
 .chip.on{background:linear-gradient(135deg,#46d9ff,#8a5cff);color:#fff;box-shadow:0 0 16px rgba(110,170,255,.55)}
@@ -138,6 +150,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
   <div id="ctl"></div>
 </div>
 <div id="camPop"></div>
+<div id="optPop"></div>
 
 <script type="module">
 /* =========================================================
@@ -950,7 +963,7 @@ EXP.bubbles = {
 
 /* ---------- Light Painting ---------- */
 EXP.paint = {
-  title: 'Light Painting', mode: store.get('paint_mode', 'long'), bright: store.get('paint_bright', 'bright'), when: store.get('paint_when', 'any'),
+  title: 'Light Painting', mode: store.get('paint_mode', 'long'), bright: store.get('paint_bright', 'bright'), when: (() => { if (!store.get('paint_when_fist1', '')) { store.set('paint_when', 'fist'); store.set('paint_when_fist1', '1'); } return store.get('paint_when', 'fist'); })(),
   wantFingers() { return this.when !== 'any'; },
   start() { this.trails = new Map(); this.layer = null; this.controls(); this.makeLayer(); },
   controls() {
@@ -959,7 +972,7 @@ EXP.paint = {
         set: v => { this.mode = v; store.set('paint_mode', v); this.trails.clear(); this.clearLayer(); } },
       { label: 'Brightness', opts: [['soft', 'Soft'], ['bright', 'Bright'], ['extra', 'Extra bright']], val: this.bright,
         set: v => { this.bright = v; store.set('paint_bright', v); } },
-      { label: 'Paint with', opts: [['any', 'Any hand'], ['open', 'Open hand'], ['fist', 'Fist']], val: this.when,
+      { label: 'Paint with', opts: [['fist', 'Fist'], ['open', 'Open hand'], ['any', 'Any hand']], val: this.when,
         set: v => { this.when = v; store.set('paint_when', v); } },
       { button: 'Clear', on: () => { this.trails.clear(); this.clearLayer(); sfx.whoosh(); } }
     ]);
@@ -2807,7 +2820,7 @@ function close() {
   cur = null; curId = null;
   parts.length = rings.length = floats.length = 0;
   $('#hub').classList.remove('gone'); $('#hud').classList.remove('on');
-  $('#ctl').innerHTML = '';
+  $('#ctl').innerHTML = ''; $('#optPop').innerHTML = ''; toggleOpts(false);
   history.replaceState(null, '', location.pathname + location.search);
 }
 $('#close').onclick = close;
@@ -2816,23 +2829,48 @@ addEventListener('keydown', e => {
   if (e.key === 'f' || e.key === 'F') toggleFull();
 });
 
+// Activity settings live in a panel behind one Options button, so the screen stays clear for playing.
+// Action buttons (Clear, Take a photo, Reset score) stay out where children and teachers can reach them.
 function setControls(list) {
-  const ctl = $('#ctl'); ctl.innerHTML = '';
-  for (const c of list) {
-    if (c.button) {
-      const b = document.createElement('button'); b.className = 'chip solo'; b.textContent = c.button;
-      b.onclick = () => { ac(); c.on(); }; ctl.appendChild(b); continue;
+  const ctl = $('#ctl'), pop = $('#optPop');
+  ctl.innerHTML = ''; pop.innerHTML = ''; pop.classList.remove('on');
+  const rows = list.filter(c => !c.button), buttons = list.filter(c => c.button);
+  if (rows.length) {
+    const head = document.createElement('div'); head.className = 'optHead';
+    head.innerHTML = '<span>Options</span><button aria-label="Close options"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>';
+    head.querySelector('button').onclick = () => toggleOpts(false);
+    pop.appendChild(head);
+    for (const c of rows) {
+      const wrap = document.createElement('div'); wrap.className = 'chips';
+      wrap.innerHTML = `<span>${c.label}</span>` + c.opts.map(([v, l]) => `<button class="chip${String(v) === String(c.val) ? ' on' : ''}" data-v="${v}">${l}</button>`).join('');
+      wrap.onclick = e => {
+        const b = e.target.closest('.chip'); if (!b) return;
+        ac(); wrap.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b));
+        c.set(b.dataset.v);
+      };
+      pop.appendChild(wrap);
     }
-    const wrap = document.createElement('div'); wrap.className = 'chips';
-    wrap.innerHTML = `<span>${c.label}</span>` + c.opts.map(([v, l]) => `<button class="chip${String(v) === String(c.val) ? ' on' : ''}" data-v="${v}">${l}</button>`).join('');
-    wrap.onclick = e => {
-      const b = e.target.closest('.chip'); if (!b) return;
-      ac(); wrap.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b));
-      c.set(b.dataset.v);
-    };
-    ctl.appendChild(wrap);
+    const ob = document.createElement('button'); ob.className = 'chip solo optBtn'; ob.id = 'optBtn';
+    ob.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>Options';
+    ob.onclick = () => { ac(); toggleOpts(); };
+    ctl.appendChild(ob);
+  }
+  for (const c of buttons) {
+    const b = document.createElement('button'); b.className = 'chip solo'; b.textContent = c.button;
+    b.onclick = () => { ac(); toggleOpts(false); c.on(); }; ctl.appendChild(b);
   }
 }
+function toggleOpts(on) {
+  const pop = $('#optPop'), want = on ?? !pop.classList.contains('on');
+  pop.classList.toggle('on', want && pop.children.length > 0);
+  if (pop.classList.contains('on')) {   // sit just above the bottom buttons, even when they wrap onto two lines
+    const top = $('#ctl').getBoundingClientRect().top;
+    pop.style.bottom = Math.max(92, innerHeight - top + 12) + 'px';
+    pop.style.maxHeight = Math.max(160, top - 110) + 'px';
+  }
+  $('#optBtn')?.classList.toggle('open', pop.classList.contains('on'));
+}
+document.addEventListener('pointerdown', e => { if (!e.target.closest('#optPop') && !e.target.closest('#optBtn')) toggleOpts(false); });
 
 /* toolbar buttons */
 const ICON = {
