@@ -2661,10 +2661,11 @@ function drawReindeer(p, F, t) {
 }
 const LOOKS = { elf: drawElf, reindeer: drawReindeer, santa: drawSanta };
 EXP.xmas = {
-  title: 'Christmas Dress-Up', camFull: true, wantSeg: true, look: store.get('xm_look', 'elf'), bg: store.get('xm_bg', 'pole'),
+  title: 'Christmas Dress-Up', camFull: true, wantSeg: true, look: store.get('xm_look', 'elf'), bg: store.get('xm_bg', 'pole'), piles: store.get('xm_piles', 'on'),
   start() {
     this.snow = Array.from({ length: Math.round(W * H / 16000) }, () => this.flake(true));
     this.photo = null; this.controls(); this.skinT = 0;
+    this.heaps = new Map(); this.clumps = []; this.extraT = 0; this.tipT = 0;
     if (this.bg === 'pole') initSeg();
   },
   drawScene(t, dt) {
@@ -2684,16 +2685,227 @@ EXP.xmas = {
         set: v => { this.bg = v; store.set('xm_bg', v); if (v === 'pole') initSeg(); } },
       { label: 'Turn into', opts: [['elf', 'Elves'], ['reindeer', 'Reindeer'], ['santa', 'Santa'], ['mix', 'Mix']], val: this.look,
         set: v => { this.look = v; store.set('xm_look', v); sfx.sleighOn(); } },
+      { label: 'Snow piles up on you', opts: [['on', 'On'], ['off', 'Off']], val: this.piles,
+        set: v => { this.piles = v; store.set('xm_piles', v); if (v === 'off') { for (const hp of this.heaps.values()) this.shedAll(hp); } } },
       { button: '📸 Take a photo', on: () => this.takePhoto() }
     ]);
+  },
+  /* ---- snow that lands on children and piles up until they shake it off ----
+     Each child has a few ledges (hat brim, shoulders, upper arms, forearms). A ledge is a line with a row of
+     snow heights along it. Flakes that fall onto a ledge add to it; snow settles into mounds, slides off a
+     tilted arm, and flies off in clumps when that part of the body moves fast. */
+  ledgesOf(p) {
+    const P = p.pts, sc = p.sc, out = [];
+    const ok = i => P[i] && P[i].v > .35;
+    const F = faceFrame(p);
+    if (F) {
+      const c = hatTop(F, this.lookOf(p) === 'reindeer' ? .38 : .36), w = F.fw * .52;
+      out.push({ key: 'head', a: { x: c.x - F.u.x * w, y: c.y - F.u.y * w }, b: { x: c.x + F.u.x * w, y: c.y + F.u.y * w }, max: F.fw * .7, n: 9 });
+    }
+    if (ok(11) && ok(12)) {
+      const M = { x: (P[11].x + P[12].x) / 2, y: (P[11].y + P[12].y) / 2 };
+      for (const [i, k] of [[11, 'shL'], [12, 'shR']]) {
+        const S = P[i], ox = S.x - M.x, oy = S.y - M.y;
+        out.push({ key: k, a: { x: S.x + ox * .18, y: S.y + oy * .18 - sc * .05 }, b: { x: lerp(S.x, M.x, .55), y: lerp(S.y, M.y, .55) - sc * .15 }, max: sc * .32, n: 8 });
+      }
+    }
+    for (const [s0, e0, w0, k] of [[11, 13, 15, 'L'], [12, 14, 16, 'R']]) {
+      if (ok(s0) && ok(e0)) out.push({ key: 'up' + k, a: { x: P[s0].x, y: P[s0].y - sc * .09 }, b: { x: P[e0].x, y: P[e0].y - sc * .08 }, max: sc * .22, n: 7 });
+      if (ok(e0) && ok(w0)) out.push({ key: 'lo' + k, a: { x: P[e0].x, y: P[e0].y - sc * .08 }, b: { x: P[w0].x, y: P[w0].y - sc * .07 }, max: sc * .2, n: 7 });
+    }
+    return out;
+  },
+  heapOf(p) {
+    let hp = this.heaps.get(p.id);
+    if (!hp) { hp = { L: {}, seen: 0, thud: 0 }; this.heaps.set(p.id, hp); }
+    return hp;
+  },
+  // the snow surface on a ledge at screen x, or null if x is off the ledge
+  surfaceAt(L, x) {
+    const dx = L.b.x - L.a.x; if (Math.abs(dx) < 2) return null;
+    const u = (x - L.a.x) / dx; if (u < 0 || u > 1) return null;
+    const i = Math.min(L.h.length - 1, Math.floor(u * L.h.length));
+    return { u, i, y: lerp(L.a.y, L.b.y, u) - L.h[i] };
+  },
+  addSnow(L, i, amt) {
+    const n = L.h.length;
+    L.h[i] += amt * .5;
+    if (i > 0) L.h[i - 1] += amt * .25; else L.spill += amt * .25;
+    if (i < n - 1) L.h[i + 1] += amt * .25; else L.spill += amt * .25;
+  },
+  clump(x, y, vx, vy, r) {
+    if (this.clumps.length > 160) this.clumps.shift();
+    this.clumps.push({ x, y, vx, vy, r, spin: rand(0, TAU), life: 3, seed: Math.random() });
+  },
+  shedAll(hp) { for (const L of Object.values(hp.L)) this.shed(L, 1, 0, 0); },
+  shed(L, frac, vx, vy) {
+    const n = L.h.length, sc = L.sc || H * .1;
+    for (let i = 0; i < n; i++) {
+      const take = L.h[i] * frac; if (take <= .05) continue;
+      L.h[i] -= take; L.lost += take;
+      // collect what comes off and throw it as a clump once there is a handful, so a shake sends real lumps flying
+      if (!L.acc) L.acc = new Float32Array(n);
+      L.acc[i] += take;
+      if (L.acc[i] < Math.max(H * .008, sc * .05) && frac < 1) continue;
+      const got = L.acc[i]; L.acc[i] = 0;
+      const u = (i + .5) / n, x = lerp(L.a.x, L.b.x, u), y = lerp(L.a.y, L.b.y, u) - L.h[i] - got * .5;
+      const r = clamp(Math.sqrt(got * L.bw) * .6, H * .005, sc * .16);
+      this.clump(x + rand(-1, 1) * L.bw * .3, y, vx * rand(.5, .9) + rand(-1, 1) * H * .12, vy * rand(.5, .9) - rand(.05, .35) * H, r);
+    }
+  },
+  updateHeaps(dt, t) {
+    const live = new Set();
+    for (const p of people) {
+      if (p.touch || !p.pts) continue;
+      live.add(p.id);
+      const hp = this.heapOf(p); hp.seen = t; hp.thud -= dt;
+      if (p.lost) continue;
+      let shedNow = 0, shedX = 0;
+      for (const d of this.ledgesOf(p)) {
+        let L = hp.L[d.key];
+        if (!L) L = hp.L[d.key] = { h: new Float32Array(d.n), lump: Array.from({ length: d.n }, () => rand(-1, 1)), spill: 0, lost: 0, sv: 0, a: { ...d.a }, b: { ...d.b } };
+        // smooth the ledge so tracking wobble does not count as shaking
+        const k = 1 - Math.exp(-dt * 22), pa = { ...L.a }, pb = { ...L.b };
+        // a jump (tracking catching up after a hiccup, or a paused frame) is not a shake: just move the ledge there
+        const jump = Math.max(Math.hypot(d.a.x - L.a.x, d.a.y - L.a.y), Math.hypot(d.b.x - L.b.x, d.b.y - L.b.y));
+        if (dt > .1 || jump > p.sc * .7) { L.a = { ...d.a }; L.b = { ...d.b }; L.vx = L.vy = 0; L.sv = 0; L.seen = t; L.sc = p.sc; continue; }
+        L.a.x = lerp(L.a.x, d.a.x, k); L.a.y = lerp(L.a.y, d.a.y, k); L.b.x = lerp(L.b.x, d.b.x, k); L.b.y = lerp(L.b.y, d.b.y, k);
+        L.seen = t; L.sc = p.sc;
+        const vx = dt > 0 ? ((L.a.x - pa.x) + (L.b.x - pb.x)) / 2 / dt : 0, vy = dt > 0 ? ((L.a.y - pa.y) + (L.b.y - pb.y)) / 2 / dt : 0;
+        // a shake goes back and forth, so measure how fast it moves (any way), not the average direction
+        L.vx = lerp(L.vx || 0, vx, 1 - Math.exp(-dt * 20)); L.vy = lerp(L.vy || 0, vy, 1 - Math.exp(-dt * 20));
+        L.sv = lerp(L.sv || 0, Math.hypot(vx, vy), 1 - Math.exp(-dt * 8));
+        const len = Math.hypot(L.b.x - L.a.x, L.b.y - L.a.y), n = L.h.length; L.bw = len / n;
+        const ang = Math.atan2(Math.abs(L.b.y - L.a.y), Math.abs(L.b.x - L.a.x) + 1e-3);
+        // 1) shaking: fast movement throws the snow off in clumps
+        const thr = p.sc * 1.25;   // standing still wobbles about a fifth of this
+        if (L.sv > thr) {
+          const before = L.h.reduce((a, b) => a + b, 0);
+          this.shed(L, Math.min(1, (L.sv / thr - .8) * dt * 7), L.vx, L.vy);
+          shedNow += before - L.h.reduce((a, b) => a + b, 0); shedX = L.a.x;
+        }
+        // 2) a tilted arm: snow slides down towards the low end and drops off it
+        const slide = clamp((ang - .45) / .35, 0, 1);
+        if (slide > 0) {
+          const lowB = L.b.y > L.a.y, f = Math.min(.9, slide * dt * 4);
+          if (lowB) { for (let i = n - 1; i >= 0; i--) { const m = L.h[i] * f; L.h[i] -= m; if (i === n - 1) L.spillB = (L.spillB || 0) + m; else L.h[i + 1] += m; } }
+          else { for (let i = 0; i < n; i++) { const m = L.h[i] * f; L.h[i] -= m; if (i === 0) L.spill += m; else L.h[i - 1] += m; } }
+        }
+        // 3) snow settles into a mound: no step steeper than the snow can hold, and the ends stay low
+        const cap = d.max * (1 - slide);
+        for (let pass = 0; pass < 2; pass++) for (let i = 0; i < n - 1; i++) {
+          const diff = L.h[i] - L.h[i + 1], lim = L.bw * .85;
+          if (Math.abs(diff) > lim) { const m = (Math.abs(diff) - lim) * .5 * Math.sign(diff); L.h[i] -= m; L.h[i + 1] += m; }
+        }
+        for (const e of [0, n - 1]) { const lim = L.bw * .9; if (L.h[e] > lim) { const m = L.h[e] - lim; L.h[e] = lim; if (e === 0) L.spill += m; else L.spillB = (L.spillB || 0) + m; } }
+        for (let i = 0; i < n; i++) if (L.h[i] > cap) { const m = L.h[i] - cap; L.h[i] = cap; if (i < n / 2) L.spill += m; else L.spillB = (L.spillB || 0) + m; }
+        // spilled snow drops off the ends as little clumps
+        for (const [key, end] of [['spill', L.a], ['spillB', L.b]]) {
+          if ((L[key] || 0) > H * .004) {
+            const r = clamp(Math.sqrt(L[key] * L.bw) * .45, H * .003, p.sc * .08);
+            this.clump(end.x, end.y - r, L.vx * .5 + rand(-1, 1) * H * .04, L.vy * .5, r); L[key] = 0;
+          }
+        }
+      }
+      // a soft thump when a good amount comes off
+      if (shedNow > p.sc * .25 && hp.thud <= 0) { hp.thud = .35; sfx.snowThud(Math.min(1, shedNow / (p.sc * 1.5))); }
+    }
+    for (const [id, hp] of this.heaps) if (!live.has(id) && t - hp.seen > 2) { this.shedAll(hp); this.heaps.delete(id); }
+    // falling clumps
+    for (let i = this.clumps.length - 1; i >= 0; i--) {
+      const c = this.clumps[i]; c.life -= dt;
+      c.vy += H * 2.2 * dt; c.vx *= Math.pow(.6, dt); c.x += c.vx * dt; c.y += c.vy * dt; c.spin += dt * 3;
+      if (c.y > H + c.r * 2 || c.life <= 0) this.clumps.splice(i, 1);
+    }
+  },
+  // more snow falls around the children than elsewhere, so it builds up in about half a minute
+  extraSnow(dt) {
+    const kids = people.filter(p => !p.touch && !p.lost && p.pts);
+    if (!kids.length) return;
+    this.extraT += dt * 12 * kids.length;
+    while (this.extraT >= 1) {
+      this.extraT -= 1;
+      const p = kids[Math.floor(Math.random() * kids.length)];
+      const f = this.flake(false); f.extra = true; f.x = p.cx + rand(-1, 1) * p.sc * 2; f.sp = rand(.1, .16) * H; f.y = rand(-H * .05, -10);
+      this.snow.push(f);
+    }
+  },
+  catchSnow(f, prevY) {
+    for (const hp of this.heaps.values()) for (const L of Object.values(hp.L)) {
+      if (!L.bw) continue;
+      const S = this.surfaceAt(L, f.x); if (!S) continue;
+      if (prevY <= S.y && f.y > S.y) { this.addSnow(L, S.i, H * .0038 * (.6 + f.r / (H * .007))); return true; }
+    }
+    return false;
+  },
+  drawHeaps(t) {
+    for (const p of people) {
+      if (p.touch) continue;
+      const hp = this.heaps.get(p.id); if (!hp) continue;
+      const fade = lostFade(p);
+      for (const L of Object.values(hp.L)) {
+        if (!L.bw) continue;
+        const n = L.h.length; let mx = 0; for (let i = 0; i < n; i++) mx = Math.max(mx, L.h[i]);
+        if (mx < 1.2) continue;
+        const base = (u) => ({ x: lerp(L.a.x, L.b.x, u), y: lerp(L.a.y, L.b.y, u) });
+        const top = [];
+        const e0 = base(-.04); top.push({ x: e0.x, y: e0.y + 1 });
+        for (let i = 0; i < n; i++) {
+          const b = base((i + .5) / n), h = L.h[i];
+          top.push({ x: b.x, y: b.y - h - L.lump[i] * Math.min(h * .18, L.bw * .12) });
+        }
+        const e1 = base(1.04); top.push({ x: e1.x, y: e1.y + 1 });
+        const drop = Math.min(mx * .45, (L.sc || H * .1) * .05) + 1;   // the snow hugs a little over the edge
+        let minY = 1e9; for (const q of top) minY = Math.min(minY, q.y);
+        const a0 = base(0), a1 = base(1), botY = Math.max(a0.y, a1.y) + drop;
+        g.globalAlpha = fade;
+        const gr = g.createLinearGradient(0, minY, 0, botY);
+        gr.addColorStop(0, '#ffffff'); gr.addColorStop(.55, '#eef4fb'); gr.addColorStop(1, '#b8c9de');
+        g.fillStyle = gr;
+        g.beginPath(); g.moveTo(top[0].x, top[0].y);
+        for (let i = 1; i < top.length - 1; i++) { const q = top[i], r = top[i + 1]; g.quadraticCurveTo(q.x, q.y, (q.x + r.x) / 2, (q.y + r.y) / 2); }
+        g.lineTo(top[top.length - 1].x, top[top.length - 1].y);
+        // underside: a soft rounded edge just below the ledge
+        g.quadraticCurveTo(e1.x, e1.y + drop, lerp(a0.x, a1.x, .85), lerp(a0.y, a1.y, .85) + drop);
+        g.lineTo(lerp(a0.x, a1.x, .15), lerp(a0.y, a1.y, .15) + drop);
+        g.quadraticCurveTo(e0.x, e0.y + drop, top[0].x, top[0].y);
+        g.closePath(); g.fill();
+        // a thin blue-grey shadow line under it so it sits on the body
+        g.strokeStyle = 'rgba(70,95,140,.28)'; g.lineWidth = Math.max(1, H * .002);
+        g.beginPath(); g.moveTo(lerp(a0.x, a1.x, .12), lerp(a0.y, a1.y, .12) + drop); g.lineTo(lerp(a0.x, a1.x, .88), lerp(a0.y, a1.y, .88) + drop); g.stroke();
+        // sparkles on top
+        g.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < n; i++) {
+          if (L.h[i] < 3) continue;
+          const tw = Math.sin(t * 3.1 + L.lump[i] * 9 + i * 1.7); if (tw < .55) continue;
+          const q = top[i + 1]; dot(200, q.x + L.lump[i] * L.bw * .3, q.y + Math.min(L.h[i] * .3, 5), H * .012, (tw - .55) * 2 * fade, 40, 96);
+        }
+        g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      }
+    }
+    // clumps flying off
+    for (const c of this.clumps) {
+      const f = Math.min(1, c.life * 2);
+      for (let k = 0; k < 2; k++) {
+        const a = c.spin + k * 2.4 + c.seed * 6, r = c.r * (k ? .7 : 1), x = c.x + Math.cos(a) * c.r * .35 * k, y = c.y + Math.sin(a) * c.r * .35 * k;
+        const gr = g.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r);
+        gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#c4d3e6');
+        g.globalAlpha = f; g.fillStyle = gr; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
+      }
+    }
+    g.globalAlpha = 1;
   },
   takePhoto() { if (!this.photo) { this.photo = { st: 'count', t: 3, last: 4 }; } },
   lookOf(p) { if (this.look !== 'mix') return this.look; return ['elf', 'reindeer', 'santa'][p.id % 3]; },
   update(dt, t) {
-    for (const f of this.snow) {
+    if (this.piles === 'on') { this.updateHeaps(dt, t); this.extraSnow(dt); }
+    for (let i = this.snow.length - 1; i >= 0; i--) {
+      const f = this.snow[i], py = f.y;
       f.y += f.sp * dt; f.x += Math.sin(t * .8 + f.ph) * H * .015 * dt;
-      if (f.y > H + 10) Object.assign(f, this.flake(false));
+      const landed = this.piles === 'on' && this.catchSnow(f, py);
+      if (landed || f.y > H + 10) { if (f.extra) this.snow.splice(i, 1); else Object.assign(f, this.flake(false)); }
     }
+    this.tipT += dt;
     wantPoseMasks(false);
     if (this.bg === 'pole') segmentFrame(performance.now());
     this.skinT -= dt;
@@ -2731,12 +2943,17 @@ EXP.xmas = {
       const F = faceFrame(p);
       if (F) { g.save(); g.globalAlpha = lostFade(p); LOOKS[this.lookOf(p)](p, F, t); g.restore(); resetT(); g.globalAlpha = 1; }
     }
+    if (this.piles === 'on' || this.clumps.length) this.drawHeaps(t);
     g.globalCompositeOperation = 'lighter';
     for (const f of this.snow) dot(205, f.x, f.y, f.r * 2, .7, 30, 92);
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     for (const p of people) if (p.touch) drawHands(p, 1, 48);
     const noFace = people.every(p => p.touch || !faceFrame(p));
     if (noFace && camOK && poseState === 'ready' && !this.photo) text('Face the camera to dress up', W / 2, H * .5, H * .05, { weight: 600, alpha: .85 });
+    else if (this.piles === 'on' && !this.photo && people.some(p => !p.touch && !p.lost)) {
+      const k = this.tipT % 45; if (k > 4 && k < 10) text('Stand still and let the snow pile up. Then shake it off!', W / 2, H * .14, H * .036,
+        { weight: 600, color: '#eef4ff', alpha: Math.min(1, (k - 4) * 2, (10 - k) * 2) * .9 });
+    }
   },
   post(t) {
     const ph = this.photo;
@@ -2770,6 +2987,7 @@ EXP.xmas = {
   }
 };
 sfx.sleighOn = () => INST.sleigh();
+sfx.snowThud = (k = 1) => { noise(.3, { vol: .1 + .14 * k, type: 'lowpass', freq: 900, to: 160 }); noise(.18, { vol: .04 * k, type: 'highpass', freq: 3500, at: .03 }); };
 
 /* =========================================================
    APP SHELL
