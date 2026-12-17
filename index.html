@@ -1309,7 +1309,7 @@ function onMask(res) {
   // keep the raw confidence here; the edge is sharpened later at full size
   for (let i = 0; i < a.length; i++) {
     const c = flip ? 1 - a[i] : a[i];
-    const v = maskPrev[i] * .2 + c * .8;                    // tiny bit of steadiness, no ghosting
+    const v = maskPrev[i] * .4 + c * .6;                    // steady from frame to frame, little ghosting
     maskPrev[i] = v; d[i * 4 + 3] = v * 255;
   }
   maskCtx.putImageData(maskImg, 0, 0);
@@ -1326,8 +1326,8 @@ function sharpMask(vw, vh) {
   edgeVer = maskVer;
   if (!edgeLUT) {
     edgeLUT = new Uint8ClampedArray(256);
-    for (let i = 0; i < 256; i++) {                         // centre a touch above .5 so no room shows round the edge
-      let t = (i / 255 - .56) * 9 + .5; t = t < 0 ? 0 : t > 1 ? 1 : t;
+    for (let i = 0; i < 256; i++) {                         // centre below .5 so unsure parts of a child still show
+      let t = (i / 255 - .4) * 4.5 + .5; t = t < 0 ? 0 : t > 1 ? 1 : t;
       edgeLUT[i] = t * t * (3 - 2 * t) * 255;
     }
   }
