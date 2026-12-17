@@ -1301,36 +1301,57 @@ function onMask(res) {
   const a = m.getAsFloat32Array(), w = m.width, h = m.height;
   if (!maskImg || maskImg.width !== w || maskImg.height !== h) {
     maskCv.width = w; maskCv.height = h; maskImg = maskCtx.createImageData(w, h); maskPrev = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) { maskImg.data[i * 4] = 255; maskImg.data[i * 4 + 1] = 244; maskImg.data[i * 4 + 2] = 222; }
+    for (let i = 0; i < w * h; i++) { maskImg.data[i * 4] = maskImg.data[i * 4 + 1] = maskImg.data[i * 4 + 2] = 255; }
   }
   // which way round is the mask? the top corners are almost always background
   const corner = (a[0] + a[w - 1] + a[w * 2 + 2] + a[w * 3 - 3]) / 4, flip = corner > .5;
   const d = maskImg.data;
+  // keep the raw confidence here; the edge is sharpened later at full size
   for (let i = 0; i < a.length; i++) {
-    let c = flip ? 1 - a[i] : a[i];
-    c = c < .3 ? 0 : c > .7 ? 1 : (c - .3) / .4;          // firm edge
-    c = c * c * (3 - 2 * c);
-    const v = maskPrev[i] * .3 + c * .7;                    // steady from frame to frame
+    const c = flip ? 1 - a[i] : a[i];
+    const v = maskPrev[i] * .2 + c * .8;                    // tiny bit of steadiness, no ghosting
     maskPrev[i] = v; d[i * 4 + 3] = v * 255;
   }
   maskCtx.putImageData(maskImg, 0, 0);
-  maskReady = true;
+  maskReady = true; maskVer++;
+}
+// Sharpened mask at a high resolution: the small mask is scaled up smoothly,
+// then a steep curve turns the soft ramp into a crisp edge one or two pixels wide.
+const edgeCv = document.createElement('canvas'), edgeCtx = edgeCv.getContext('2d', { willReadFrequently: true });
+let edgeLUT = null, maskVer = 0, edgeVer = -1;
+function sharpMask(vw, vh) {
+  const ew = Math.min(vw, 960), eh = Math.round(ew * vh / vw);
+  if (edgeCv.width !== ew || edgeCv.height !== eh) { edgeCv.width = ew; edgeCv.height = eh; edgeVer = -1; }
+  if (edgeVer === maskVer) return edgeCv;           // only redo the edge when a new mask arrives
+  edgeVer = maskVer;
+  if (!edgeLUT) {
+    edgeLUT = new Uint8ClampedArray(256);
+    for (let i = 0; i < 256; i++) {                         // centre a touch above .5 so no room shows round the edge
+      let t = (i / 255 - .56) * 9 + .5; t = t < 0 ? 0 : t > 1 ? 1 : t;
+      edgeLUT[i] = t * t * (3 - 2 * t) * 255;
+    }
+  }
+  const e = edgeCtx;
+  e.globalCompositeOperation = 'copy';
+  e.imageSmoothingEnabled = true; e.imageSmoothingQuality = 'high';
+  e.drawImage(maskCv, 0, 0, ew, eh);
+  const img = e.getImageData(0, 0, ew, eh), d = img.data;
+  for (let i = 3; i < d.length; i += 4) d[i] = edgeLUT[d[i]];
+  e.putImageData(img, 0, 0);
+  return edgeCv;
 }
 function drawCutout() {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (personCv.width !== vw || personCv.height !== vh) { personCv.width = vw; personCv.height = vh; }
   const p = personCtx;
   p.globalCompositeOperation = 'copy'; p.drawImage(video, 0, 0, vw, vh);
-  p.globalCompositeOperation = 'destination-in'; p.drawImage(maskCv, 0, 0, vw, vh);
-  p.globalCompositeOperation = 'source-atop'; p.fillStyle = 'rgba(120,150,255,.07)'; p.fillRect(0, 0, vw, vh);   // cool moonlight to match the scene
+  p.globalCompositeOperation = 'destination-in';
+  p.imageSmoothingEnabled = true; p.drawImage(sharpMask(vw, vh), 0, 0, vw, vh);
+  p.globalCompositeOperation = 'source-atop'; p.fillStyle = 'rgba(120,150,255,.06)'; p.fillRect(0, 0, vw, vh);   // cool moonlight to match the scene
   p.globalCompositeOperation = 'source-over';
   const m = camMap();
   g.save(); flipX();
-  // soft glow around each child so they stand out from the snow
-  g.globalCompositeOperation = 'lighter'; g.globalAlpha = .28;
-  const gx = m.dw * .012;
-  g.drawImage(maskCv, m.ox - gx, m.oy - gx, m.dw + gx * 2, m.dh + gx * 2);
-  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
   g.drawImage(personCv, m.ox, m.oy, m.dw, m.dh);
   g.restore();
 }
@@ -2124,7 +2145,7 @@ if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
   const id = location.hash.slice(1); setTimeout(() => open(id), 50);
 }
-window.__motionlab = { get people() { return people; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
+window.__motionlab = { get people() { return people; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
 </script>
 </body>
 </html>
