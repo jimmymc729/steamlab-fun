@@ -547,44 +547,82 @@ async function initPose() {
 /* Finger tracker: the body tracker only sees a rough point per hand. This one follows every finger, so it can
    tell an open hand from a fist. Loaded only when an activity asks for it (it is extra work for the computer). */
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
-let handLm = null, handState = 'idle', lastHandVT = -1, fingerHands = [];
+let handLm = null, handState = 'idle', lastHandVT = -1, handTurn = 0;
+const fingerSeen = new Map();   // hand key -> recent readings [{t, v: 'open' | 'fist' | 'mid'}]
+// The finger tracker gets a close-up of each hand instead of the whole room (the body tracker already knows
+// where the hands are). From a few steps back a hand is tiny in the full picture, but fills the close-up.
+const cropCv = document.createElement('canvas'); cropCv.width = cropCv.height = 256;
+const cropCtx = cropCv.getContext('2d', { willReadFrequently: false });
 async function initHands() {
   if (handState !== 'idle' || !visionMod) return;
   handState = 'loading';
-  const opts = { baseOptions: { modelAssetPath: HAND_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 6,
-    minHandDetectionConfidence: .35, minHandPresenceConfidence: .35, minTrackingConfidence: .35 };
+  const opts = { baseOptions: { modelAssetPath: HAND_MODEL, delegate: 'GPU' }, runningMode: 'IMAGE', numHands: 2,
+    minHandDetectionConfidence: .3, minHandPresenceConfidence: .3, minTrackingConfidence: .3 };
   try { handLm = await visionMod.HandLandmarker.createFromOptions(visionFiles, opts); handState = 'ready'; }
   catch (e) {
     try { opts.baseOptions.delegate = 'CPU'; handLm = await visionMod.HandLandmarker.createFromOptions(visionFiles, opts); handState = 'ready'; }
     catch (e2) { console.warn('Finger tracker failed', e2); handState = 'failed'; }
   }
 }
+// open, fist or in between, from 21 hand points: a finger counts as straight when its tip is well past its middle joint
+function handShape(L) {
+  const d = (a, b) => Math.hypot(L[a].x - L[b].x, L[a].y - L[b].y);
+  let straight = 0;
+  for (const [mcp, pip, tip] of [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]]) {
+    if (d(0, tip) > d(0, pip) * 1.12 && d(0, tip) > d(0, mcp) * 1.3) straight++;
+  }
+  const reach = ([8, 12, 16, 20].reduce((a, i) => a + d(0, i), 0) / 4) / (d(0, 9) || 1);
+  if (straight >= 3 || (straight >= 2 && reach > 1.75)) return 'open';
+  if (straight <= 1 && reach < 1.45) return 'fist';
+  return 'mid';
+}
+function noteShape(key, v, now) {
+  let r = fingerSeen.get(key); if (!r) { r = []; fingerSeen.set(key, r); }
+  r.push({ t: now, v }); while (r.length > 8) r.shift();
+}
 function detectHands(now) {
-  if (window.__fakeFingers) { fingerHands = window.__fakeFingers; return; }   // test hook
+  if (window.__fakeFingers) { for (const [k, v] of Object.entries(window.__fakeFingers)) noteShape(k, v, now); return; }   // test hook
   if (!handLm || !camOK || video.readyState < 2 || video.currentTime === lastHandVT) return;
   lastHandVT = video.currentTime;
-  let res; try { res = handLm.detectForVideo(video, now); } catch (e) { return; }
-  const m = camMap(), out = [];
-  for (const L of res.landmarks || []) {
-    const P = i => ({ x: m.ox + (mirror ? 1 - L[i].x : L[i].x) * m.dw, y: m.oy + L[i].y * m.dh });
-    const w = P(0), mid = P(9), palm = Math.hypot(mid.x - w.x, mid.y - w.y) || 1;
-    // how far the four fingertips reach from the wrist, measured in palm lengths: about 1 for a fist, 2 for an open hand
-    const reach = [8, 12, 16, 20].reduce((a, i) => { const q = P(i); return a + Math.hypot(q.x - w.x, q.y - w.y); }, 0) / 4 / palm;
-    const c = [0, 5, 9, 13, 17].map(P).reduce((a, q) => ({ x: a.x + q.x / 5, y: a.y + q.y / 5 }), { x: 0, y: 0 });
-    out.push({ x: c.x, y: c.y, reach, palm });
+  const vw = video.videoWidth, vh = video.videoHeight;
+  // every camera hand, taking turns: one close-up a frame keeps the computer comfortable with a few children
+  const list = [];
+  for (const p of bodies) {
+    if (p.lost || !p.raw) continue;
+    for (const [w, ix, pk, side] of [[15, 19, 17, 0], [16, 20, 18, 1]]) list.push({ p, w, ix, pk, side });
   }
-  fingerHands = out;
+  if (!list.length) return;
+  for (let n = 0; n < 1; n++) {
+    const it = list[(handTurn++) % list.length], L = it.p.raw;
+    const W = L[it.w], I = L[it.ix], K = L[it.pk];
+    // close-up centred a little past the wrist towards the fingers, about three hand lengths across
+    const hl = Math.max(Math.hypot((I.x - W.x) * vw, (I.y - W.y) * vh), Math.hypot((K.x - W.x) * vw, (K.y - W.y) * vh));
+    const sh = Math.hypot((L[11].x - L[12].x) * vw, (L[11].y - L[12].y) * vh);
+    const size = Math.max(48, hl * 3.4, sh * .85);
+    const cx = (W.x + (I.x - W.x) * .55) * vw, cy = (W.y + (I.y - W.y) * .55) * vh;
+    cropCtx.fillStyle = '#000'; cropCtx.fillRect(0, 0, 256, 256);
+    cropCtx.drawImage(video, cx - size / 2, cy - size / 2, size, size, 0, 0, 256, 256);
+    let res; try { res = handLm.detect(cropCv); } catch (e) { continue; }
+    // if two hands are in the close-up (children side by side), use the one nearest the middle
+    let best = null, bd = 1e9;
+    for (const H21 of res.landmarks || []) {
+      const c = [0, 5, 9, 13, 17].reduce((a, i) => ({ x: a.x + H21[i].x / 5, y: a.y + H21[i].y / 5 }), { x: 0, y: 0 });
+      const dd = Math.hypot(c.x - .5, c.y - .5); if (dd < bd && dd < .4) { bd = dd; best = H21; }
+    }
+    if (best) noteShape(it.p.id + ':' + it.side, handShape(best), now);
+  }
 }
-// open (true), fist (false) or not known (null) for a body-tracker hand, steadied so it does not flicker
+// open (true), fist (false) or not known (null): a vote over the last moment, held for about a second through misses
 function handOpen(h, st, t) {
-  let best = null, bd = Math.max(h.r * 3, H * .09);
-  for (const f of fingerHands) { const d = Math.hypot(f.x - h.x, f.y - h.y); if (d < bd) { bd = d; best = f; } }
-  if (best) {
-    st.seen = t;
-    if (best.reach > 1.6) st.open = true;
-    else if (best.reach < 1.3) st.open = false;
-    else if (st.open === undefined || st.open === null) st.open = best.reach > 1.45;
-  } else if (!st.seen || t - st.seen > .5) st.open = null;
+  const r = fingerSeen.get(h.key), now = t * 1000;
+  if (r) {
+    const recent = r.filter(e => now - e.t < 650);
+    let o = 0, f = 0; for (const e of recent) { if (e.v === 'open') o++; else if (e.v === 'fist') f++; }
+    if (o > f && o >= 1) { st.open = true; st.seen = t; }
+    else if (f > o && f >= 1) { st.open = false; st.seen = t; }
+    else if (recent.length) st.seen = t;   // seen, but in between: keep the last decision
+  }
+  if (!st.seen || t - st.seen > 1.1) st.open = null;
   return st.open ?? null;
 }
 
