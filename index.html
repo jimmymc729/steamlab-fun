@@ -1373,27 +1373,62 @@ function segmentFrame(now) {
   segInCtx.drawImage(video, 0, 0, segIn.width, segIn.height);
   try { segmenter.segmentForVideo(segIn, now, onMask); } catch (e) {}
 }
+// Where people are: a soft box around each tracked body (head to feet, arms out), in video coordinates.
+// Anything the cut-out model finds outside these boxes (a chair, a bin) is dropped.
+const gateGrid = new Float32Array(GW * GH);
+function buildGate() {
+  gateGrid.fill(0);
+  let any = false;
+  for (const p of bodies) {
+    const L = p.raw; if (!L) continue;
+    let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
+    for (const q of L) { if ((q.visibility ?? 1) < .2) continue; if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
+    if (x1 <= x0) continue;
+    any = true;
+    const sw = Math.max(.03, Math.hypot(L[11].x - L[12].x, L[11].y - L[12].y));
+    // room for hair, a hat, loose sleeves and feet; a soft fade at the edge
+    const bx0 = x0 - sw * .45, bx1 = x1 + sw * .45, by0 = y0 - sw * .8, by1 = y1 + sw * .35, fx = sw * .35;
+    const f = lostFade(p);
+    for (let gy = Math.max(0, Math.floor((by0 - fx) * GH)); gy < Math.min(GH, Math.ceil((by1 + fx) * GH)); gy++) {
+      const v = (gy + .5) / GH, dy = Math.max(by0 - v, v - by1, 0);
+      for (let gx = Math.max(0, Math.floor((bx0 - fx) * GW)); gx < Math.min(GW, Math.ceil((bx1 + fx) * GW)); gx++) {
+        const u = (gx + .5) / GW, dx = Math.max(bx0 - u, u - bx1, 0);
+        const gte = clamp(1 - Math.hypot(dx, dy) / fx, 0, 1) * f, k = gy * GW + gx;
+        if (gte > gateGrid[k]) gateGrid[k] = gte;
+      }
+    }
+  }
+  return any;
+}
 function onMask(res) {
-  const m = res.confidenceMasks && res.confidenceMasks[0];
-  if (!m) return;
-  const a = m.getAsFloat32Array(), w = m.width, h = m.height;
+  const ms = res.confidenceMasks;
+  if (!ms || !ms[0]) return;
+  const w = ms[0].width, h = ms[0].height;
   if (!maskImg) {
     maskCv.width = GW; maskCv.height = GH; maskImg = maskCtx.createImageData(GW, GH); maskPrev = new Float32Array(GW * GH);
     for (let i = 0; i < GW * GH; i++) { maskImg.data[i * 4] = maskImg.data[i * 4 + 1] = maskImg.data[i * 4 + 2] = 255; }
   }
-  // the whole-body model's first mask is "background"; the small model's may be either way round
-  let flip = segModel && segModel.bgClass;
-  if (!flip && !(segModel && segModel.bgClass)) flip = (a[0] + a[w - 1] + a[w * 2 + 2] + a[w * 3 - 3]) / 4 > .5;
+  // whole-body model: a person is hair + body skin + face skin + clothes (classes 1-4).
+  // Class 5 ("other things") is left out, it picks up chairs and bins.
+  let parts = null, a = null, flip = false;
+  if (segModel && segModel.bgClass && ms.length >= 5) parts = [1, 2, 3, 4].map(i => ms[i].getAsFloat32Array());
+  else {
+    a = ms[0].getAsFloat32Array();
+    flip = segModel && segModel.bgClass ? true : (a[0] + a[w - 1] + a[w * 2 + 2] + a[w * 3 - 3]) / 4 > .5;
+  }
+  const gated = poseState === 'ready' && camOK, haveGate = gated && buildGate();
   const usePose = performance.now() - poseGridAt < 150, d = maskImg.data;
   for (let y = 0; y < GH; y++) {
     const row = Math.min(h - 1, Math.floor((y + .5) * h / GH)) * w;
     for (let x = 0; x < GW; x++) {
-      const k = y * GW + x;
-      let c = a[row + Math.min(w - 1, Math.floor((x + .5) * w / GW))];
-      if (flip) c = 1 - c;
+      const k = y * GW + x, idx = row + Math.min(w - 1, Math.floor((x + .5) * w / GW));
+      let c;
+      if (parts) { c = parts[0][idx] + parts[1][idx] + parts[2][idx] + parts[3][idx]; if (c > 1) c = 1; }
+      else { c = a[idx]; if (flip) c = 1 - c; }
       // the tracker's outline only fills in the middle of a child, its soft rim is left out so no room shows round them
       if (usePose) { const pc = (poseGrid[k] - .65) / .25; if (pc > c) c = pc > 1 ? 1 : pc; }
-      // show a child at once, let go of them a little more slowly so a still child never flickers out
+      // only keep what is near a tracked person (when nobody is tracked, nothing shows)
+      if (gated) c *= haveGate ? gateGrid[k] : 0;
       const pv = maskPrev[k], v = c >= pv ? pv * .25 + c * .75 : pv * .35 + c * .65;   // let go quickly too, so nothing trails behind
       maskPrev[k] = v; d[k * 4 + 3] = v * 255;
     }
