@@ -1329,7 +1329,7 @@ EXP.balloons = {
    Glowing barriers sweep across the screen. Jump over the low ones, duck under the high ones.
    Each child's standing height is learned while they stand still; a jump is the shoulders rising,
    a duck is the shoulders dropping well below that. */
-const JD_T = { slow: 4.4, medium: 3.4, fast: 2.6 };      // seconds for a barrier to cross the screen
+const JD_T = { slow: 5.6, medium: 4.5, fast: 3.4 };      // seconds for a barrier to cross the screen
 const JD_KIND = { low: { hue: 28, word: 'Jump!' }, high: { hue: 188, word: 'Duck!' } };
 EXP.jump = {
   title: 'Jump & Duck',
@@ -1372,7 +1372,7 @@ EXP.jump = {
         if (nose.v > .3) k.nose += (nose.y - y - k.nose) * Math.min(1, dt * 2);
         if (an.length) k.foot += (Math.max(...an.map(q => q.y)) - y - k.foot) * Math.min(1, dt * 2);
       }
-      const air = dev < -.24, low = dev > .55;
+      const air = dev < -.16, low = dev > .38;   // small hops and a bob of the head count
       if (air) k.lastJump = t; if (low) k.lastDuck = t;
       if (air && !k.inAir) burst(p.cx, k.base + k.foot, 200, 8, H * .25, H * .01, .4, H * .3, 30);
       if (!air && k.inAir) ring(p.cx, k.base + k.foot, 200, p.sc * .2, p.sc * .9, .3, H * .005);
@@ -1386,8 +1386,8 @@ EXP.jump = {
     let kind = Math.random() < .5 ? 'low' : 'high';
     if (this.last.length >= 2 && this.last[0] === this.last[1]) kind = this.last[0] === 'low' ? 'high' : 'low';
     this.last.unshift(kind); this.last.length = Math.min(2, this.last.length);
-    const dir = this.n < 4 ? -1 : (Math.random() < .5 ? -1 : 1), w = H * .075;
-    this.obs.push({ kind, dir, w, x: dir < 0 ? W + w : -w, warn: .9, top: 0, bot: 0, init: false, rec: new Map(), hitT: -9 });
+    const dir = this.n < 8 ? -1 : (Math.random() < .5 ? -1 : 1), w = H * .075;
+    this.obs.push({ kind, dir, w, x: dir < 0 ? W + w : -w, warn: 1.3, top: 0, bot: 0, init: false, rec: new Map(), hitT: -9 });
     if (this.call === 'on') say(JD_KIND[kind].word, { rate: 1.15 });
     sfx.whoosh(); this.n++;
   },
@@ -1414,7 +1414,7 @@ EXP.jump = {
       if (this.spawnT <= 0 && (!len || this.elapsed < len - 2)) {
         this.spawn();
         const T = JD_T[this.speed];
-        this.spawnT = T * lerp(.72, .42, prog) * rand(.9, 1.15);
+        this.spawnT = T * lerp(.85, .6, prog) * rand(.9, 1.15);
       }
       if (len && this.elapsed >= len && !this.obs.length) {
         this.phase = 'end'; this.pt = 0; Music.stop(); sfx.fanfare();
@@ -1430,17 +1430,17 @@ EXP.jump = {
       if (!o.init) { o.top = top; o.bot = bot; o.init = true; }
       o.top += (top - o.top) * Math.min(1, dt * 6); o.bot += (bot - o.bot) * Math.min(1, dt * 6);
       if (o.warn > 0) { o.warn -= dt; continue; }
-      o.x += o.dir * (W + o.w * 2) / T * (1 + .3 * prog) * dt;
+      o.x += o.dir * (W + o.w * 2) / T * (1 + .15 * prog) * dt;
       // judge each child as the barrier passes them
       for (const [id, k] of this.kids) {
         if (!k.p) continue;
         const half = k.sc * .55 + o.w / 2, over = Math.abs(o.x - k.p.cx) < half;
         let r = o.rec.get(id);
-        if (over && !r) o.rec.set(id, r = { enter: t, done: false });
+        if (over && !r) o.rec.set(id, r = { enter: t, done: false, left: 0 });
         if (!r || r.done) continue;
-        const did = (o.kind === 'low' ? k.lastJump : k.lastDuck) >= r.enter - .35;
+        const did = (o.kind === 'low' ? k.lastJump : k.lastDuck) >= r.enter - .6;
         if (did) { r.done = true; this.clear(k, o); }
-        else if (!over) { r.done = true; this.bonk(k, o); }
+        else if (!over) { if (!r.left) r.left = t; else if (t - r.left > .3) { r.done = true; this.bonk(k, o); } }
       }
       if (o.x < -o.w * 2 || o.x > W + o.w * 2) this.obs.splice(i, 1);
     }
@@ -1496,7 +1496,7 @@ EXP.jump = {
     // warnings at the edge, then the barriers
     for (const o of this.obs) {
       if (o.warn > 0) {
-        const K = JD_KIND[o.kind], x = o.dir < 0 ? W * .9 : W * .1, a = Math.min(1, (.9 - o.warn) * 6), pul = 1 + .1 * Math.sin(t * 18);
+        const K = JD_KIND[o.kind], x = o.dir < 0 ? W * .9 : W * .1, a = Math.min(1, (1.3 - o.warn) * 6), pul = 1 + .1 * Math.sin(t * 18);
         const y = o.kind === 'low' ? H * .72 : H * .36;
         g.globalCompositeOperation = 'lighter'; dot(K.hue, x, y, H * .13 * pul, .5 * a); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
         text(o.kind === 'low' ? '▲' : '▼', x, y - H * .01, H * .09 * pul, { color: `hsl(${K.hue},100%,70%)`, alpha: a, edge: 'rgba(10,20,50,.7)' });
