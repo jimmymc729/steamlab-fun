@@ -1785,6 +1785,31 @@ EXP.snowball = {
     return { b, end: T, hit: null };
   },
   kids() { return people.filter(p => !p.touch && !p.lost && p.pts); },
+  /* A throw at the board with no aim line: send it at whatever is in front of the child,
+     leaning the way the hand swung. Finds the launch angle that hits it, so a good throw lands. */
+  autoAim(p, x0, y0, lean) {
+    const teams = this.mode === 'teams', bias = x0 + lean * W * .22;
+    let cands = teams
+      ? this.kids().filter(k => k.id !== p.id && this.teamOf(k) !== this.teamOf(p)).map(k => ({ x: k.cx, y: k.cy + k.sc * .45, r: k.sc * .35 }))
+      : this.targets().map(o => ({ x: o.x, y: o.y, r: o.r }));
+    cands = cands.filter(o => Math.abs(o.x - bias) < W * .3);
+    if (!cands.length) {
+      const side = teams ? (this.teamOf(p) === 'L' ? 1 : -1) : clamp(lean * 1.6, -.7, .7);
+      const v = { x: teams ? side * .95 : side, y: teams ? -.3 : -.75 }, l = Math.hypot(v.x, v.y);
+      return { dir: { x: v.x / l, y: v.y / l } };
+    }
+    const o = cands.sort((a, b) => Math.abs(a.x - bias) - Math.abs(b.x - bias))[0];
+    const tx = o.x + rand(-.5, .5) * o.r, ty = o.y + rand(-.5, .5) * o.r, sgn = tx >= x0 ? 1 : -1;
+    let best = null, bd = 1e9;
+    for (let a = -88; a <= 30; a += 2) {
+      const r = a * D2R, b = { x0, y0, dx: Math.cos(r) * sgn, dy: Math.sin(r), sp: this.speed(), g: this.grav(), r0: H * .03 };
+      for (let tt = this.reach(); tt <= this.life(); tt += .02) {
+        const q = this.ballAt(b, tt), d = Math.hypot(q.x - tx, q.y - ty);
+        if (d < bd) { bd = d; best = { x: b.dx, y: b.dy }; }
+      }
+    }
+    return { dir: best, lock: o };
+  },
   armDir(p, h) {
     const e = p.pts[h.side ? 14 : 13], sh = p.pts[h.side ? 12 : 11];
     for (const q of [e, sh]) { if (!q || q.v < .2) continue; const dx = h.x - q.x, dy = h.y - q.y, l = Math.hypot(dx, dy); if (l > p.sc * .25) return { x: dx / l, y: dy / l }; }
@@ -1792,8 +1817,8 @@ EXP.snowball = {
   },
   scoopLine(p) {
     const P = p.pts, hips = [P[23], P[24]].filter(q => q && q.v > .4);
-    if (!hips.length) return H * .82;
-    return Math.min(H * .9, Math.max(...hips.map(q => q.y)) + p.sc * .5);
+    if (!hips.length) return H * .75;
+    return Math.min(H * .85, Math.max(...hips.map(q => q.y)) + p.sc * .15);   // about hip height: a bend and a reach, not a full squat
   },
   throwBall(p, h, dx, dy, t) {
     const r0 = H * .03, team = this.mode === 'teams' ? this.teamOf(p) : null;
@@ -1965,30 +1990,40 @@ EXP.snowball = {
             s.crunch -= dt; if (s.crunch <= 0) { sbSfx.crunch(); s.crunch = .09; }
             if (Math.random() < dt * 30) this.bitsAt(h.x, h.y + h.r * .3, 2, H * .2, .8, H * .25);
             if (s.ball >= 1) { sbSfx.pat(); ring(h.x, h.y, 205, h.r * .6, h.r * 2, .3, H * .006); }
-          } else s.ball = Math.max(0, s.ball - dt * .5);
+          } else s.ball = Math.max(0, s.ball - dt * .15);
         }
-        // aiming: an arm held out with a snowball shows the arc, and the throw follows it
+        // aiming: an arm held out to the side with a snowball shows the arc, and the throw follows it
         const ad = this.armDir(p, h), sh = p.pts[h.side ? 12 : 11];
         const out = ad && sh && sh.v > .3 && Math.hypot(h.x - sh.x, h.y - sh.y) > p.sc * .95;
-        if (ad && out && ad.y < .35 && sp < H * .9 && s.ball >= 1) {
+        if (ad && out && Math.abs(ad.x) > .45 && ad.y < .35 && sp < H * .9 && s.ball >= 1) {
           if (t - s.aimT > .5 || s.aimX == null) { s.aimX = ad.x; s.aimY = ad.y; }
           else { const ka = 1 - Math.exp(-dt * 12); s.aimX = lerp(s.aimX, ad.x, ka); s.aimY = lerp(s.aimY, ad.y, ka); const l = Math.hypot(s.aimX, s.aimY) || 1; s.aimX /= l; s.aimY /= l; }
           s.aimT = t; s.ax0 = h.x; s.ay0 = h.y;
         }
-        s.aimOK = s.aimX != null && t - s.aimT < .5;
+        s.aimOK = s.aimX != null && t - s.aimT < .6;
         s.pred = s.aimOK && sp < H * .9 ? this.predict(h.x, h.y, s.aimX, s.aimY, H * .03, p) : (s.aimOK ? s.pred : null);
-        if (!canThrow || s.cd > 0 || s.ball < 1) continue;
-        if (sp < H * 1.9) continue;
-        const ox = h.x - p.cx, oy = h.y - p.cy, ol = Math.hypot(ox, oy) || 1;
-        if ((ox * h.vx + oy * h.vy) / (ol * sp) <= .25) continue;
-        let dx, dy, x0 = h.x, y0 = h.y;
-        if (s.aimOK) { dx = s.aimX; dy = s.aimY; x0 = s.ax0; y0 = s.ay0; }
-        else {
-          dx = (s.vx + h.vx) / 2; dy = (s.vy + h.vy) / 2; { const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
-          if (ad && ad.x * dx + ad.y * dy > 0) { dx = dx * .55 + ad.x * .45; dy = dy * .55 + ad.y * .45; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
+        /* A throw is judged as a whole stroke, from when the hand starts moving fast to when it slows down.
+           Facing the board, an overhand throw looks like: hand up by the head (the wind-up), then a fast push forward and down.
+           So a stroke that ends high after going up is a wind-up (no throw yet), one that dives into the snow is a scoop,
+           and anything else fast enough is the throw. */
+        if (!s.stroke) {
+          if (sp > H * .68) s.stroke = { x0: h.x - h.vx * dt, y0: h.y - h.vy * dt, t0: t, n: 0 };
+        } else {
+          const st = s.stroke; st.n++;
+          if (sp < H * .32 || t - st.t0 > .5) {
+            s.stroke = null;
+            const dx = h.x - st.x0, dy = h.y - st.y0, D = Math.hypot(dx, dy), shY = sh && sh.v > .3 ? sh.y : p.cy;
+            const windUp = dy < -D * .45 && h.y < shY + p.sc * .25;
+            const scoop = dy > D * .6 && h.y > this.scoopLine(p) - p.sc * .3;
+            if (D > p.sc * .8 && !windUp && !scoop && canThrow && s.cd <= 0 && s.ball >= 1) {
+              let dir, x0 = h.x, y0 = h.y, lock;
+              if (s.aimOK) { dir = { x: s.aimX, y: s.aimY }; x0 = s.ax0; y0 = s.ay0; }
+              else ({ dir, lock } = this.autoAim(p, h.x, h.y, dx / D));
+              this.throwBall(p, { x: x0, y: y0 }, dir.x, dir.y, t);
+              s.ball = 0; s.cd = .3; s.aimT = -9; s.aimOK = false; s.pred = null;
+            }
+          }
         }
-        this.throwBall(p, { x: x0, y: y0 }, dx, dy, t);
-        s.ball = 0; s.cd = .35; s.aimT = -9; s.aimOK = false; s.pred = null;
       }
     }
     for (const k of this.hs.keys()) if (!seen.has(k)) this.hs.delete(k);
