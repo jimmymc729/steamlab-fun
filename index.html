@@ -448,7 +448,7 @@ async function initPose() {
     if (cur && cur.wantSeg) initSeg();
     const opts = {
       baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 6,
-      minPoseDetectionConfidence: .5, minPosePresenceConfidence: .5, minTrackingConfidence: .5
+      minPoseDetectionConfidence: .4, minPosePresenceConfidence: .3, minTrackingConfidence: .3
     };
     try { landmarker = await vision.PoseLandmarker.createFromOptions(files, opts); }
     catch (e) { opts.baseOptions.delegate = 'CPU'; landmarker = await vision.PoseLandmarker.createFromOptions(files, opts); }
@@ -464,6 +464,8 @@ async function initPose() {
 const HUES = [188, 322, 52, 128, 268, 18, 220, 95];
 let bodies = [], nextId = 1;
 const KEY = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26];
+const HOLD = 1.5;                                   // seconds a missed person stays on screen
+const lostFade = p => p.lost ? clamp((HOLD - p.lost) / .5, 0, 1) : 1;
 function makeBody(c) {
   const p = { id: nextId++, hue: HUES[(nextId - 2) % HUES.length], pts: c.pts.map(q => ({ ...q })), sc: c.sc, cx: c.cx, cy: c.cy,
     motion: 0, lost: 0, hands: [], age: 0, prevHands: {}, raw: c.raw };
@@ -524,7 +526,7 @@ function updateBodies(poses, dt) {
       out.push(best);
     } else out.push(makeBody(c));
   }
-  for (const p of bodies) if (!used.has(p) && !out.includes(p)) { p.lost += dt; if (p.lost < .4) out.push(p); }
+  for (const p of bodies) if (!used.has(p) && !out.includes(p)) { p.lost += dt; if (p.lost < HOLD) out.push(p); }
   bodies = out;
 }
 function detect(now) {
@@ -539,6 +541,7 @@ function detect(now) {
   try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
   const dt = lastDetect ? Math.min(.25, (now - lastDetect) / 1000) : 0; lastDetect = now;
   updateBodies(res.landmarks || [], dt);
+  if (poseMasksOn) takePoseMasks(res);
 }
 
 /* touches on the board count as hands too */
@@ -612,7 +615,7 @@ function drawFx() {
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
 function drawBody(p, a = .7, hue = p.hue, light = 66) {
   if (!p.pts) return;
-  const fade = p.lost ? Math.max(0, 1 - p.lost / .4) : 1;
+  const fade = lostFade(p);
   a *= fade * Math.min(1, (p.age || 0) * 4 + .2) * (camView === 'on' && camOK ? .6 : 1);
   if (a <= 0) return;
   g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
@@ -631,7 +634,7 @@ function drawBody(p, a = .7, hue = p.hue, light = 66) {
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
 }
 function drawHands(p, a = 1, hue = p.hue) {
-  const fade = p.lost ? Math.max(0, 1 - p.lost / .4) : 1;
+  const fade = lostFade(p);
   g.globalCompositeOperation = 'lighter';
   for (const h of p.hands) {
     dot(hue, h.x, h.y, h.r * 2.6, .55 * a * fade);
@@ -1272,9 +1275,41 @@ EXP.band = {
 };
 
 /* ---------- person cut-out (MediaPipe selfie segmentation) ---------- */
-const SEG_MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite';
+// whole-body model first (hair, face, body, clothes), the small video-call model if that fails to load
+const SEG_MODELS = [
+  { url: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite', bgClass: true },
+  { url: 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter_landscape/float16/latest/selfie_segmenter_landscape.tflite', bgClass: false }
+];
+let segModel = null;
+// the cut-out is built on a fixed grid; the body tracker's own outline of each child is added in too
+const GW = 256, GH = 144, poseGrid = new Float32Array(GW * GH);
+let poseGridAt = 0, poseMasksOn = false;
+function wantPoseMasks(on) {
+  if (!landmarker || poseMasksOn === on) return;
+  poseMasksOn = on;
+  try { landmarker.setOptions({ outputSegmentationMasks: on }); } catch (e) {}
+}
+function takePoseMasks(res) {
+  const ms = res.segmentationMasks;
+  if (!ms || !ms.length) { if (res.landmarks && !res.landmarks.length) { poseGrid.fill(0); poseGridAt = performance.now(); } return; }
+  poseGrid.fill(0);
+  for (const m of ms) {
+    try {
+      const a = m.getAsFloat32Array(), w = m.width, h = m.height;
+      for (let y = 0; y < GH; y++) {
+        const row = Math.min(h - 1, Math.floor((y + .5) * h / GH)) * w;
+        for (let x = 0; x < GW; x++) {
+          const v = a[row + Math.min(w - 1, Math.floor((x + .5) * w / GW))], k = y * GW + x;
+          if (v > poseGrid[k]) poseGrid[k] = v;
+        }
+      }
+    } catch (e) {}
+    try { m.close(); } catch (e) {}
+  }
+  poseGridAt = performance.now();
+}
 let segmenter = null, segState = 'idle', lastSegVT = -1;
-const segIn = document.createElement('canvas'); segIn.width = 256; segIn.height = 144;
+const segIn = document.createElement('canvas'); segIn.width = 256; segIn.height = 256;
 const segInCtx = segIn.getContext('2d');
 const maskCv = document.createElement('canvas'), maskCtx = maskCv.getContext('2d');
 const personCv = document.createElement('canvas'), personCtx = personCv.getContext('2d');
@@ -1282,35 +1317,46 @@ let maskImg = null, maskPrev = null, maskReady = false;
 async function initSeg() {
   if (segState !== 'idle' || !visionMod) return;
   segState = 'loading';
-  const opts = { baseOptions: { modelAssetPath: SEG_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false };
-  try {
-    try { segmenter = await visionMod.ImageSegmenter.createFromOptions(visionFiles, opts); }
-    catch (e) { opts.baseOptions.delegate = 'CPU'; segmenter = await visionMod.ImageSegmenter.createFromOptions(visionFiles, opts); }
-    segState = 'ready';
-  } catch (e) { console.warn('Cut-out model failed', e); segState = 'failed'; }
+  for (const M of SEG_MODELS) {
+    for (const delegate of ['GPU', 'CPU']) {
+      try {
+        segmenter = await visionMod.ImageSegmenter.createFromOptions(visionFiles,
+          { baseOptions: { modelAssetPath: M.url, delegate }, runningMode: 'VIDEO', outputConfidenceMasks: true, outputCategoryMask: false });
+        segModel = M; segState = 'ready'; return;
+      } catch (e) { console.warn('Cut-out model failed', delegate, e); }
+    }
+  }
+  segState = 'failed';
 }
 function segmentFrame(now) {
   if (!segmenter || !camOK || video.readyState < 2 || video.currentTime === lastSegVT) return;
   lastSegVT = video.currentTime;
-  segInCtx.drawImage(video, 0, 0, 256, 144);
+  segInCtx.drawImage(video, 0, 0, segIn.width, segIn.height);
   try { segmenter.segmentForVideo(segIn, now, onMask); } catch (e) {}
 }
 function onMask(res) {
   const m = res.confidenceMasks && res.confidenceMasks[0];
   if (!m) return;
   const a = m.getAsFloat32Array(), w = m.width, h = m.height;
-  if (!maskImg || maskImg.width !== w || maskImg.height !== h) {
-    maskCv.width = w; maskCv.height = h; maskImg = maskCtx.createImageData(w, h); maskPrev = new Float32Array(w * h);
-    for (let i = 0; i < w * h; i++) { maskImg.data[i * 4] = maskImg.data[i * 4 + 1] = maskImg.data[i * 4 + 2] = 255; }
+  if (!maskImg) {
+    maskCv.width = GW; maskCv.height = GH; maskImg = maskCtx.createImageData(GW, GH); maskPrev = new Float32Array(GW * GH);
+    for (let i = 0; i < GW * GH; i++) { maskImg.data[i * 4] = maskImg.data[i * 4 + 1] = maskImg.data[i * 4 + 2] = 255; }
   }
-  // which way round is the mask? the top corners are almost always background
-  const corner = (a[0] + a[w - 1] + a[w * 2 + 2] + a[w * 3 - 3]) / 4, flip = corner > .5;
-  const d = maskImg.data;
-  // keep the raw confidence here; the edge is sharpened later at full size
-  for (let i = 0; i < a.length; i++) {
-    const c = flip ? 1 - a[i] : a[i];
-    const v = maskPrev[i] * .4 + c * .6;                    // steady from frame to frame, little ghosting
-    maskPrev[i] = v; d[i * 4 + 3] = v * 255;
+  // the whole-body model's first mask is "background"; the small model's may be either way round
+  let flip = segModel && segModel.bgClass;
+  if (!flip && !(segModel && segModel.bgClass)) flip = (a[0] + a[w - 1] + a[w * 2 + 2] + a[w * 3 - 3]) / 4 > .5;
+  const usePose = performance.now() - poseGridAt < 400, d = maskImg.data;
+  for (let y = 0; y < GH; y++) {
+    const row = Math.min(h - 1, Math.floor((y + .5) * h / GH)) * w;
+    for (let x = 0; x < GW; x++) {
+      const k = y * GW + x;
+      let c = a[row + Math.min(w - 1, Math.floor((x + .5) * w / GW))];
+      if (flip) c = 1 - c;
+      if (usePose && poseGrid[k] > c) c = poseGrid[k];
+      // show a child at once, let go of them a little more slowly so a still child never flickers out
+      const pv = maskPrev[k], v = c >= pv ? pv * .3 + c * .7 : pv * .7 + c * .3;
+      maskPrev[k] = v; d[k * 4 + 3] = v * 255;
+    }
   }
   maskCtx.putImageData(maskImg, 0, 0);
   maskReady = true; maskVer++;
@@ -1694,14 +1740,22 @@ function skinOf(p, k = 1) {
 }
 function faceFrame(p) {
   const P = p.pts, eL = P[2], eR = P[5], aL = P[7], aR = P[8], mL = P[9], mR = P[10], n = P[0];
-  if (Math.min(eL.v, eR.v, n.v) < .5) return null;
+  if (Math.min(eL.v, eR.v, n.v) < .3) {
+    // face turned away or looking down: keep the last good face for a while, moved with the body
+    const L = p.lastF;
+    if (!L || performance.now() - L.at > 2000) return null;
+    const dx = p.cx - L.cx, dy = p.cy - L.cy, F = L.F;
+    return { ...F, em: { x: F.em.x + dx, y: F.em.y + dy }, mm: { x: F.mm.x + dx, y: F.mm.y + dy }, n: { ...F.n, x: F.n.x + dx, y: F.n.y + dy } };
+  }
   const em = { x: (eL.x + eR.x) / 2, y: (eL.y + eR.y) / 2 }, mm = { x: (mL.x + mR.x) / 2, y: (mL.y + mR.y) / 2 };
   let ux = eR.x - eL.x, uy = eR.y - eL.y; const el = Math.hypot(ux, uy) || 1;
   ux /= el; uy /= el; if (ux < 0) { ux = -ux; uy = -uy; }
   const vx = uy, vy = -ux;                                  // "up" for the face
   let fw = Math.max(el * 2.3, aL.v > .3 && aR.v > .3 ? Math.hypot(aL.x - aR.x, aL.y - aR.y) : 0);
   p.fw = p.fw ? lerp(p.fw, fw, .35) : fw;
-  return { em, mm, n, u: { x: ux, y: uy }, v: { x: vx, y: vy }, fw: p.fw };
+  const F = { em, mm, n, u: { x: ux, y: uy }, v: { x: vx, y: vy }, fw: p.fw };
+  if (!p.lost) p.lastF = { F, cx: p.cx, cy: p.cy, at: performance.now() };
+  return F;
 }
 function localAt(F, o, s = F.fw) {   // local units = face widths, y points down the face
   g.setTransform(DPR * F.u.x * s, DPR * F.u.y * s, -DPR * F.v.x * s, -DPR * F.v.y * s, DPR * o.x, DPR * o.y);
@@ -1869,6 +1923,7 @@ EXP.xmas = {
       f.y += f.sp * dt; f.x += Math.sin(t * .8 + f.ph) * H * .015 * dt;
       if (f.y > H + 10) Object.assign(f, this.flake(false));
     }
+    wantPoseMasks(this.bg === 'pole');
     if (this.bg === 'pole') segmentFrame(performance.now());
     this.skinT -= dt;
     if (this.skinT <= 0) { this.skinT = .7; for (const p of people) if (!p.touch) sampleSkin(p); }
@@ -1901,15 +1956,15 @@ EXP.xmas = {
       g.fillStyle = gr; g.beginPath(); g.ellipse(x, y + H * .014, H * .011, H * .018, 0, 0, TAU); g.fill();
     }
     for (const p of people) {
-      if (p.touch || p.lost) continue;
+      if (p.touch) continue;
       const F = faceFrame(p);
-      if (F) { g.save(); LOOKS[this.lookOf(p)](p, F, t); g.restore(); resetT(); }
+      if (F) { g.save(); g.globalAlpha = lostFade(p); LOOKS[this.lookOf(p)](p, F, t); g.restore(); resetT(); g.globalAlpha = 1; }
     }
     g.globalCompositeOperation = 'lighter';
     for (const f of this.snow) dot(205, f.x, f.y, f.r * 2, .7, 30, 92);
     g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     for (const p of people) if (p.touch) drawHands(p, 1, 48);
-    const noFace = people.every(p => p.touch || p.lost || !faceFrame(p));
+    const noFace = people.every(p => p.touch || !faceFrame(p));
     if (noFace && camOK && poseState === 'ready' && !this.photo) text('Face the camera to dress up', W / 2, H * .5, H * .05, { weight: 600, alpha: .85 });
   },
   post(t) {
@@ -2035,6 +2090,7 @@ function open(id) {
 function close() {
   if (!cur) return;
   if (cur.stop) cur.stop();
+  wantPoseMasks(false);
   Music.stop(); bg.ice = 0; bg.targetHue = 0;
   cur = null; curId = null;
   parts.length = rings.length = floats.length = 0;
@@ -2111,7 +2167,7 @@ function frame(now) {
   const t = now / 1000;
   detect(now);
   for (const p of bodies) if (p.lost) p.lost += dt;
-  bodies = bodies.filter(p => p.lost < .4);
+  bodies = bodies.filter(p => p.lost < HOLD);
   people = bodies.concat(touchPeople(dt));
   statusT -= dt; if (statusT <= 0) { statusT = .5; paintStatus(); }
 
@@ -2145,7 +2201,7 @@ if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
   const id = location.hash.slice(1); setTimeout(() => open(id), 50);
 }
-window.__motionlab = { get people() { return people; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
+window.__motionlab = { get people() { return people; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music };
 </script>
 </body>
 </html>
