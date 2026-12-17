@@ -1370,9 +1370,14 @@ async function initSeg() {
 function segmentFrame(now) {
   if (!segmenter || !camOK || video.readyState < 2 || video.currentTime === lastSegVT) return;
   lastSegVT = video.currentTime;
-  segInCtx.drawImage(video, 0, 0, segIn.width, segIn.height);
+  // keep the very frame this mask is made from, so picture and cut-out always line up (no running ahead)
+  const fw = Math.min(video.videoWidth, 1280), fh = Math.round(fw * video.videoHeight / video.videoWidth);
+  if (frameCv.width !== fw || frameCv.height !== fh) { frameCv.width = fw; frameCv.height = fh; }
+  frameCtx.drawImage(video, 0, 0, fw, fh);
+  segInCtx.drawImage(frameCv, 0, 0, segIn.width, segIn.height);
   try { segmenter.segmentForVideo(segIn, now, onMask); } catch (e) {}
 }
+const frameCv = document.createElement('canvas'), frameCtx = frameCv.getContext('2d');
 // Where people are: a soft box around each tracked body (head to feet, arms out), in video coordinates.
 // Anything the cut-out model finds outside these boxes (a chair, a bin) is dropped.
 const gateGrid = new Float32Array(GW * GH);
@@ -1411,7 +1416,7 @@ function onMask(res) {
   // whole-body model: a person is hair + body skin + face skin + clothes (classes 1-4).
   // Class 5 ("other things") is left out, it picks up chairs and bins.
   let parts = null, a = null, flip = false;
-  if (segModel && segModel.bgClass && ms.length >= 5) parts = [1, 2, 3, 4].map(i => ms[i].getAsFloat32Array());
+  if (segModel && segModel.bgClass && ms.length >= 6) parts = [ms[0].getAsFloat32Array(), ms[5].getAsFloat32Array()];
   else {
     a = ms[0].getAsFloat32Array();
     flip = segModel && segModel.bgClass ? true : (a[0] + a[w - 1] + a[w * 2 + 2] + a[w * 3 - 3]) / 4 > .5;
@@ -1423,13 +1428,13 @@ function onMask(res) {
     for (let x = 0; x < GW; x++) {
       const k = y * GW + x, idx = row + Math.min(w - 1, Math.floor((x + .5) * w / GW));
       let c;
-      if (parts) { c = parts[0][idx] + parts[1][idx] + parts[2][idx] + parts[3][idx]; if (c > 1) c = 1; }
+      if (parts) { c = 1 - parts[0][idx] - parts[1][idx]; if (c < 0) c = 0; }
       else { c = a[idx]; if (flip) c = 1 - c; }
       // the tracker's outline only fills in the middle of a child, its soft rim is left out so no room shows round them
       if (usePose) { const pc = (poseGrid[k] - .65) / .25; if (pc > c) c = pc > 1 ? 1 : pc; }
       // only keep what is near a tracked person (when nobody is tracked, nothing shows)
       if (gated) c *= haveGate ? gateGrid[k] : 0;
-      const pv = maskPrev[k], v = c >= pv ? pv * .25 + c * .75 : pv * .35 + c * .65;   // let go quickly too, so nothing trails behind
+      const pv = maskPrev[k], v = c >= pv ? pv * .1 + c * .9 : pv * .3 + c * .7;   // let go quickly too, so nothing trails behind
       maskPrev[k] = v; d[k * 4 + 3] = v * 255;
     }
   }
@@ -1462,10 +1467,11 @@ function sharpMask(vw, vh) {
   return edgeCv;
 }
 function drawCutout() {
-  const vw = video.videoWidth, vh = video.videoHeight;
+  const vw = frameCv.width, vh = frameCv.height;
+  if (!vw) return;
   if (personCv.width !== vw || personCv.height !== vh) { personCv.width = vw; personCv.height = vh; }
   const p = personCtx;
-  p.globalCompositeOperation = 'copy'; p.drawImage(video, 0, 0, vw, vh);
+  p.globalCompositeOperation = 'copy'; p.drawImage(frameCv, 0, 0, vw, vh);
   p.globalCompositeOperation = 'destination-in';
   p.imageSmoothingEnabled = true; p.drawImage(sharpMask(vw, vh), 0, 0, vw, vh);
   p.globalCompositeOperation = 'source-atop'; p.fillStyle = 'rgba(120,150,255,.06)'; p.fillRect(0, 0, vw, vh);   // cool moonlight to match the scene
@@ -2297,7 +2303,7 @@ EXP.xmas = {
       f.y += f.sp * dt; f.x += Math.sin(t * .8 + f.ph) * H * .015 * dt;
       if (f.y > H + 10) Object.assign(f, this.flake(false));
     }
-    wantPoseMasks(this.bg === 'pole');
+    wantPoseMasks(false);
     if (this.bg === 'pole') segmentFrame(performance.now());
     this.skinT -= dt;
     if (this.skinT <= 0) { this.skinT = .7; for (const p of people) if (!p.touch) sampleSkin(p); }
