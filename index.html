@@ -139,7 +139,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
   <h1>Move your body to play</h1>
   <p class="sub">Stand back so the camera can see you, then pick an activity.</p>
   <div class="grid" id="grid"></div>
-  <div class="hint">Touch the screen to play too. Every activity works with hands on the board.<br>The camera picture stays on this device. Nothing is recorded or uploaded.<br><a href="https://steamlab.games/">More free classroom games at steamlab.games</a></div>
+  <div class="hint">Touch the screen to play too. Most activities also work by touching the board.<br>The camera picture stays on this device. Nothing is recorded or uploaded.<br><a href="https://steamlab.games/">More free classroom games at steamlab.games</a></div>
 </div>
 
 <!-- ===== STAGE HUD ===== -->
@@ -1089,6 +1089,239 @@ EXP.bubbles = {
     for (const p of people) { drawBody(p, .45); drawHands(p); }
     text(String(Math.round(this.shown)), W / 2, H * .17, H * .1);
     text('bubbles popped', W / 2, H * .245, H * .03, { weight: 500, color: '#b8c8f0' });
+  }
+};
+
+/* ---------- Balloon Keep-Up ----------
+   Floaty balloons drift down. Bop them with hands, head, arms or knees to keep them in the air.
+   Every bop counts toward the class's "in a row" score; a balloon that reaches the floor pops and the count starts again. */
+const BAL_HUES = [352, 24, 48, 140, 196, 228, 268, 318];
+const balCache = new Map();
+function balSprite(hue) {
+  if (balCache.has(hue)) return balCache.get(hue);
+  const c = document.createElement('canvas'); c.width = 200; c.height = 240;
+  const x = c.getContext('2d');
+  const shape = () => {
+    x.beginPath(); x.moveTo(100, 12);
+    x.bezierCurveTo(158, 12, 189, 60, 188, 112); x.bezierCurveTo(187, 166, 140, 206, 100, 214);
+    x.bezierCurveTo(60, 206, 13, 166, 12, 112); x.bezierCurveTo(11, 60, 42, 12, 100, 12); x.closePath();
+  };
+  let gr = x.createRadialGradient(72, 70, 6, 92, 104, 150);
+  gr.addColorStop(0, `hsl(${hue},95%,80%)`); gr.addColorStop(.3, `hsl(${hue},92%,62%)`);
+  gr.addColorStop(.75, `hsl(${hue},85%,44%)`); gr.addColorStop(1, `hsl(${hue},80%,30%)`);
+  shape(); x.fillStyle = gr; x.fill();
+  x.save(); shape(); x.clip();
+  // light bouncing back into the lower edge
+  gr = x.createRadialGradient(140, 176, 0, 140, 176, 62);
+  gr.addColorStop(0, `hsla(${hue},100%,78%,.45)`); gr.addColorStop(1, `hsla(${hue},100%,78%,0)`);
+  x.fillStyle = gr; x.fillRect(0, 0, 200, 240);
+  x.restore();
+  // shiny streak and a small glint
+  x.save(); x.translate(62, 62); x.rotate(-.6);
+  gr = x.createRadialGradient(0, 0, 0, 0, 0, 34);
+  gr.addColorStop(0, 'rgba(255,255,255,.92)'); gr.addColorStop(.5, 'rgba(255,255,255,.4)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.scale(.5, 1); x.fillStyle = gr; x.beginPath(); x.arc(0, 0, 34, 0, TAU); x.fill(); x.restore();
+  gr = x.createRadialGradient(142, 46, 0, 142, 46, 9);
+  gr.addColorStop(0, 'rgba(255,255,255,.7)'); gr.addColorStop(1, 'rgba(255,255,255,0)');
+  x.fillStyle = gr; x.beginPath(); x.arc(142, 46, 9, 0, TAU); x.fill();
+  // the knot
+  x.fillStyle = `hsl(${hue},80%,36%)`;
+  x.beginPath(); x.moveTo(100, 210); x.lineTo(110, 226); x.quadraticCurveTo(100, 230, 90, 226); x.closePath(); x.fill();
+  balCache.set(hue, c);
+  return c;
+}
+const BAL_PTS = [0, 11, 12, 13, 14, 15, 16, 19, 20, 23, 24, 25, 26, 27, 28];
+EXP.balloons = {
+  title: 'Balloon Keep-Up',
+  n: store.get('bal_n', '2'), speed: store.get('bal_speed', 'floaty'), parts: store.get('bal_parts', 'body'), size: store.get('bal_size', 'big'),
+  start() {
+    this.best = +store.get('bal_best', '0') || 0;
+    this.reset(); this.controls();
+  },
+  reset() {
+    this.b = []; this.streak = 0; this.shown = 0; this.idle = 0; this.hist = new Map(); this.waiting = [];
+    for (let i = 0; i < +this.n; i++) this.waiting.push({ i, t: .4 + i * .7 });
+  },
+  controls() {
+    setControls([
+      { label: 'Balloons', opts: [['1', '1'], ['2', '2'], ['3', '3'], ['5', '5']], val: this.n,
+        set: v => { this.n = v; store.set('bal_n', v); this.reset(); } },
+      { label: 'Falling', opts: [['floaty', 'Floaty'], ['normal', 'Normal'], ['fast', 'Fast']], val: this.speed,
+        set: v => { this.speed = v; store.set('bal_speed', v); } },
+      { label: 'Bop with', opts: [['body', 'Whole body'], ['hands', 'Hands only']], val: this.parts,
+        set: v => { this.parts = v; store.set('bal_parts', v); } },
+      { label: 'Balloon size', opts: [['big', 'Big'], ['medium', 'Medium']], val: this.size,
+        set: v => { this.size = v; store.set('bal_size', v); for (const b of this.b) b.R = this.rad(); } },
+      { button: 'New game', on: () => { this.best = 0; store.set('bal_best', '0'); this.reset(); sfx.whoosh(); } }
+    ]);
+  },
+  rad() { return H * (this.size === 'big' ? .085 : .065); },
+  grav() { return H * { floaty: .2, normal: .3, fast: .44 }[this.speed]; },
+  spawn(i) {
+    const n = +this.n, R = this.rad(), x = W * (.18 + .64 * (n === 1 ? .5 : i / (n - 1))) + rand(-.04, .04) * W;
+    const hue = BAL_HUES[(i * 3 + Math.floor(rand(0, 8))) % BAL_HUES.length];
+    const b = { x, y: -R * 1.4, vx: rand(-.05, .05) * H, vy: H * .12, R, hue, rot: 0, ph: rand(0, TAU), cd: 0, sqA: 0, sqT: 9, sqAng: 0, born: 0, rope: [] };
+    for (let k = 0; k < 8; k++) b.rope.push({ x, y: b.y + R * 1.2 + k * R * .3, px: x, py: b.y + R * 1.2 + k * R * .3 });
+    this.b.push(b);
+  },
+  knot(b) { const d = b.R * 1.25; return { x: b.x - Math.sin(b.rot) * d, y: b.y + Math.cos(b.rot) * d }; },
+  /* the parts of each child that can bop a balloon, as round-ended sticks with a speed at each end */
+  colliders(dt, t) {
+    const out = [], seen = new Set(), body = this.parts === 'body';
+    for (const p of people) {
+      if (p.lost) continue;
+      if (p.touch) {
+        for (const h of p.hands) out.push({ ax: h.x, ay: h.y, bx: h.x, by: h.y, pax: h.x - h.vx * dt, pay: h.y - h.vy * dt, pbx: h.x - h.vx * dt, pby: h.y - h.vy * dt,
+          va: [h.vx, h.vy], vb: [h.vx, h.vy], r: h.r * 1.2, hand: true });
+        continue;
+      }
+      if (!p.pts) continue;
+      const P = {};
+      for (const i of BAL_PTS) {
+        const q = p.pts[i]; if (!q || q.v < .25) continue;
+        const key = p.id + ':' + i; seen.add(key);
+        let h = this.hist.get(key); if (!h) this.hist.set(key, h = []);
+        const last = h.length ? h[h.length - 1] : null;
+        h.push({ t, x: q.x, y: q.y });
+        while (h.length > 2 && t - h[0].t > .3) h.shift();
+        const ref = h.find(e => t - e.t <= .12) || h[0], span = t - ref.t;
+        const vx = span > .02 ? (q.x - ref.x) / span : 0, vy = span > .02 ? (q.y - ref.y) / span : 0;
+        P[i] = { x: q.x, y: q.y, px: last && t - last.t < .2 ? last.x : q.x, py: last && t - last.t < .2 ? last.y : q.y, vx, vy };
+      }
+      const sc = p.sc;
+      const seg = (i, j, r, extra = {}) => { const A = P[i], B = P[j]; if (!A || !B) return; out.push({ ax: A.x, ay: A.y, bx: B.x, by: B.y, pax: A.px, pay: A.py, pbx: B.px, pby: B.py, va: [A.vx, A.vy], vb: [B.vx, B.vy], r, ...extra }); };
+      const blob = (A, r, extra = {}) => out.push({ ax: A.x, ay: A.y, bx: A.x, by: A.y, pax: A.px, pay: A.py, pbx: A.px, pby: A.py, va: [A.vx, A.vy], vb: [A.vx, A.vy], r, ...extra });
+      for (const [w, ix] of [[15, 19], [16, 20]]) {
+        const A = P[w]; if (!A) continue; const B = P[ix] || A, mix = (a, b) => a + (b - a) * .55;
+        blob({ x: mix(A.x, B.x), y: mix(A.y, B.y), px: mix(A.px, B.px), py: mix(A.py, B.py), vx: mix(A.vx, B.vx), vy: mix(A.vy, B.vy) }, sc * .32, { hand: true });
+      }
+      if (!body) continue;
+      if (P[0]) blob({ ...P[0], y: P[0].y - sc * .12, py: P[0].py - sc * .12 }, sc * .44, { head: true });
+      seg(13, 15, sc * .14); seg(14, 16, sc * .14); seg(11, 13, sc * .14); seg(12, 14, sc * .14); seg(11, 12, sc * .14);
+      seg(23, 25, sc * .17); seg(25, 27, sc * .15); seg(24, 26, sc * .17); seg(26, 28, sc * .15);
+    }
+    for (const k of this.hist.keys()) if (!seen.has(k)) this.hist.delete(k);
+    return out;
+  },
+  update(dt, t) {
+    for (const w of this.waiting) w.t -= dt;
+    for (const w of this.waiting.filter(w => w.t <= 0)) this.spawn(w.i);
+    this.waiting = this.waiting.filter(w => w.t > 0);
+    const cols = this.colliders(dt, t), G = this.grav(), N = 4, h = dt / N, drag = Math.exp(-h * .9), vmax = H * 2.4;
+    for (const b of this.b) { b.cd -= dt; b.born += dt; b.sqT += dt; }
+    for (let s = 1; s <= N; s++) {
+      const f = s / N;
+      for (const b of this.b) {
+        b.vy += G * h; b.vx += Math.sin(t * .7 + b.ph) * H * .05 * h;
+        b.vx *= drag; b.vy *= drag;
+        b.x += b.vx * h; b.y += b.vy * h;
+        const R = b.R;
+        if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx) * .6; }
+        if (b.x > W - R) { b.x = W - R; b.vx = -Math.abs(b.vx) * .6; }
+        const top = R + H * .1; if (b.y < top && b.vy < 0) { b.y = top; b.vy = Math.abs(b.vy) * .4; }   // a soft ceiling under the top bar
+        if (b.born < .5) continue;   // let new balloons drift in before they can be hit
+        for (const c of cols) {
+          const ax = lerp(c.pax, c.ax, f), ay = lerp(c.pay, c.ay, f), bx = lerp(c.pbx, c.bx, f), by = lerp(c.pby, c.by, f);
+          const ex = bx - ax, ey = by - ay, L2 = ex * ex + ey * ey;
+          const u = L2 > 1e-6 ? clamp(((b.x - ax) * ex + (b.y - ay) * ey) / L2, 0, 1) : 0;
+          const cx = ax + ex * u, cy = ay + ey * u, dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy), rr = R + c.r;
+          if (d >= rr) continue;
+          let nx = d > 1e-3 ? dx / d : 0, ny = d > 1e-3 ? dy / d : -1;
+          if (c.hand && ny < 0) { nx *= .5; ny = -Math.sqrt(1 - nx * nx); }   // a palm under the balloon sends it mostly straight up
+          let lvx = lerp(c.va[0], c.vb[0], u), lvy = lerp(c.va[1], c.vb[1], u);
+          const ls = Math.hypot(lvx, lvy); if (ls > H * 3) { lvx *= H * 3 / ls; lvy *= H * 3 / ls; }
+          b.x = cx + (d > 1e-3 ? dx / d : 0) * rr; b.y = cy + (d > 1e-3 ? dy / d : -1) * rr;
+          const vn = (b.vx - lvx) * nx + (b.vy - lvy) * ny;
+          if (vn >= 0) continue;
+          let J = -(1.55) * vn;
+          b.vx += J * nx; b.vy += J * ny;
+          // touched from underneath: always a bouncy little pop upward, even off a hand held still
+          let boost = false;
+          if (ny < -.3) { const out = b.vx * nx + b.vy * ny, want = H * .42; if (out < want) { b.vx += (want - out) * nx; b.vy += (want - out) * ny; J += want - out; boost = true; } }
+          const sp = Math.hypot(b.vx, b.vy); if (sp > vmax) { b.vx *= vmax / sp; b.vy *= vmax / sp; }
+          if (b.cd <= 0 && (J > H * .25 || boost)) this.bop(b, cx + nx * c.r, cy + ny * c.r, J, Math.atan2(ny, nx), c);
+        }
+      }
+      // balloons bump into each other
+      for (let i = 0; i < this.b.length; i++) for (let j = i + 1; j < this.b.length; j++) {
+        const A = this.b[i], B = this.b[j], dx = B.x - A.x, dy = B.y - A.y, d = Math.hypot(dx, dy), rr = A.R + B.R;
+        if (d >= rr || d < 1e-3) continue;
+        const nx = dx / d, ny = dy / d, o = (rr - d) / 2;
+        A.x -= nx * o; A.y -= ny * o; B.x += nx * o; B.y += ny * o;
+        const vn = (B.vx - A.vx) * nx + (B.vy - A.vy) * ny;
+        if (vn < 0) { const J = -.9 * vn; A.vx -= J * nx; A.vy -= J * ny; B.vx += J * nx; B.vy += J * ny; if (-vn > H * .2) tone(300, .08, { type: 'sine', vol: .06, to: 240 }); }
+      }
+    }
+    // the floor
+    for (let i = this.b.length - 1; i >= 0; i--) {
+      const b = this.b[i];
+      if (b.y > H - b.R * .75) { this.popFloor(b); this.b.splice(i, 1); this.waiting.push({ i: i % +this.n, t: 1.4 }); }
+    }
+    // tilt, strings
+    for (const b of this.b) {
+      b.rot = lerp(b.rot, clamp(b.vx / H * .35, -.45, .45), Math.min(1, dt * 5));
+      const k = this.knot(b), seg = b.R * .3, r = b.rope;
+      r[0].x = k.x; r[0].y = k.y; r[0].px = k.x; r[0].py = k.y;
+      for (let j = 1; j < r.length; j++) {
+        const q = r[j], vx = (q.x - q.px) * .9, vy = (q.y - q.py) * .9;
+        q.px = q.x; q.py = q.y; q.x += vx; q.y += vy + H * .9 * dt * dt;
+      }
+      for (let it = 0; it < 3; it++) for (let j = 1; j < r.length; j++) {
+        const a = r[j - 1], q = r[j], dx = q.x - a.x, dy = q.y - a.y, d = Math.hypot(dx, dy) || 1, e = (d - seg) / d;
+        if (j === 1) { q.x -= dx * e; q.y -= dy * e; } else { a.x += dx * e * .5; a.y += dy * e * .5; q.x -= dx * e * .5; q.y -= dy * e * .5; }
+      }
+    }
+    this.idle = this.streak ? 0 : this.idle + dt;
+    this.shown += (this.streak - this.shown) * Math.min(1, dt * 12);
+  },
+  bop(b, x, y, J, ang, c) {
+    b.cd = .22; b.sqA = clamp(J / (H * 5), .08, .24); b.sqT = 0; b.sqAng = ang;
+    this.streak++;
+    if (this.streak > this.best) { this.best = this.streak; store.set('bal_best', String(this.best)); }
+    // each bop plays the next note up a happy scale, so a long rally climbs like a tune
+    const sc = [0, 2, 4, 7, 9], k = (this.streak - 1) % 15, f = 392 * 2 ** ((sc[k % 5] + 12 * Math.floor(k / 5)) / 12);
+    tone(f, .22, { type: 'triangle', vol: .14 }); tone(f * 2, .12, { type: 'sine', vol: .04, at: .01 });
+    tone(150, .09, { type: 'sine', vol: .14, to: 95 }); noise(.05, { vol: .05, type: 'lowpass', freq: 900 });
+    ring(x, y, b.hue, b.R * .2, b.R * .9, .35, H * .006);
+    burst(x, y, b.hue, 8, H * .3, H * .01, .4, H * .3, 20);
+    if (c.head) floatText('Header!', b.x, b.y - b.R * 1.4, b.hue, H * .045);
+    if (this.streak % 10 === 0) {
+      sfx.gold(); ring(W / 2, H * .17, 48, H * .05, H * .2, .6, H * .01);
+      for (let i = 0; i < 6; i++) burst(W * (.1 + i * .16), H * .05, BAL_HUES[i], 14, H * .5, H * .014, 1.4, H * .8, 30);
+      floats.push({ t: `${this.streak} in a row!`, x: W / 2, y: H * .34, hue: 48, size: H * .085, life: 1.8, max: 1.8, light: 70, edge: 'rgba(20,20,60,.7)' });
+    }
+  },
+  popFloor(b) {
+    sfx.pop(.7); tone(330, .14, { type: 'triangle', vol: .1, at: .08 }); tone(247, .3, { type: 'triangle', vol: .1, at: .2 });
+    burst(b.x, b.y, b.hue, 30, H * .55, H * .014, .8, H * .9, 25);
+    ring(b.x, b.y, b.hue, b.R * .5, b.R * 1.8, .4, H * .008);
+    if (this.streak >= 3) floats.push({ t: `${this.streak} in a row!`, x: clamp(b.x, W * .15, W * .85), y: H * .78, hue: b.hue, size: H * .06, life: 1.6, max: 1.6, light: 75, edge: 'rgba(20,20,60,.7)' });
+    this.streak = 0;
+  },
+  draw(t) {
+    for (const p of people) { drawBody(p, .45); drawHands(p); }
+    for (const b of this.b) {
+      // string
+      const r = b.rope;
+      g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = Math.max(1.2, H * .0024); g.lineCap = 'round';
+      g.beginPath(); g.moveTo(r[0].x, r[0].y);
+      for (let j = 1; j < r.length - 1; j++) g.quadraticCurveTo(r[j].x, r[j].y, (r[j].x + r[j + 1].x) / 2, (r[j].y + r[j + 1].y) / 2);
+      g.lineTo(r[r.length - 1].x, r[r.length - 1].y); g.stroke();
+      // balloon, squashing and wobbling after a bop
+      const sq = b.sqA * Math.exp(-b.sqT * 7) * Math.cos(b.sqT * 28), grow = Math.min(1, b.born * 4), u = b.R / 88 * grow;
+      const c = balSprite(b.hue);
+      g.save(); g.translate(b.x, b.y);
+      g.rotate(b.sqAng); g.scale(1 - sq, 1 + sq * .6); g.rotate(-b.sqAng + b.rot);
+      g.drawImage(c, -100 * u, -112 * u, 200 * u, 240 * u);
+      g.restore();
+    }
+    // the score
+    const s = Math.round(this.shown), pulse = 1 + .08 * Math.max(0, 1 - (this.b.reduce((m, b) => Math.min(m, b.sqT), 9)) * 4);
+    text(String(s), W / 2, H * .16, H * .1 * pulse);
+    text('in a row', W / 2, H * .225, H * .03, { weight: 500, color: '#d6e2ff' });
+    if (this.best) text(`Best ${this.best}`, W * .975, H * .13, H * .032, { weight: 600, color: '#ffe08a', align: 'right' });
+    if (this.idle > 4 && people.some(p => !p.lost)) text('Bop the balloons up. Don\'t let them touch the floor!', W / 2, H * .92, H * .034,
+      { weight: 600, color: '#ffffff', alpha: Math.min(1, (this.idle - 4) * 2) * (.75 + .25 * Math.sin(t * 3)), edge: 'rgba(20,20,60,.7)' });
   }
 };
 
@@ -4619,6 +4852,7 @@ sfx.snowThud = (k = 1) => { noise(.3, { vol: .1 + .14 * k, type: 'lowpass', freq
    ========================================================= */
 const CARDS = [
   { id: 'xmas', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
+  { id: 'balloons', name: 'Balloon Keep-Up', desc: 'Bop the balloons with your hands, head and knees. Keep them off the floor.', art: artBalloons, tag: 'New' },
   { id: 'snowball', name: 'Snowball Fight', desc: 'Scoop up snow and throw it at snowmen, penguins or the other team.', art: artSnowball, tag: 'New' },
   { id: 'wall', name: 'Shape Wall', desc: 'Bend your body to fit through the hole in the wall.', art: artWall, tag: 'New' },
   { id: 'magic', name: 'Magic Hands', desc: 'Throw your hands to cast fire, ice and lightning.', art: artMagic },
@@ -4704,6 +4938,25 @@ function artSnowball() {
   <circle cx="-4" cy="-31" r="2.6" fill="#fff"/><circle cx="4" cy="-31" r="2.6" fill="#fff"/><circle cx="-4" cy="-31" r="1.3" fill="#111"/><circle cx="4" cy="-31" r="1.3" fill="#111"/>
   <path d="M-3 -27 L3 -27 L0 -23Z" fill="#ff9a2e"/></g>
   <path d="M62 170 Q96 136 130 170Z" fill="url(#sbw)"/></svg>`;
+}
+function artBalloons() {
+  // a glowing figure bopping one balloon up while two more float nearby
+  const bal = (x, y, r, h, rot, id) => `<g transform="rotate(${rot} ${x} ${y})">
+    <defs><radialGradient id="bl${id}" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="hsl(${h},95%,80%)"/><stop offset=".35" stop-color="hsl(${h},92%,60%)"/><stop offset="1" stop-color="hsl(${h},80%,34%)"/></radialGradient></defs>
+    <path d="M${x} ${y + r * 1.32} q-4 ${r * .5} 3 ${r * .9} t-2 ${r * .8}" fill="none" stroke="#fff" stroke-width="1.6" opacity=".75"/>
+    <ellipse cx="${x}" cy="${y}" rx="${r}" ry="${r * 1.15}" fill="url(#bl${id})"/>
+    <path d="M${x - 4} ${y + r * 1.22} L${x + 4} ${y + r * 1.22} L${x} ${y + r * 1.1}Z" fill="hsl(${h},80%,36%)"/>
+    <ellipse cx="${x - r * .38}" cy="${y - r * .42}" rx="${r * .16}" ry="${r * .34}" transform="rotate(-34 ${x - r * .38} ${y - r * .42})" fill="#fff" opacity=".7"/></g>`;
+  return `<svg viewBox="0 0 300 188"><defs><filter id="blf" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="5"/></filter></defs>
+  <g filter="url(#blf)" opacity=".5"><circle cx="150" cy="44" r="26" fill="#ff6b8a"/><circle cx="68" cy="70" r="20" fill="#5cc8ff"/><circle cx="236" cy="84" r="20" fill="#ffd34a"/></g>
+  ${bal(68, 70, 20, 200, -10, 1)}${bal(236, 84, 20, 48, 12, 2)}${bal(150, 44, 25, 350, 4, 3)}
+  <g stroke="#ffd0dd" stroke-width="2.4" stroke-linecap="round" opacity=".8"><line x1="122" y1="34" x2="112" y2="30"/><line x1="120" y1="48" x2="108" y2="48"/><line x1="178" y1="34" x2="188" y2="30"/></g>
+  <g stroke="#b9f3ff" stroke-width="5" stroke-linecap="round" fill="none">
+    <circle cx="150" cy="104" r="9" fill="#b9f3ff"/>
+    <line x1="150" y1="116" x2="150" y2="150"/><line x1="150" y1="122" x2="136" y2="98"/><line x1="136" y1="98" x2="144" y2="80"/>
+    <line x1="150" y1="122" x2="168" y2="136"/><line x1="168" y1="136" x2="180" y2="150"/>
+    <line x1="150" y1="150" x2="138" y2="180"/><line x1="150" y1="150" x2="164" y2="180"/></g>
+  <circle cx="144" cy="78" r="7" fill="#fff"/></svg>`;
 }
 function artWall() {
   // a glowing wall with a star-jump shaped hole, rushing out of a neon tunnel
