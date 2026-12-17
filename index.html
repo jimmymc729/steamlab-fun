@@ -1453,7 +1453,7 @@ function buildGate() {
   for (const p of bodies) {
     const L = p.raw; if (!L) continue;
     let x0 = 1, x1 = 0, y0 = 1, y1 = 0;
-    for (let qi = 0; qi < L.length; qi++) { const q = L[qi]; if ((q.visibility ?? 1) < .2 && !(qi >= 13 && qi <= 22)) continue; if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
+    for (let qi = 0; qi < L.length; qi++) { const q = L[qi]; if ((q.visibility ?? 1) < .2 && !(qi >= 13 && qi <= 22) && !(qi >= 25 && qi <= 32 && (q.visibility ?? 1) >= .03)) continue; if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
     if (x1 <= x0) continue;
     any = true;
     // body size in real picture units (the grid is widescreen, so x and y steps differ), also right when turned sideways
@@ -1461,8 +1461,10 @@ function buildGate() {
     // the head always fits, even when the face points are briefly lost: the crown sits about 1.5 sizes above the shoulders
     const shY = (L[11].y + L[12].y) / 2, shX = (L[11].x + L[12].x) / 2;
     y0 = Math.min(y0, shY - sy * 1.55); x0 = Math.min(x0, shX - sx * .6); x1 = Math.max(x1, shX + sx * .6);
+    // when the hips are seen, the feet are somewhere below them, even if the foot points are off
+    if (Math.min(L[23].visibility ?? 1, L[24].visibility ?? 1) > .25) y1 = Math.max(y1, (L[23].y + L[24].y) / 2 + sy * 2.1);
     // room for hair, a hat, loose sleeves and feet; a soft fade at the edge
-    const bx0 = x0 - sx * .45, bx1 = x1 + sx * .45, by0 = y0 - sy * .55, by1 = y1 + sy * .35, fx = sy * .35;
+    const bx0 = x0 - sx * .45, bx1 = x1 + sx * .45, by0 = y0 - sy * .55, by1 = y1 + sy * .45, fx = sy * .35;
     const f = lostFade(p);
     for (let gy = Math.max(0, Math.floor((by0 - fx) * GH)); gy < Math.min(GH, Math.ceil((by1 + fx) * GH)); gy++) {
       const v = (gy + .5) / GH, dy = Math.max(by0 - v, v - by1, 0);
@@ -1548,6 +1550,13 @@ function buildArms() {
         if (v > armGrid[k]) armGrid[k] = v;
       }
     }
+    // legs and feet: shoes on a floor are often only a faint guess, so keep them along each leg
+    for (const [i, j] of [[23, 25], [25, 27], [27, 29], [27, 31], [29, 31], [24, 26], [26, 28], [28, 30], [28, 32], [30, 32]]) {
+      const A = L[i], B = L[j];
+      if (Math.min(A.visibility ?? 1, B.visibility ?? 1) < .03) continue;
+      const r = swp * (i >= 27 ? .2 : .17);
+      paintCapsule(armGrid, A.x * GW, A.y * GH, B.x * GW, B.y * GH, r, r * 1.6);
+    }
     // the hand itself: a round patch past the wrist, towards the fingers
     for (const [w, ix] of [[15, 19], [16, 20]]) {
       const A = L[w], B = L[ix];
@@ -1589,7 +1598,7 @@ function onMask(res) {
       if (usePose) { const pc = (poseGrid[k] - .65) / .25; if (pc > c) c = pc > 1 ? 1 : pc; }
       // along an arm, even a faint guess counts (the room right beside an arm scores near zero, so it stays out)
       if (gated && coreGrid[k] > c) c = coreGrid[k];
-      if (gated && armGrid[k] > 0) { const boost = clamp((c - .05) / .16, 0, 1) * armGrid[k]; if (boost > c) c = boost; }
+      if (gated && armGrid[k] > 0) { const boost = clamp((c - .04) / .1, 0, 1) * armGrid[k]; if (boost > c) c = boost; }
       // only keep what is near a tracked person (when nobody is tracked, nothing shows)
       if (gated) c *= haveGate ? Math.max(gateGrid[k], armGrid[k]) : 0;
       const pv = maskPrev[k], v = c >= pv ? pv * .1 + c * .9 : pv * .3 + c * .7;   // let go quickly too, so nothing trails behind
