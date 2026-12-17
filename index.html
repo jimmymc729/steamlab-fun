@@ -2163,7 +2163,7 @@ function segDist(px, py, ax, ay, bx, by) {
   return Math.hypot(px - ax - dx * u, py - ay - dy * u);
 }
 EXP.magic = {
-  title: 'Magic Hands', kind: store.get('mg_kind', 'mix'), targets: store.get('mg_targets', 'some'),
+  title: 'Magic Hands', kind: store.get('mg_kind', 'mix'), targets: store.get('mg_targets', 'some'), help: store.get('mg_help', 'on'),
   start() { this.shots = []; this.bolts = []; this.gems = []; this.score = 0; this.shown = 0; this.hs = new Map(); this.ch = new Map(); this.flash = 0; this.flashHue = 40; this.spawn = .5; this.sucks = []; this.controls(); },
   controls() {
     setControls([
@@ -2171,8 +2171,33 @@ EXP.magic = {
         set: v => { this.kind = v; store.set('mg_kind', v); } },
       { label: 'Crystals', opts: [['off', 'Off'], ['some', 'Some'], ['lots', 'Lots']], val: this.targets,
         set: v => { this.targets = v; store.set('mg_targets', v); if (v === 'off') this.gems = []; } },
+      { label: 'Aim help', opts: [['off', 'Off'], ['on', 'On'], ['strong', 'Strong']], val: this.help,
+        set: v => { this.help = v; store.set('mg_help', v); } },
       { button: 'Reset score', on: () => { this.score = 0; sfx.whoosh(); } }
     ]);
+  },
+  // where an arm points: elbow to hand (falls back to shoulder, then to the throw itself)
+  armDir(p, h) {
+    if (p.touch || !p.pts) return null;
+    const e = p.pts[h.side ? 14 : 13], sh = p.pts[h.side ? 12 : 11];
+    for (const q of [e, sh]) { if (!q || q.v < .2) continue; const dx = h.x - q.x, dy = h.y - q.y, l = Math.hypot(dx, dy); if (l > p.sc * .25) return { x: dx / l, y: dy / l }; }
+    return null;
+  },
+  // the crystal a spell from (x, y) going (dx, dy) would be helped onto, leading it a little as it drifts
+  aimAt(x, y, dx, dy, speed) {
+    if (this.help === 'off') return null;
+    const cone = this.help === 'strong' ? .5 : .3;   // about 29 or 17 degrees either side
+    let best = null, bs = 1e9;
+    for (const gm of this.gems) {
+      const tt = speed ? Math.hypot(gm.x - x, gm.y - y) / speed : 0, gx = gm.x + gm.vx * tt, gy = gm.y;
+      const ox = gx - x, oy = gy - y, d = Math.hypot(ox, oy); if (d < 1) continue;
+      const along = (ox * dx + oy * dy) / d; if (along <= 0) continue;
+      const ang = Math.acos(Math.min(1, along)), slack = Math.atan2(gm.r, d);   // big or close crystals are easier
+      if (ang > cone + slack) continue;
+      const score = ang / (cone + slack) + d / (H * 4);
+      if (score < bs) { bs = score; best = { gm, x: ox / d, y: oy / d }; }
+    }
+    return best;
   },
   kindOf(p) { return this.kind === 'mix' ? MAGIC_ORDER[(p.id + (p.touch ? 2 : 0)) % 4] : this.kind; },
   hueOf(kind, t, k = 0) { return kind === 'rainbow' ? (t * 140 + k * 60) % 360 : MAGIC[kind].hue; },
@@ -2222,6 +2247,10 @@ EXP.magic = {
         seen.add(h.key);
         let s = this.hs.get(h.key); if (!s) { s = { cd: 0 }; this.hs.set(h.key, s); }
         s.cd -= dt;
+        // smoothed throw: a few frames of movement, not one jumpy reading
+        const kv = 1 - Math.exp(-dt * 16);
+        s.vx = s.vx === undefined ? h.vx : lerp(s.vx, h.vx, kv); s.vy = s.vy === undefined ? h.vy : lerp(s.vy, h.vy, kv);
+        { const ad = this.armDir(p, h); s.ax = ad ? ad.x : null; s.ay = ad ? ad.y : null; }
         // ember / frost / spark trail around each hand
         if (Math.random() < dt * 14) burst(h.x + rand(-1, 1) * h.r * .5, h.y + rand(-1, 1) * h.r * .5, this.hueOf(kind, t, Math.random() * 3), 1, H * .06, h.r * .35, .6, H * M.grav * .5, 8);
         if (charging || s.cd > 0) continue;
@@ -2234,7 +2263,10 @@ EXP.magic = {
           ok = (ox * h.vx + oy * h.vy) / (ol * sp) > .25;
         }
         if (!ok) continue;
-        this.cast(kind, h.x, h.y, h.vx / sp, h.vy / sp, 1, p, t);
+        // aim = the throw, steadied, leaning towards where the arm points
+        let dx = (s.vx + h.vx) / 2, dy = (s.vy + h.vy) / 2; { const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
+        if (s.ax !== null && s.ax * dx + s.ay * dy > 0) { dx = dx * .55 + s.ax * .45; dy = dy * .55 + s.ay * .45; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
+        this.cast(kind, h.x, h.y, dx, dy, 1, p, t);
         s.cd = .38;
       }
     }
@@ -2246,6 +2278,13 @@ EXP.magic = {
     // ---- moving spells
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]; s.age += dt;
+      // aim help: steer gently onto the crystal it was cast at, while it is still there
+      if (s.tgt && this.gems.includes(s.tgt) && this.help !== 'off') {
+        const sp = Math.hypot(s.vx, s.vy), ox = s.tgt.x - s.x, oy = s.tgt.y - s.y, d = Math.hypot(ox, oy) || 1;
+        const turn = 1 - Math.exp(-dt * (this.help === 'strong' ? 9 : 5));
+        let nx = lerp(s.vx / sp, ox / d, turn), ny = lerp(s.vy / sp, oy / d, turn); const l = Math.hypot(nx, ny) || 1;
+        s.vx = nx / l * sp; s.vy = ny / l * sp;
+      }
       s.x += s.vx * dt; s.y += s.vy * dt;
       const M = MAGIC[s.kind], hue = this.hueOf(s.kind, t + s.age);
       const n = s.big ? 5 : 2;
@@ -2254,7 +2293,7 @@ EXP.magic = {
       let hitAt = null;
       for (let j = this.gems.length - 1; j >= 0; j--) {
         const gm = this.gems[j];
-        if (Math.hypot(gm.x - s.x, gm.y - s.y) < gm.r + s.r) { hitAt = { x: s.x, y: s.y }; if (!s.big) { this.shatter(j, s.kind, t); break; } }
+        if (Math.hypot(gm.x - s.x, gm.y - s.y) < gm.r + s.r * (this.help === 'off' ? 1 : 1.7)) { hitAt = { x: s.x, y: s.y }; if (!s.big) { this.shatter(j, s.kind, t); break; } }
       }
       const out = s.x < -s.r || s.x > W + s.r || s.y < -s.r || s.y > H + s.r;
       if (hitAt || out || s.age > 3) {
@@ -2274,6 +2313,8 @@ EXP.magic = {
   },
   cast(kind, x, y, dx, dy, power, p, t) {
     const big = power > 1.05, M = MAGIC[kind];
+    const lock = this.aimAt(x, y, dx, dy, kind === 'lightning' && !big ? 0 : H * (big ? 1.3 : 2.1));
+    if (lock) { dx = lock.x; dy = lock.y; }
     if (big) { magicSfx.blast(); magicSfx[kind](); }
     else magicSfx[kind]();
     if (kind === 'lightning' && !big) {
@@ -2284,12 +2325,12 @@ EXP.magic = {
         const u = rand(.15, .5), bx = lerp(x, x1, u), by = lerp(y, y1, u), a = Math.atan2(dy, dx) + rand(-.9, .9);
         this.bolts.push({ pts: zigzag(bx, by, bx + Math.cos(a) * H * rand(.15, .3), by + Math.sin(a) * H * rand(.15, .3), H * .03), life: .2, max: .2, w: H * .006 });
       }
-      for (let j = this.gems.length - 1; j >= 0; j--) { const gm = this.gems[j]; if (segDist(gm.x, gm.y, x, y, x1, y1) < gm.r + H * .03) this.shatter(j, kind, t); }
+      for (let j = this.gems.length - 1; j >= 0; j--) { const gm = this.gems[j]; if (segDist(gm.x, gm.y, x, y, x1, y1) < gm.r + H * (this.help === 'off' ? .03 : .05)) this.shatter(j, kind, t); }
       burst(x, y, M.hue, 10, H * .4, H * .012, .3, 0, 20);
       return;
     }
     const r = H * (big ? .05 * power : .028), sp = H * (big ? 1.3 : 2.1);
-    this.shots.push({ kind, x, y, vx: dx * sp, vy: dy * sp, r, size: big ? power : 1, big, age: 0 });
+    this.shots.push({ kind, x, y, vx: dx * sp, vy: dy * sp, r, size: big ? power : 1, big, age: 0, tgt: lock ? lock.gm : null });
     burst(x, y, this.hueOf(kind, t), big ? 30 : 10, H * (big ? .6 : .35), r * .35, .45, 0, 16);
     if (big) { this.flash = .5; this.flashHue = M.hue; ring(x, y, this.hueOf(kind, t), r, r * 4, .5, H * .014); }
   },
@@ -2358,6 +2399,27 @@ EXP.magic = {
       }
     }
     g.globalAlpha = 1;
+    // aiming sight: a dotted line from each hand along the arm, and a ring on the crystal it lines up with
+    if (this.help !== 'off') for (const p of people) {
+      if (p.lost || p.touch) continue;
+      const kind = this.kindOf(p);
+      for (const h of p.hands) {
+        const s = this.hs.get(h.key); if (!s || s.ax == null) continue;
+        const hue = this.hueOf(kind, t, h.side), lock = this.gems.length ? this.aimAt(h.x, h.y, s.ax, s.ay, H * 2.1) : null;
+        const L = lock ? Math.hypot(lock.gm.x - h.x, lock.gm.y - h.y) - lock.gm.r * 1.2 : H * .3;
+        const dx = lock ? lock.x : s.ax, dy = lock ? lock.y : s.ay, step = H * .028;
+        for (let u = h.r * 1.4, k = 0; u < L; u += step, k++) {
+          const f = lock ? .95 : .75 * (1 - u / L) ** .7, px = h.x + dx * u, py = h.y + dy * u, pulse = .75 + .25 * Math.sin(t * 8 - k * .9);
+          dot(hue, px, py, H * (lock ? .026 : .02), f * pulse);
+          dot(hue, px, py, H * (lock ? .008 : .006), f * pulse, 100, 92);
+        }
+        if (lock) {
+          const gm = lock.gm, R = gm.r * (1.35 + .08 * Math.sin(t * 6));
+          g.strokeStyle = `hsla(${hue},100%,78%,.75)`; g.lineWidth = Math.max(2, H * .005);
+          for (let i = 0; i < 4; i++) { const a = t * 1.5 + i * Math.PI / 2; g.beginPath(); g.arc(gm.x, gm.y, R, a, a + .9); g.stroke(); }
+        }
+      }
+    }
     // glowing magic hands
     for (const p of people) {
       if (p.lost) continue;
