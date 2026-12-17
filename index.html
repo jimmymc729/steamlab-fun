@@ -1441,6 +1441,12 @@ const frameCv = document.createElement('canvas'), frameCtx = frameCv.getContext(
 // Where people are: a soft box around each tracked body (head to feet, arms out), in video coordinates.
 // Anything the cut-out model finds outside these boxes (a chair, a bin) is dropped.
 const gateGrid = new Float32Array(GW * GH);
+function bodyScale(L) {
+  // in grid cells: shoulder width, or torso length when the shoulders look narrow (side on)
+  const sw = Math.hypot((L[11].x - L[12].x) * GW, (L[11].y - L[12].y) * GH);
+  const torso = Math.hypot((L[11].x + L[12].x - L[23].x - L[24].x) / 2 * GW, (L[11].y + L[12].y - L[23].y - L[24].y) / 2 * GH);
+  return Math.max(sw, torso * .62, GH * .04);
+}
 function buildGate() {
   gateGrid.fill(0);
   let any = false;
@@ -1450,9 +1456,13 @@ function buildGate() {
     for (let qi = 0; qi < L.length; qi++) { const q = L[qi]; if ((q.visibility ?? 1) < .2 && !(qi >= 13 && qi <= 22)) continue; if (q.x < x0) x0 = q.x; if (q.x > x1) x1 = q.x; if (q.y < y0) y0 = q.y; if (q.y > y1) y1 = q.y; }
     if (x1 <= x0) continue;
     any = true;
-    const sw = Math.max(.03, Math.hypot(L[11].x - L[12].x, L[11].y - L[12].y));
+    // body size in real picture units (the grid is widescreen, so x and y steps differ), also right when turned sideways
+    const S = bodyScale(L), sx = S / GW, sy = S / GH;
+    // the head always fits, even when the face points are briefly lost: the crown sits about 1.5 sizes above the shoulders
+    const shY = (L[11].y + L[12].y) / 2, shX = (L[11].x + L[12].x) / 2;
+    y0 = Math.min(y0, shY - sy * 1.55); x0 = Math.min(x0, shX - sx * .6); x1 = Math.max(x1, shX + sx * .6);
     // room for hair, a hat, loose sleeves and feet; a soft fade at the edge
-    const bx0 = x0 - sw * .45, bx1 = x1 + sw * .45, by0 = y0 - sw * .8, by1 = y1 + sw * .35, fx = sw * .35;
+    const bx0 = x0 - sx * .45, bx1 = x1 + sx * .45, by0 = y0 - sy * .55, by1 = y1 + sy * .35, fx = sy * .35;
     const f = lostFade(p);
     for (let gy = Math.max(0, Math.floor((by0 - fx) * GH)); gy < Math.min(GH, Math.ceil((by1 + fx) * GH)); gy++) {
       const v = (gy + .5) / GH, dy = Math.max(by0 - v, v - by1, 0);
@@ -1473,7 +1483,7 @@ function buildArms() {
   armGrid.fill(0);
   for (const p of bodies) {
     const L = p.raw; if (!L) continue;
-    const swp = Math.max(.03, Math.hypot(L[11].x - L[12].x, L[11].y - L[12].y)) * GW;
+    const swp = bodyScale(L);
     for (const [i, j] of ARM_SEGS) {
       const A = L[i], B = L[j];
       if (Math.min(A.visibility ?? 1, B.visibility ?? 1) < .05) continue;
@@ -1484,6 +1494,19 @@ function buildArms() {
       const gy0 = Math.max(0, Math.floor(Math.min(ay, by) - R)), gy1 = Math.min(GH - 1, Math.ceil(Math.max(ay, by) + R));
       for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
         const d = segDist(gx + .5, gy + .5, ax, ay, bx, by), v = d <= r ? 1 : d >= R ? 0 : 1 - (d - r) / (R - r), k = gy * GW + gx;
+        if (v > armGrid[k]) armGrid[k] = v;
+      }
+    }
+    // the head: hair against a dark wall and faces turned away are often faint guesses, so keep them round the head.
+    // centre on the face points when seen, or else above the shoulders
+    {
+      const fv = [0, 2, 5, 7, 8].filter(i => (L[i].visibility ?? 1) > .3);
+      let hx, hy;
+      if (fv.length) { hx = fv.reduce((a, i) => a + L[i].x, 0) / fv.length * GW; hy = fv.reduce((a, i) => a + L[i].y, 0) / fv.length * GH - swp * .2; }
+      else { hx = (L[11].x + L[12].x) / 2 * GW; hy = (L[11].y + L[12].y) / 2 * GH - swp * 1.0; }
+      const r = swp * .62, R = r * 1.45;
+      for (let gy = Math.max(0, Math.floor(hy - R)); gy <= Math.min(GH - 1, Math.ceil(hy + R)); gy++) for (let gx = Math.max(0, Math.floor(hx - R)); gx <= Math.min(GW - 1, Math.ceil(hx + R)); gx++) {
+        const d = Math.hypot(gx + .5 - hx, (gy + .5 - hy) * .85), v = d <= r ? 1 : d >= R ? 0 : 1 - (d - r) / (R - r), k = gy * GW + gx;
         if (v > armGrid[k]) armGrid[k] = v;
       }
     }
