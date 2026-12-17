@@ -544,6 +544,50 @@ async function initPose() {
   paintStatus();
 }
 
+/* Finger tracker: the body tracker only sees a rough point per hand. This one follows every finger, so it can
+   tell an open hand from a fist. Loaded only when an activity asks for it (it is extra work for the computer). */
+const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
+let handLm = null, handState = 'idle', lastHandVT = -1, fingerHands = [];
+async function initHands() {
+  if (handState !== 'idle' || !visionMod) return;
+  handState = 'loading';
+  const opts = { baseOptions: { modelAssetPath: HAND_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numHands: 6,
+    minHandDetectionConfidence: .35, minHandPresenceConfidence: .35, minTrackingConfidence: .35 };
+  try { handLm = await visionMod.HandLandmarker.createFromOptions(visionFiles, opts); handState = 'ready'; }
+  catch (e) {
+    try { opts.baseOptions.delegate = 'CPU'; handLm = await visionMod.HandLandmarker.createFromOptions(visionFiles, opts); handState = 'ready'; }
+    catch (e2) { console.warn('Finger tracker failed', e2); handState = 'failed'; }
+  }
+}
+function detectHands(now) {
+  if (window.__fakeFingers) { fingerHands = window.__fakeFingers; return; }   // test hook
+  if (!handLm || !camOK || video.readyState < 2 || video.currentTime === lastHandVT) return;
+  lastHandVT = video.currentTime;
+  let res; try { res = handLm.detectForVideo(video, now); } catch (e) { return; }
+  const m = camMap(), out = [];
+  for (const L of res.landmarks || []) {
+    const P = i => ({ x: m.ox + (mirror ? 1 - L[i].x : L[i].x) * m.dw, y: m.oy + L[i].y * m.dh });
+    const w = P(0), mid = P(9), palm = Math.hypot(mid.x - w.x, mid.y - w.y) || 1;
+    // how far the four fingertips reach from the wrist, measured in palm lengths: about 1 for a fist, 2 for an open hand
+    const reach = [8, 12, 16, 20].reduce((a, i) => { const q = P(i); return a + Math.hypot(q.x - w.x, q.y - w.y); }, 0) / 4 / palm;
+    const c = [0, 5, 9, 13, 17].map(P).reduce((a, q) => ({ x: a.x + q.x / 5, y: a.y + q.y / 5 }), { x: 0, y: 0 });
+    out.push({ x: c.x, y: c.y, reach, palm });
+  }
+  fingerHands = out;
+}
+// open (true), fist (false) or not known (null) for a body-tracker hand, steadied so it does not flicker
+function handOpen(h, st, t) {
+  let best = null, bd = Math.max(h.r * 3, H * .09);
+  for (const f of fingerHands) { const d = Math.hypot(f.x - h.x, f.y - h.y); if (d < bd) { bd = d; best = f; } }
+  if (best) {
+    st.seen = t;
+    if (best.reach > 1.6) st.open = true;
+    else if (best.reach < 1.3) st.open = false;
+    else if (st.open === undefined || st.open === null) st.open = best.reach > 1.45;
+  } else if (!st.seen || t - st.seen > .5) st.open = null;
+  return st.open ?? null;
+}
+
 /* People: tracked bodies (camera) and touches (board) */
 const HUES = [188, 322, 52, 128, 268, 18, 220, 95];
 let bodies = [], nextId = 1;
@@ -868,12 +912,17 @@ EXP.bubbles = {
 
 /* ---------- Light Painting ---------- */
 EXP.paint = {
-  title: 'Light Painting', mode: store.get('paint_mode', 'long'),
+  title: 'Light Painting', mode: store.get('paint_mode', 'long'), bright: store.get('paint_bright', 'bright'), when: store.get('paint_when', 'any'),
+  wantFingers() { return this.when !== 'any'; },
   start() { this.trails = new Map(); this.layer = null; this.controls(); this.makeLayer(); },
   controls() {
     setControls([
       { label: 'Trails', opts: [['short', 'Short'], ['long', 'Long'], ['stay', 'Stay on']], val: this.mode,
         set: v => { this.mode = v; store.set('paint_mode', v); this.trails.clear(); this.clearLayer(); } },
+      { label: 'Brightness', opts: [['soft', 'Soft'], ['bright', 'Bright'], ['extra', 'Extra bright']], val: this.bright,
+        set: v => { this.bright = v; store.set('paint_bright', v); } },
+      { label: 'Paint with', opts: [['any', 'Any hand'], ['open', 'Open hand'], ['fist', 'Fist']], val: this.when,
+        set: v => { this.when = v; store.set('paint_when', v); } },
       { button: 'Clear', on: () => { this.trails.clear(); this.clearLayer(); sfx.whoosh(); } }
     ]);
   },
@@ -885,10 +934,20 @@ EXP.paint = {
   fade(f) { return f >= .35 ? 1 : (f / .35) ** 1.5; },
   update(dt, t) {
     const seen = new Set();
+    const camHands = allHands().filter(h => !h.p.touch);
+    // how long hands have been seen with no fingers found (too far away for the finger tracker)
+    const unknown = camHands.length && camHands.every(h => { const tr = this.trails.get(h.key); return !tr || tr.open == null; });
+    this.lostT = unknown ? (this.lostT || 0) + dt : 0;
     for (const h of allHands()) {
       seen.add(h.key);
       let tr = this.trails.get(h.key);
       if (!tr) { tr = { pts: [], hue: h.p.hue + h.side * 40 }; this.trails.set(h.key, tr); }
+      // open hand / fist painting: only paint while the hand is in the chosen shape (touches on the board always paint)
+      if (this.when !== 'any' && !h.p.touch && handState !== 'failed') {
+        const o = handOpen(h, tr, t);
+        tr.on = this.when === 'open' ? o === true : o === false;
+        if (!tr.on) { const l = tr.pts[tr.pts.length - 1]; if (l && !l.brk) tr.pts.push({ brk: true, t }); tr.sx = undefined; continue; }
+      } else tr.on = true;
       const last = tr.pts[tr.pts.length - 1];
       const sp = Math.hypot(h.vx, h.vy);
       // steady the hand: slow hands are smoothed a lot (no camera jitter), fast hands a little (no lag)
@@ -930,7 +989,8 @@ EXP.paint = {
   draw(t) {
     for (const p of people) drawBody(p, .3);
     g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
-    if (this.mode === 'stay') { g.globalAlpha = 1; g.drawImage(this.layer, 0, 0, W, H); }
+    const bA = this.bright === 'soft' ? .55 : 1, twice = this.bright === 'extra';
+    if (this.mode === 'stay') { g.globalAlpha = bA; g.drawImage(this.layer, 0, 0, W, H); if (twice) { g.globalAlpha = .75; g.drawImage(this.layer, 0, 0, W, H); } }
     else {
       const L = this.life(), x = this.lg;
       // paint every trail onto its own layer first: crossings stay colourful instead of piling up to white
@@ -974,7 +1034,8 @@ EXP.paint = {
         }
       }
       x.globalAlpha = 1;
-      g.globalAlpha = 1; g.drawImage(this.layer, 0, 0, W, H);
+      g.globalAlpha = bA; g.drawImage(this.layer, 0, 0, W, H);
+      if (twice) { g.globalAlpha = .75; g.drawImage(this.layer, 0, 0, W, H); }
     }
     g.globalAlpha = 1;
     for (const p of people) {
@@ -982,10 +1043,23 @@ EXP.paint = {
         const tr = this.trails.get(h.key);
         const hue = tr ? (tr.hue + t * 50) % 360 : p.hue;
         g.globalCompositeOperation = 'lighter';
-        dot(hue, h.x, h.y, h.r * 2.2, .6); dot(hue, h.x, h.y, h.r * .8, 1, 100, 80);
+        if (!tr || tr.on !== false) { dot(hue, h.x, h.y, h.r * 2.2, .6); dot(hue, h.x, h.y, h.r * .8, 1, 100, 80); }
+        else {
+          // not painting right now: a dim ring, so children can see the hand is found but the brush is lifted
+          g.globalCompositeOperation = 'source-over'; g.globalAlpha = .7;
+          g.strokeStyle = `hsl(${hue},90%,75%)`; g.lineWidth = Math.max(2, h.r * .14);
+          g.beginPath(); g.arc(h.x, h.y, h.r * .9, 0, TAU); g.stroke(); g.globalAlpha = 1;
+        }
       }
     }
     g.globalCompositeOperation = 'source-over';
+    if (this.when !== 'any') {
+      let msg = this.when === 'open' ? 'Open your hand to paint. Close it to stop.' : 'Make a fist to paint. Open your hand to stop.';
+      if (handState === 'loading' || handState === 'idle') msg = 'Getting finger tracking ready...';
+      else if (handState === 'failed') msg = 'Finger tracking did not load here, so any hand paints.';
+      else if (camOK && this.lostT > 1.5) msg = 'Come a little closer so the camera can see your fingers.';
+      text(msg, W / 2, Math.max(H * .16, 120), H * .032, { weight: 600, color: '#e4ecff' });
+    }
   }
 };
 
@@ -2790,6 +2864,7 @@ function frame(now) {
   const dt = Math.min(.05, (now - lastT) / 1000); lastT = now;
   const t = now / 1000;
   detect(now);
+  if (cur && cur.wantFingers && cur.wantFingers()) { if (handState === 'idle') initHands(); detectHands(now); }
   for (const p of bodies) if (p.lost) p.lost += dt;
   bodies = bodies.filter(p => p.lost < HOLD);
   people = bodies.concat(touchPeople(dt));
