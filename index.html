@@ -244,6 +244,8 @@ function text(t, x, y, size, opts = {}) {
   g.fillStyle = '#020414';
   g.fillText(t, x + size * .03, y + size * .06);
   g.globalAlpha = opts.alpha ?? 1;
+  // a dark edge keeps words readable on bright backgrounds (snow)
+  if (opts.edge) { g.lineJoin = 'round'; g.lineWidth = size * .17; g.strokeStyle = opts.edge; g.strokeText(t, x, y); }
   g.fillStyle = opts.color || '#fff';
   g.fillText(t, x, y);
   g.globalAlpha = 1;
@@ -926,7 +928,7 @@ function drawFx() {
   g.globalAlpha = 1;
   for (const f of floats) {
     const a = Math.min(1, f.life / f.max * 2);
-    text(f.t, f.x, f.y, f.size, { color: `hsl(${f.hue},100%,${f.light || 80}%)`, alpha: a });
+    text(f.t, f.x, f.y, f.size, { color: `hsl(${f.hue},100%,${f.light || 80}%)`, alpha: a, edge: f.edge });
   }
   g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
 }
@@ -1494,6 +1496,818 @@ EXP.wall = {
     if (!list.length && camOK && poseState === 'ready') text('Stand in front of the camera to play', W / 2, H * .9, H * .034, { weight: 500, color: '#d7dcff' });
     text(`${this.through} through the wall`, W * .025, H * .12, H * .034, { weight: 600, color: '#e8ecff', align: 'left' });
     if (this.streak > 1) text(`${this.streak} walls in a row`, W * .025, H * .165, H * .028, { weight: 500, color: '#9ff5c0', align: 'left' });
+  }
+};
+
+/* ---------- Snowball Fight ----------
+   Reach down to scoop up snow, hold your arm out to aim (the dotted arc is exactly where the snowball will fly), then throw.
+   Targets: knock down snowmen, hit penguins popping up from the drifts, catch the golden snowflake,
+   and dodge or punch away the snowballs the penguins throw back.
+   Team battle: the left half of the room against the right half. */
+const SB_BONES = [[11, 12, .26], [11, 24, .3], [12, 23, .3], [23, 24, .26], [11, 23, .2], [12, 24, .2], [11, 13, .14], [13, 15, .13], [12, 14, .14], [14, 16, .13],
+  [23, 25, .18], [25, 27, .16], [24, 26, .18], [26, 28, .16]];
+const SB_TEAMS = { L: { name: 'Blue team', hue: 212 }, R: { name: 'Red team', hue: 356 } };
+const SB_ROUND = { 1: 60, 2: 120, 3: 180 };
+const sbSfx = {
+  crunch() { noise(.06, { vol: .07, type: 'bandpass', freq: rand(1400, 2600), q: 1.2 }); },
+  pat() { tone(170, .08, { type: 'sine', vol: .16, to: 120 }); noise(.07, { vol: .07, type: 'lowpass', freq: 900 }); },
+  toss() { noise(.22, { vol: .1, type: 'bandpass', freq: 500, to: 1900, q: 1.4 }); },
+  splat(big) {
+    noise(.28, { vol: big ? .3 : .22, type: 'lowpass', freq: 1500, to: 250 });
+    tone(big ? 95 : 120, .16, { vol: .2, to: 55 });
+    noise(.12, { vol: .07, type: 'highpass', freq: 3500, at: .02 });
+  },
+  pomf(k = 1) { tone(150 * k, .1, { vol: .13, to: 95 * k }); noise(.08, { vol: .05, type: 'lowpass', freq: 700 }); },
+  boing() { tone(260, .32, { type: 'triangle', vol: .11, to: 640 }); },
+  squeak() { tone(880, .09, { type: 'triangle', vol: .1, to: 1250 }); tone(1180, .12, { type: 'triangle', vol: .08, at: .09, to: 760 }); },
+  incoming(T) { noise(T, { vol: .05, type: 'bandpass', freq: 300, to: 1800, q: 2 }); },
+  block() { noise(.12, { vol: .2, type: 'bandpass', freq: 900, q: .8 }); tone(300, .12, { type: 'triangle', vol: .1, to: 520 }); },
+  dodge() { tone(660, .12, { type: 'triangle', vol: .08 }); tone(990, .16, { type: 'triangle', vol: .08, at: .08 }); }
+};
+function sbLayer(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return [c, c.getContext('2d')]; }
+function sbSprite(wu, hu, k, fn) { const [c, x] = sbLayer(wu * k, hu * k); x.scale(k, k); fn(x); return c; }
+// packed-snow ball with a soft blue shade underneath
+function sbBall(x, cx, cy, r, seed = 1) {
+  const gr = x.createRadialGradient(cx - r * .35, cy - r * .42, r * .08, cx, cy, r);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(.55, '#eef3fd'); gr.addColorStop(1, '#adc0e2');
+  x.fillStyle = gr; x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.fill();
+  const R = seeded(seed);
+  for (let i = 0; i < 10; i++) {
+    const a = R() * TAU, d = R() * r * .72, rr = r * (.06 + R() * .1);
+    x.fillStyle = R() < .5 ? 'rgba(140,162,210,.18)' : 'rgba(255,255,255,.75)';
+    x.beginPath(); x.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d, rr, 0, TAU); x.fill();
+  }
+  x.strokeStyle = 'rgba(95,120,175,.45)'; x.lineWidth = Math.max(1, r * .045);
+  x.beginPath(); x.arc(cx, cy, r, 0, TAU); x.stroke();
+}
+let sbBallC = null;
+function sbBallSprite() {
+  if (!sbBallC) { const [c, x] = sbLayer(96, 96); sbBall(x, 48, 48, 44, 5); sbBallC = c; }
+  return sbBallC;
+}
+const sbSplatC = [];
+function sbSplat(v) {
+  if (sbSplatC[v]) return sbSplatC[v];
+  const S = 200, [c, x] = sbLayer(S, S), R = seeded(31 + v * 17), m = S / 2, blobs = [];
+  for (let i = 0; i < 9; i++) { const a = R() * TAU, d = R() * 26; blobs.push([m + Math.cos(a) * d, m + Math.sin(a) * d, 20 + R() * 22]); }
+  for (let i = 0; i < 9 + v * 2; i++) { const a = R() * TAU, d = 50 + R() * 34; blobs.push([m + Math.cos(a) * d, m + Math.sin(a) * d, 4 + R() * 8]); }
+  const streaks = Array.from({ length: 6 }, () => [R() * TAU, 40 + R() * 40, 5 + R() * 5]);
+  const shape = (dx, dy) => {
+    for (const [bx, by, r] of blobs) { x.beginPath(); x.arc(bx + dx, by + dy, r, 0, TAU); x.fill(); }
+    for (const [a, L, w] of streaks) { x.beginPath(); x.ellipse(m + dx + Math.cos(a) * L * .55, m + dy + Math.sin(a) * L * .55, L * .5, w, a, 0, TAU); x.fill(); }
+  };
+  x.fillStyle = 'rgba(60,85,140,.32)'; shape(2, 5);
+  const gr = x.createRadialGradient(m - 22, m - 26, 6, m, m, 95);
+  gr.addColorStop(0, '#ffffff'); gr.addColorStop(.65, '#eef3fd'); gr.addColorStop(1, '#c2d1ec');
+  x.fillStyle = gr; shape(0, 0);
+  for (let i = 0; i < 18; i++) {
+    const a = R() * TAU, d = R() * 34, r = 3 + R() * 6;
+    x.fillStyle = R() < .5 ? 'rgba(140,165,210,.25)' : 'rgba(255,255,255,.9)';
+    x.beginPath(); x.arc(m + Math.cos(a) * d, m + Math.sin(a) * d, r, 0, TAU); x.fill();
+  }
+  return sbSplatC[v] = c;
+}
+// the snowy valley at dusk, painted once per screen size
+function paintSnowField() {
+  const [c, x] = layerCanvas();
+  const R = seeded(77), hz = H * .5;
+  let gr = x.createLinearGradient(0, 0, 0, hz);
+  gr.addColorStop(0, '#141d52'); gr.addColorStop(.42, '#3a4c9b'); gr.addColorStop(.78, '#b48bba'); gr.addColorStop(1, '#f3c4b2');
+  x.fillStyle = gr; x.fillRect(0, 0, W, hz + 4);
+  for (let i = 0; i < W * H / 4200; i++) {
+    const sx = R() * W, sy = R() * hz * .55;
+    x.globalAlpha = (.25 + R() * .55) * (1 - sy / (hz * .55)); x.fillStyle = '#fff';
+    x.beginPath(); x.arc(sx, sy, R() * 1.2 + .4, 0, TAU); x.fill();
+  }
+  x.globalAlpha = 1;
+  gr = x.createRadialGradient(W * .3, hz, 0, W * .3, hz, H * .5);
+  gr.addColorStop(0, 'rgba(255,214,170,.8)'); gr.addColorStop(.4, 'rgba(255,170,160,.25)'); gr.addColorStop(1, 'rgba(255,170,160,0)');
+  x.fillStyle = gr; x.fillRect(0, 0, W, hz + 4);
+  // far mountains with snowy tops
+  const range = (base, amp, n, c0, c1, seed) => {
+    const r = seeded(seed), pts = [];
+    for (let i = 0; i <= n; i++) pts.push([W * (i - .3 + r() * .6) / n, base - amp * (i % 2 ? .25 + r() * .3 : .6 + r() * .4)]);
+    x.save();
+    x.beginPath(); x.moveTo(-10, hz + 4); for (const [a, b] of pts) x.lineTo(a, b); x.lineTo(W + 10, hz + 4); x.closePath();
+    const gg = x.createLinearGradient(0, base - amp, 0, hz); gg.addColorStop(0, c0); gg.addColorStop(1, c1);
+    x.fillStyle = gg; x.fill(); x.clip();
+    gg2(x, base, amp);
+    x.restore();
+  };
+  const gg2 = (x, base, amp) => {
+    const s = x.createLinearGradient(0, base - amp, 0, base - amp * .35);
+    s.addColorStop(0, 'rgba(255,245,250,.95)'); s.addColorStop(1, 'rgba(255,245,250,0)');
+    x.fillStyle = s; x.fillRect(0, base - amp * 1.1, W, amp * .8);
+  };
+  range(hz - H * .02, H * .2, 9, '#8f86b9', '#c4a8c7', 3);
+  range(hz + H * .005, H * .12, 13, '#6f78ad', '#a99cc4', 8);
+  // rolling snowy hills with pine woods
+  const hill = (base, amp, waves, ph, c0, c1) => {
+    x.beginPath(); x.moveTo(0, H);
+    for (let i = 0; i <= 60; i++) { const u = i / 60; x.lineTo(u * W, base - amp * (.5 + .5 * Math.sin(u * waves * TAU + ph))); }
+    x.lineTo(W, H); x.closePath();
+    const gg = x.createLinearGradient(0, base - amp, 0, base + H * .1); gg.addColorStop(0, c0); gg.addColorStop(1, c1);
+    x.fillStyle = gg; x.fill();
+  };
+  hill(hz + H * .015, H * .03, 1.3, .7, '#e4e3f4', '#c8cde8');
+  for (let i = 0; i < 46; i++) {
+    const u = R(), by = hz + H * .015 - H * .03 * (.5 + .5 * Math.sin(u * 1.3 * TAU + .7)) + H * .006;
+    if (Math.abs(u - .3) < .06) continue;
+    pine(x, u * W, by, H * (.04 + R() * .035), R, { far: true });
+  }
+  hill(hz + H * .05, H * .025, 2.1, 2.2, '#f2f2fb', '#d7dcf0');
+  // the snowfield
+  gr = x.createLinearGradient(0, hz + H * .04, 0, H);
+  gr.addColorStop(0, '#f1f3fc'); gr.addColorStop(.5, '#e3e9f8'); gr.addColorStop(1, '#c9d4ee');
+  x.fillStyle = gr; x.fillRect(0, hz + H * .065, W, H);
+  for (let i = 0; i < 14; i++) {
+    const cx = R() * W, cy = hz + H * (.09 + R() * .4), rx = W * (.08 + R() * .14), ry = rx * .06;
+    x.fillStyle = 'rgba(150,165,215,.16)'; x.beginPath(); x.ellipse(cx, cy + ry * .9, rx, ry, 0, 0, TAU); x.fill();
+    x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.ellipse(cx, cy, rx * .92, ry * .8, 0, 0, TAU); x.fill();
+  }
+  // tall pines framing the sides
+  for (const [u, s] of [[.015, 1], [.07, .78], [.985, 1.05], [.93, .8]]) pine(x, u * W, hz + H * (.12 + s * .05), H * .32 * s, R);
+  for (let i = 0; i < W * H / 900; i++) {
+    const sx = R() * W, sy = hz + H * .07 + R() * (H * .5);
+    x.globalAlpha = .3 + R() * .6; x.fillStyle = R() < .3 ? '#cfe2ff' : '#fff';
+    x.fillRect(sx, sy, 1.3, 1.3);
+  }
+  x.globalAlpha = 1;
+  return c;
+}
+
+EXP.snowball = {
+  title: 'Snowball Fight', camFull: true, wantSeg: true,
+  mode: store.get('sb_mode', 'targets'), scoop: store.get('sb_scoop', 'scoop'), back: store.get('sb_back', 'on'),
+  roundLen: store.get('sb_round', '1'), line: store.get('sb_line', 'on'),
+  start() {
+    this.hs = new Map(); this.balls = []; this.inc = []; this.splats = new Map(); this.screen = []; this.bits = []; this.chunks = [];
+    this.men = []; this.pens = []; this.flake = null; this.flakeT = rand(8, 14); this.manT = 0; this.penT = 1.2; this.backT = rand(5, 8);
+    this.score = 0; this.shown = 0; this.tips = 0; this.noBallT = 0; this.shakeT = 0;
+    this.tm = { L: 0, R: 0, phase: 'count', t: 3.5, tick: 4 };
+    this.fall = []; this.sceneKey = '';
+    this.controls(); initSeg();
+  },
+  resize() { this.sceneKey = ''; },
+  controls() {
+    setControls([
+      { label: 'Game', opts: [['targets', 'Snowmen and penguins'], ['teams', 'Team battle']], val: this.mode,
+        set: v => { this.mode = v; store.set('sb_mode', v); this.reset(); } },
+      { label: 'Snowballs', opts: [['scoop', 'Scoop them from the snow'], ['ready', 'Always ready']], val: this.scoop,
+        set: v => { this.scoop = v; store.set('sb_scoop', v); } },
+      { label: 'Aim line', opts: [['off', 'Off'], ['on', 'On']], val: this.line,
+        set: v => { this.line = v; store.set('sb_line', v); } },
+      { label: 'Penguins throw back', opts: [['off', 'Off'], ['on', 'On']], val: this.back,
+        set: v => { this.back = v; store.set('sb_back', v); } },
+      { label: 'Team round', opts: [['1', '1 min'], ['2', '2 min'], ['3', '3 min']], val: this.roundLen,
+        set: v => { this.roundLen = v; store.set('sb_round', v); } },
+      { button: 'New game', on: () => { this.reset(); sfx.whoosh(); } }
+    ]);
+  },
+  reset() {
+    this.score = 0; this.shown = 0; this.balls = []; this.inc = []; this.screen = [];
+    this.tm = { L: 0, R: 0, phase: 'count', t: 3.5, tick: 4 };
+    for (const p of this.pens) if (p.st !== 'hidden') p.st = 'down';
+  },
+  say(t, x, y, hue, size) { floats.push({ t, x, y, hue, size, life: 1.3, max: 1.3, light: 64, edge: 'rgba(14,24,70,.85)' }); },
+  teamOf(p) { return (p.cx ?? W / 2) < W / 2 ? 'L' : 'R'; },
+  hz() { return H * .5; },
+  /* ---- the scene ---- */
+  buildScene() {
+    this.bg = paintSnowField();
+    const n = W > H * 1.5 ? 4 : 3;
+    this.mounds = Array.from({ length: n }, (_, i) => ({ x: W * (.5 + (i - (n - 1) / 2) * (n === 4 ? .25 : .3)), y: H * .655, w: H * .13, h: H * .05 }));
+    this.slots = (n === 4 ? [.07, .375, .625, .93] : [.1, .5, .9]).map(u => u * W);
+    this.men = []; this.pens = this.mounds.map((m, i) => ({ m, i, st: 'hidden', pop: 0, t: 0, hue: [355, 205, 140, 45][i % 4], snow: 0, spin: 0, look: rand(-1, 1) }));
+    this.sceneKey = W + 'x' + H;
+    this.fall = Array.from({ length: Math.round(W * H / 9000) }, () => this.flakeNew(true));
+  },
+  flakeNew(any) { return { x: rand(0, W), y: any ? rand(0, H) : -10, r: rand(.8, 2.6) * H / 720, vy: rand(.03, .08) * H, ph: rand(0, TAU), front: Math.random() < .25 }; },
+  makeMan(x) {
+    const hi = Math.random(), y = H * (.535 + hi * .035), h = H * (.15 + hi * .035), gold = Math.random() < .14, flip = Math.random() < .5 ? 1 : -1;
+    const k = Math.min(2.4, h / 300 * 1.6), seed = Math.floor(rand(1, 999)), scarf = [355, 205, 140, 45, 285, 18][Math.floor(rand(0, 6))];
+    const R = seeded(seed);
+    const base = sbSprite(140, 140, k, x => sbBall(x, 70, 70, 62, seed));
+    const mid = sbSprite(280, 190, k, x => {
+      x.lineCap = 'round'; x.strokeStyle = '#5b3a20';
+      for (const s of [-1, 1]) {
+        const ang = s < 0 ? Math.PI + .25 + R() * .55 : -.25 - R() * .55, x0 = 140 + s * 34, y0 = 104;
+        const x1 = x0 + Math.cos(ang) * 92, y1 = y0 + Math.sin(ang) * 92;
+        x.lineWidth = 6.5; x.beginPath(); x.moveTo(x0, y0); x.lineTo(x1, y1); x.stroke();
+        x.lineWidth = 4;
+        for (const [f, da] of [[.62, .6], [.8, -.55]]) { const bx = lerp(x0, x1, f), by = lerp(y0, y1, f), a2 = ang + da * s; x.beginPath(); x.moveTo(bx, by); x.lineTo(bx + Math.cos(a2) * 24, by + Math.sin(a2) * 24); x.stroke(); }
+      }
+      sbBall(x, 140, 110, 46, seed + 1);
+      for (const yy of [-18, 2, 22]) { x.fillStyle = '#20232e'; x.beginPath(); x.arc(140, 110 + yy, 5.5, 0, TAU); x.fill(); x.fillStyle = 'rgba(255,255,255,.4)'; x.beginPath(); x.arc(138.5, 108.5 + yy, 1.8, 0, TAU); x.fill(); }
+      // scarf round the neck, with a tail
+      const sg = x.createLinearGradient(0, 56, 0, 76); sg.addColorStop(0, `hsl(${scarf},80%,62%)`); sg.addColorStop(1, `hsl(${scarf},75%,42%)`);
+      x.fillStyle = sg;
+      x.beginPath(); x.ellipse(140, 67, 36, 11, 0, 0, TAU); x.fill();
+      x.save(); x.translate(140 + flip * 20, 70); x.rotate(flip * .18); x.fillRect(-8, 0, 16, 46); x.restore();
+      x.strokeStyle = 'rgba(255,255,255,.55)'; x.lineWidth = 3;
+      for (const dx of [-20, -6, 8, 22]) { x.beginPath(); x.moveTo(140 + dx, 59); x.lineTo(140 + dx + 3, 76); x.stroke(); }
+    });
+    const head = sbSprite(140, 110, k, x => {
+      sbBall(x, 70, 55, 34, seed + 2);
+      for (const ex of [-11, 11]) { x.fillStyle = '#1b1f2a'; x.beginPath(); x.arc(70 + ex, 47, 4.6, 0, TAU); x.fill(); x.fillStyle = 'rgba(255,255,255,.7)'; x.beginPath(); x.arc(68.6 + ex, 45.6, 1.5, 0, TAU); x.fill(); }
+      for (let i = 0; i < 5; i++) { const a = (35 + i * 27.5) * D2R; x.fillStyle = '#262a35'; x.beginPath(); x.arc(70 + Math.cos(a) * 15, 57 + Math.sin(a) * 13, 2.6, 0, TAU); x.fill(); }
+      const cg = x.createLinearGradient(0, 52, 0, 62); cg.addColorStop(0, '#ff9b3d'); cg.addColorStop(1, '#e0601a');
+      x.fillStyle = cg; x.beginPath(); x.moveTo(70 + flip * 2, 52); x.lineTo(70 + flip * 42, 58); x.lineTo(70 + flip * 2, 63); x.closePath(); x.fill();
+      x.strokeStyle = 'rgba(140,60,10,.6)'; x.lineWidth = 1.5;
+      for (const f of [14, 24]) { x.beginPath(); x.moveTo(70 + flip * f, 54.5 + f * .06); x.lineTo(70 + flip * (f + 2), 60.5 - f * .06); x.stroke(); }
+    });
+    const hat = sbSprite(110, 90, k, x => {
+      if (gold) {
+        const gg = x.createLinearGradient(0, 30, 0, 82); gg.addColorStop(0, '#fff1a8'); gg.addColorStop(.5, '#ffcc33'); gg.addColorStop(1, '#c98a12');
+        x.fillStyle = gg; x.beginPath(); x.moveTo(22, 82); x.lineTo(16, 34); x.lineTo(36, 54); x.lineTo(55, 24); x.lineTo(74, 54); x.lineTo(94, 34); x.lineTo(88, 82); x.closePath(); x.fill();
+        x.strokeStyle = '#8f5d08'; x.lineWidth = 2; x.stroke();
+        for (const [gx, gy, gh] of [[55, 66, 350], [36, 70, 205], [74, 70, 140]]) { x.fillStyle = `hsl(${gh},90%,55%)`; x.beginPath(); x.arc(gx, gy, 5, 0, TAU); x.fill(); }
+        for (const [gx, gy] of [[16, 34], [55, 24], [94, 34]]) { x.fillStyle = '#fff6c8'; x.beginPath(); x.arc(gx, gy, 4.5, 0, TAU); x.fill(); }
+      } else if (R() < .55) {
+        const hg = x.createLinearGradient(26, 0, 84, 0); hg.addColorStop(0, '#1c1f2b'); hg.addColorStop(.45, '#3a3f52'); hg.addColorStop(1, '#141720');
+        x.fillStyle = hg; x.fillRect(29, 22, 52, 56);
+        x.fillStyle = `hsl(${scarf},75%,50%)`; x.fillRect(29, 62, 52, 10);
+        x.fillStyle = '#161922'; x.beginPath(); x.ellipse(55, 80, 44, 8, 0, 0, TAU); x.fill();
+        x.fillStyle = 'rgba(255,255,255,.12)'; x.fillRect(35, 24, 6, 36);
+        x.fillStyle = '#f6f9ff'; x.beginPath(); x.ellipse(55, 22, 26, 4, 0, 0, TAU); x.fill();
+      } else {
+        const bg2 = x.createLinearGradient(0, 30, 0, 84); bg2.addColorStop(0, `hsl(${scarf},80%,62%)`); bg2.addColorStop(1, `hsl(${scarf},75%,40%)`);
+        x.fillStyle = bg2; x.beginPath(); x.arc(55, 84, 36, Math.PI, TAU); x.fill();
+        x.strokeStyle = 'rgba(255,255,255,.6)'; x.lineWidth = 5;
+        for (const r of [26, 14]) { x.beginPath(); x.arc(55, 84, r, Math.PI + .2, TAU - .2); x.stroke(); }
+        x.fillStyle = '#fbfdff'; x.fillRect(17, 76, 76, 10);
+        sbBall(x, 55, 40, 12, seed + 4);
+      }
+    });
+    return {
+      x, y, h, gold, k, flip, st: 'build', bt: 0, landed: 0,
+      parts: [
+        { c: base, ox: 70, oy: 70, cy: -62, t0: 0 },
+        { c: mid, ox: 140, oy: 110, cy: -160, t0: .22 },
+        { c: head, ox: 70, oy: 55, cy: -236, t0: .44 },
+        { c: hat, ox: 55, oy: 80, cy: -266, t0: .66 }
+      ]
+    };
+  },
+  manSpot(m) { return { x: m.x, y: m.y - m.h * .5, r: m.h * .36 }; },
+  /* ---- the throw ---- */
+  speed() { return this.mode === 'teams' ? H * 2.5 : H * 2.25; },
+  grav() { return this.mode === 'teams' ? H * .85 : H * 2.1; },
+  // in the far-away game the snowball flies off into the field, so its path on screen shrinks with distance (a lob that drops onto the snow)
+  ballAt(b, tt) {
+    const f = this.mode === 'teams' ? 1 : 1 / (1 + tt * 1.5);
+    return { x: b.x0 + b.dx * b.sp * tt * f, y: b.y0 + (b.dy * b.sp * tt + .5 * b.g * tt * tt) * f, r: this.ballR(b.r0, tt) };
+  },
+  ballR(r0, tt) { return this.mode === 'teams' ? r0 : r0 / (1 + tt * 1.5); },
+  life() { return this.mode === 'teams' ? 1.7 : 1.15; },
+  slack() { return this.line === 'on' ? H * .02 : 0; },
+  // snowmen and penguins are far off across the field: a snowball has to fly a moment before it can reach them
+  reach() { return this.mode === 'teams' ? 0 : .16; },
+  targets() {
+    const out = [];
+    if (this.mode !== 'teams') {
+      for (const m of this.men) if (m.st === 'up') { const s = this.manSpot(m); out.push({ kind: 'man', o: m, ...s }); }
+      for (const p of this.pens) if (p.pop > .55 && p.st !== 'hit' && p.st !== 'down') { const s = this.penSpot(p); out.push({ kind: 'pen', o: p, ...s }); }
+    }
+    if (this.flake) out.push({ kind: 'flake', o: this.flake, x: this.flake.x, y: this.flake.y, r: this.flake.r * 1.4 });
+    return out;
+  },
+  // where a throw from (x, y) going (dx, dy) will go: the same sums the snowball uses, so the dotted arc is the true path
+  predict(x, y, dx, dy, r0, owner) {
+    const b = { x0: x, y0: y, dx, dy, sp: this.speed(), g: this.grav(), r0 }, T = this.life(), tg = this.targets(), sl = this.slack();
+    const foes = this.mode === 'teams' ? this.kids().filter(p => p.id !== owner.id && this.teamOf(p) !== this.teamOf(owner)) : [];
+    for (let tt = .03; tt <= T; tt += .02) {
+      const q = this.ballAt(b, tt);
+      if (q.x < -q.r || q.x > W + q.r || q.y > H + q.r) return { b, end: tt, hit: null };
+      if (tt >= this.reach()) for (const o of tg) if (Math.hypot(q.x - o.x, q.y - o.y) < o.r + q.r + sl) return { b, end: tt, hit: o };
+      for (const p of foes) if (this.bodyHit(p, q.x, q.y, q.r)) return { b, end: tt, hit: { kind: 'kid', o: p } };
+    }
+    return { b, end: T, hit: null };
+  },
+  kids() { return people.filter(p => !p.touch && !p.lost && p.pts); },
+  armDir(p, h) {
+    const e = p.pts[h.side ? 14 : 13], sh = p.pts[h.side ? 12 : 11];
+    for (const q of [e, sh]) { if (!q || q.v < .2) continue; const dx = h.x - q.x, dy = h.y - q.y, l = Math.hypot(dx, dy); if (l > p.sc * .25) return { x: dx / l, y: dy / l }; }
+    return null;
+  },
+  scoopLine(p) {
+    const P = p.pts, hips = [P[23], P[24]].filter(q => q && q.v > .4);
+    if (!hips.length) return H * .82;
+    return Math.min(H * .9, Math.max(...hips.map(q => q.y)) + p.sc * .5);
+  },
+  throwBall(p, h, dx, dy, t) {
+    const r0 = H * .03, team = this.mode === 'teams' ? this.teamOf(p) : null;
+    this.balls.push({ x0: h.x, y0: h.y, dx, dy, sp: this.speed(), g: this.grav(), r0, age: 0, owner: p.id, team, rot: rand(0, TAU) });
+    sbSfx.toss();
+    this.bitsAt(h.x, h.y, 6, H * .25, 1);
+  },
+  bitsAt(x, y, n, sp, size = 1, up = 0) {
+    for (let i = 0; i < n; i++) {
+      const a = rand(0, TAU), s = sp * rand(.3, 1);
+      this.bits.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - up, r: H * rand(.004, .011) * size, life: rand(.5, 1), max: 1 });
+    }
+    if (this.bits.length > 900) this.bits.splice(0, this.bits.length - 900);
+  },
+  /* ---- hitting people ---- */
+  bodyHit(p, x, y, r) {
+    const P = p.pts; if (!P) return null;
+    let best = null, bd = 1e9;
+    const n = P[0];
+    if (n && n.v > .4) { const d = Math.hypot(x - n.x, y - n.y) - p.sc * .55; if (d < r && d < bd) { bd = d; best = { i: 0, j: 0, ox: (x - n.x) / p.sc, oy: (y - n.y) / p.sc }; } }
+    for (const [i, j, th] of SB_BONES) {
+      const A = P[i], B = P[j]; if (!A || !B || A.v < .45 || B.v < .45) continue;
+      const ex = B.x - A.x, ey = B.y - A.y, L2 = ex * ex + ey * ey || 1;
+      const u = clamp(((x - A.x) * ex + (y - A.y) * ey) / L2, 0, 1), qx = A.x + ex * u, qy = A.y + ey * u;
+      const d = Math.hypot(x - qx, y - qy) - p.sc * th;
+      if (d < r && d < bd) { const L = Math.sqrt(L2); bd = d; best = { i, j, u, off: clamp(((x - qx) * (-ey) + (y - qy) * ex) / L / p.sc, -.3, .3) }; }
+    }
+    return best;
+  },
+  splatOn(p, at, big) {
+    let list = this.splats.get(p.id); if (!list) this.splats.set(p.id, list = []);
+    list.push({ ...at, sz: p.sc * rand(.5, .66) * (big ? 1.25 : 1), rot: rand(0, TAU), v: Math.floor(rand(0, 4)), age: 0, life: rand(7, 9), pop: 0 });
+    if (list.length > 7) list.shift();
+  },
+  anchor(p, s) {
+    const A = p.pts[s.i];
+    if (s.i === s.j) return { x: A.x + s.ox * p.sc, y: A.y + s.oy * p.sc };
+    const B = p.pts[s.j], ex = B.x - A.x, ey = B.y - A.y, L = Math.hypot(ex, ey) || 1;
+    return { x: A.x + ex * s.u - ey / L * s.off * p.sc, y: A.y + ey * s.u + ex / L * s.off * p.sc };
+  },
+  /* ---- penguins ---- */
+  penH() { return H * .1; },
+  // a penguin stands behind its drift: fully up, its feet are still hidden in the snow
+  penBase(p) { return p.m.y - p.m.h * .4 + this.penH() * 1.1 * (1 - p.pop); },
+  penSpot(p) { const ph = this.penH(); return { x: p.m.x, y: this.penBase(p) - ph * .55, r: ph * .42 }; },
+  hitTarget(o, x, y, t, team) {
+    const pts = o.kind === 'flake' ? 5 : o.kind === 'man' ? (o.o.gold ? 5 : 1) : 2;
+    if (o.kind === 'man') {
+      const m = o.o; m.st = 'gone'; this.manT = Math.max(this.manT, 1.8);
+      const u = m.h / 300, dir = x < m.x ? 1 : -1;
+      m.parts.forEach((pt, i) => {
+        const lift = [.15, .45, .85, 1.25][i];
+        this.chunks.push({ c: pt.c, ox: pt.ox, oy: pt.oy, k: m.k, u, x: m.x, y: m.y + pt.cy * u, vx: dir * H * rand(.15, .45) * (1 + i * .3) + rand(-.1, .1) * H,
+          vy: -H * lift, rot: 0, vr: rand(3, 9) * (Math.random() < .5 ? -1 : 1) * (i ? 1 : .3), life: i === 3 ? 2.4 : rand(.55, .8), hat: i === 3, gy: m.y + H * .02 });
+      });
+      this.bitsAt(x, y, 28, H * .55, 1.2, H * .2);
+      sbSfx.splat(true); if (m.gold) sfx.gold(); else setTimeout(() => sbSfx.boing(), 60);
+    } else if (o.kind === 'pen') {
+      const p = o.o; p.st = 'hit'; p.t = 0; p.snow = 1; p.spin = 1;
+      this.bitsAt(x, y, 18, H * .4, 1, H * .15); sbSfx.splat(false); setTimeout(() => sbSfx.squeak(), 90);
+    } else {
+      const f = o.o; this.flake = null; this.flakeT = rand(14, 22);
+      burst(f.x, f.y, 48, 36, H * .6, H * .016, .9, H * .3, 12); ring(f.x, f.y, 48, f.r, f.r * 4, .5, H * .01); sfx.gold();
+    }
+    if (this.mode === 'teams' && team) { const tp = o.kind === 'flake' ? 3 : 1; this.tm[team] += tp; this.say('+' + tp, x, y - H * .04, SB_TEAMS[team].hue, H * .06); }
+    else { this.score += pts; this.say('+' + pts, x, y - H * .04, pts > 1 ? 48 : 200, H * (pts > 1 ? .07 : .055)); }
+  },
+  update(dt, t) {
+    if (this.sceneKey !== W + 'x' + H) this.buildScene();
+    const teams = this.mode === 'teams', kids = this.kids();
+    this.shown += (this.score - this.shown) * Math.min(1, dt * 10);
+    // ---- team rounds
+    const T = this.tm;
+    if (teams) {
+      T.t -= dt;
+      if (T.phase === 'count') {
+        const n = Math.ceil(T.t); if (n < T.tick && n > 0) { T.tick = n; sfx.tick(); }
+        if (T.t <= 0) { T.phase = 'play'; T.t = SB_ROUND[this.roundLen] || 60; T.tick = 6; T.L = 0; T.R = 0; sfx.go(); }
+      } else if (T.phase === 'play') {
+        const n = Math.ceil(T.t); if (n < T.tick && n > 0) { T.tick = n; sfx.tick(); }
+        if (T.t <= 0) {
+          T.phase = 'end'; T.t = 6.5; T.win = T.L === T.R ? null : T.L > T.R ? 'L' : 'R'; sfx.fanfare();
+          for (let i = 0; i < 4; i++) this.bitsAt(rand(.2, .8) * W, H * .3, 30, H * .7, 1.3, H * .4);
+        }
+      } else if (T.t <= 0) { T.phase = 'count'; T.t = 3.5; T.tick = 4; }
+    }
+    const canThrow = !teams || T.phase === 'play';
+    // ---- snowmen, penguins, the golden snowflake
+    if (!teams) {
+      this.manT -= dt;
+      const want = this.slots.length - 1;
+      if (this.men.filter(m => m.st !== 'gone').length < want && this.manT <= 0) {
+        const used = this.men.filter(m => m.st !== 'gone').map(m => m.x), free = this.slots.filter(x => !used.includes(x) && x !== this.lastSlot);
+        const x = free[Math.floor(Math.random() * free.length)];
+        if (x !== undefined) { this.men.push(this.makeMan(x)); this.lastSlot = x; }
+        this.manT = rand(.8, 1.6);
+      }
+      this.men = this.men.filter(m => m.st !== 'gone');
+      for (const m of this.men) {
+        if (m.st !== 'build') continue;
+        m.bt += dt;
+        m.parts.forEach((pt, i) => { if (m.bt >= pt.t0 + .22 && m.landed <= i) { m.landed = i + 1; sbSfx.pomf(1 + i * .18); this.bitsAt(m.x, m.y + pt.cy * m.h / 300 + (i ? 0 : 0), 5, H * .12, .7); } });
+        if (m.bt > 1.05) m.st = 'up';
+      }
+      this.penT -= dt;
+      const up = this.pens.filter(p => p.st !== 'hidden').length;
+      if (this.penT <= 0 && up < 2) {
+        const hid = this.pens.filter(p => p.st === 'hidden');
+        if (hid.length) { const p = hid[Math.floor(Math.random() * hid.length)]; p.st = 'rise'; p.t = 0; p.stay = rand(2.4, 3.6); p.snow = 0; p.look = rand(-1, 1); }
+        this.penT = rand(1, 2.4);
+      }
+      // a penguin throws one back now and then
+      this.backT -= dt;
+      if (this.back === 'on' && this.backT <= 0 && kids.length) {
+        const ready = this.pens.filter(p => p.st === 'up');
+        if (ready.length) { const p = ready[Math.floor(Math.random() * ready.length)], kid = kids[Math.floor(Math.random() * kids.length)]; p.st = 'wind'; p.t = 0; p.aim = kid.id; this.backT = rand(6, 10); }
+        else this.backT = .5;
+      }
+      for (const p of this.pens) {
+        p.t += dt;
+        if (p.st === 'rise') { p.pop = Math.min(1, p.pop + dt * 5); if (p.pop >= 1) { p.st = 'up'; p.t = 0; sbSfx.squeak(); } }
+        else if (p.st === 'up') { if (p.t > p.stay) { p.st = 'down'; } }
+        else if (p.st === 'wind') {
+          if (p.t > .75) {
+            const kid = kids.find(k => k.id === p.aim);
+            if (kid) {
+              const c = kid.pts[0].v > .4 ? { x: (kid.pts[0].x + kid.cx) / 2, y: (kid.pts[0].y + kid.cy) / 2 } : { x: kid.cx, y: kid.cy };
+              const s = this.penSpot(p);
+              this.inc.push({ x0: s.x + this.penH() * .3, y0: s.y - this.penH() * .35, tx: c.x + rand(-.15, .15) * kid.sc, ty: c.y + rand(-.1, .2) * kid.sc, u: 0, T: 1.45, kid: kid.id, rot: rand(0, TAU) });
+              sbSfx.incoming(1.45);
+            }
+            p.st = 'up'; p.t = 0; p.stay = 1.1;
+          }
+        } else if (p.st === 'hit') { p.spin = Math.max(0, p.spin - dt * 2); if (p.t > .9) p.st = 'down'; }
+        else if (p.st === 'down') { p.pop = Math.max(0, p.pop - dt * 4); if (p.pop <= 0) { p.st = 'hidden'; p.snow = 0; } }
+      }
+    }
+    this.flakeT -= dt;
+    if (!this.flake && this.flakeT <= 0 && (!teams || T.phase === 'play')) {
+      const left = Math.random() < .5;
+      this.flake = { x: left ? -H * .05 : W + H * .05, y0: H * rand(.16, .3), y: 0, vx: (left ? 1 : -1) * W / rand(6, 8), r: H * .045, t: 0, ph: rand(0, TAU) };
+    }
+    if (this.flake) {
+      const f = this.flake; f.t += dt; f.x += f.vx * dt; f.y = f.y0 + Math.sin(f.t * 1.6 + f.ph) * H * .04;
+      if (f.x < -H * .1 || f.x > W + H * .1) { this.flake = null; this.flakeT = rand(10, 16); }
+    }
+    // ---- hands: scoop, aim, throw
+    const seen = new Set();
+    for (const p of people) {
+      if (p.lost) continue;
+      for (const h of p.hands) {
+        seen.add(h.key);
+        let s = this.hs.get(h.key); if (!s) { s = { cd: 0, ball: this.scoop === 'ready' ? 1 : 0, k: 0, crunch: 0, aimT: -9 }; this.hs.set(h.key, s); }
+        s.cd -= dt;
+        const sp = Math.hypot(h.vx, h.vy);
+        if (p.touch) {
+          // the board: flick to throw, tap a target to hit it
+          if (canThrow && s.cd <= 0 && sp > H * 1.6) { this.throwBall(p, h, h.vx / sp, h.vy / sp, t); s.cd = .3; }
+          for (const o of this.targets()) if (Math.hypot(h.x - o.x, h.y - o.y) < o.r + h.r * .6) this.hitTarget(o, h.x, h.y, t, teams ? this.teamOf(p) : null);
+          continue;
+        }
+        const kv = 1 - Math.exp(-dt * 16);
+        s.vx = s.vx === undefined ? h.vx : lerp(s.vx, h.vx, kv); s.vy = s.vy === undefined ? h.vy : lerp(s.vy, h.vy, kv);
+        // making a snowball
+        if (s.ball < 1) {
+          if (this.scoop === 'ready') { s.ball = Math.min(1, s.ball + dt / .45); if (s.ball >= 1) sbSfx.pat(); }
+          else if (h.y > this.scoopLine(p)) {
+            s.ball = Math.min(1, s.ball + dt / .4);
+            s.crunch -= dt; if (s.crunch <= 0) { sbSfx.crunch(); s.crunch = .09; }
+            if (Math.random() < dt * 30) this.bitsAt(h.x, h.y + h.r * .3, 2, H * .2, .8, H * .25);
+            if (s.ball >= 1) { sbSfx.pat(); ring(h.x, h.y, 205, h.r * .6, h.r * 2, .3, H * .006); }
+          } else s.ball = Math.max(0, s.ball - dt * .5);
+        }
+        // aiming: an arm held out with a snowball shows the arc, and the throw follows it
+        const ad = this.armDir(p, h), sh = p.pts[h.side ? 12 : 11];
+        const out = ad && sh && sh.v > .3 && Math.hypot(h.x - sh.x, h.y - sh.y) > p.sc * .95;
+        if (ad && out && ad.y < .35 && sp < H * .9 && s.ball >= 1) {
+          if (t - s.aimT > .5 || s.aimX == null) { s.aimX = ad.x; s.aimY = ad.y; }
+          else { const ka = 1 - Math.exp(-dt * 12); s.aimX = lerp(s.aimX, ad.x, ka); s.aimY = lerp(s.aimY, ad.y, ka); const l = Math.hypot(s.aimX, s.aimY) || 1; s.aimX /= l; s.aimY /= l; }
+          s.aimT = t; s.ax0 = h.x; s.ay0 = h.y;
+        }
+        s.aimOK = s.aimX != null && t - s.aimT < .5;
+        s.pred = s.aimOK && sp < H * .9 ? this.predict(h.x, h.y, s.aimX, s.aimY, H * .03, p) : (s.aimOK ? s.pred : null);
+        if (!canThrow || s.cd > 0 || s.ball < 1) continue;
+        if (sp < H * 1.9) continue;
+        const ox = h.x - p.cx, oy = h.y - p.cy, ol = Math.hypot(ox, oy) || 1;
+        if ((ox * h.vx + oy * h.vy) / (ol * sp) <= .25) continue;
+        let dx, dy, x0 = h.x, y0 = h.y;
+        if (s.aimOK) { dx = s.aimX; dy = s.aimY; x0 = s.ax0; y0 = s.ay0; }
+        else {
+          dx = (s.vx + h.vx) / 2; dy = (s.vy + h.vy) / 2; { const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
+          if (ad && ad.x * dx + ad.y * dy > 0) { dx = dx * .55 + ad.x * .45; dy = dy * .55 + ad.y * .45; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
+        }
+        this.throwBall(p, { x: x0, y: y0 }, dx, dy, t);
+        s.ball = 0; s.cd = .35; s.aimT = -9; s.aimOK = false; s.pred = null;
+      }
+    }
+    for (const k of this.hs.keys()) if (!seen.has(k)) this.hs.delete(k);
+    // ---- snowballs in the air
+    const tg = this.targets(), sl = this.slack();
+    for (let i = this.balls.length - 1; i >= 0; i--) {
+      const b = this.balls[i]; b.age += dt; b.rot += dt * 9;
+      const q = this.ballAt(b, b.age);
+      let done = false;
+      if (b.age >= this.reach()) for (const o of tg) {
+        if ((o.kind === 'man' && o.o.st !== 'up') || (o.kind === 'pen' && o.o.st === 'hit') || (o.kind === 'flake' && this.flake !== o.o)) continue;
+        if (Math.hypot(q.x - o.x, q.y - o.y) < o.r + q.r + sl) { this.hitTarget(o, q.x, q.y, t, b.team); done = true; break; }
+      }
+      if (!done && teams) for (const p of kids) {
+        if (p.id === b.owner || this.teamOf(p) === b.team) continue;
+        const at = this.bodyHit(p, q.x, q.y, q.r);
+        if (at) {
+          this.splatOn(p, at, false); this.bitsAt(q.x, q.y, 22, H * .5, 1.1, H * .1); sbSfx.splat(false);
+          this.tm[b.team] += 1; this.say('Splat!', q.x, q.y - H * .05, SB_TEAMS[b.team].hue, H * .055);
+          done = true; break;
+        }
+      }
+      if (!done && b.age > this.life()) {
+        if (!teams && q.y > this.hz()) { this.bitsAt(q.x, q.y, 8, H * .12, .6, H * .08); }
+        done = true;
+      }
+      if (!done && (q.x < -q.r * 2 || q.x > W + q.r * 2 || q.y > H + q.r * 2)) done = true;
+      if (done) this.balls.splice(i, 1);
+    }
+    // ---- snowballs coming at the class
+    for (let i = this.inc.length - 1; i >= 0; i--) {
+      const b = this.inc[i]; b.u += dt / b.T; b.rot += dt * 6;
+      const q = this.incAt(b);
+      let blocked = null;
+      if (b.u > .35) for (const p of people) { if (p.lost) continue; for (const h of p.hands) if (Math.hypot(h.x - q.x, h.y - q.y) < q.r + h.r * .9) { blocked = h; break; } if (blocked) break; }
+      if (blocked) {
+        this.bitsAt(q.x, q.y, 26, H * .6, 1.2); ring(q.x, q.y, 200, q.r, q.r * 3, .35, H * .01); sbSfx.block();
+        this.score += 1; this.say('Blocked! +1', q.x, q.y - H * .05, 140, H * .055);
+        this.inc.splice(i, 1); continue;
+      }
+      if (b.u >= 1) {
+        let hit = null;
+        for (const p of kids) { const at = this.bodyHit(p, b.tx, b.ty, q.r * .35); if (at) { hit = { p, at }; break; } }
+        if (hit) {
+          this.splatOn(hit.p, hit.at, true); this.bitsAt(b.tx, b.ty, 30, H * .55, 1.3); sbSfx.splat(true);
+          this.say('Splat!', b.tx, b.ty - H * .07, 205, H * .06);
+        } else {
+          this.screen.push({ x: b.tx, y: b.ty, r: H * rand(.13, .18), rot: rand(0, TAU), v: Math.floor(rand(0, 4)), age: 0, a: 1 });
+          if (this.screen.length > 5) this.screen.shift();
+          sbSfx.splat(true); sbSfx.dodge();
+          const kid = kids.find(k => k.id === b.kid);
+          this.say('Dodged!', kid ? kid.cx : b.tx, (kid ? kid.cy : b.ty) - H * .16, 140, H * .06);
+        }
+        this.inc.splice(i, 1);
+      }
+    }
+    // ---- snow stuck on children: shake it off (or it melts)
+    for (const p of kids) {
+      const list = this.splats.get(p.id); if (!list || !list.length) continue;
+      for (const s of list) { s.age += dt; s.pop = Math.min(1, s.pop + dt * 8); }
+      if ((p.motion || 0) > 2.4) {
+        this.shakeT -= dt;
+        const s = list.find(s => s.age > .45);
+        if (s && this.shakeT <= 0) {
+          const a = this.anchor(p, s); list.splice(list.indexOf(s), 1);
+          this.bitsAt(a.x, a.y, 14, H * .3, 1.3, H * .2); sbSfx.crunch(); this.shakeT = .07;
+        }
+      }
+      for (let i = list.length - 1; i >= 0; i--) if (list[i].age > list[i].life) list.splice(i, 1);
+    }
+    for (const id of this.splats.keys()) if (!people.some(p => p.id === id)) this.splats.delete(id);
+    // ---- snow on the camera: slides down, wipe it with a hand
+    for (let i = this.screen.length - 1; i >= 0; i--) {
+      const s = this.screen[i]; s.age += dt; s.y += H * .012 * dt * Math.min(1, s.age);
+      if (s.age > 5) s.a -= dt * .8;
+      for (const p of people) for (const h of p.hands) if (Math.hypot(h.x - s.x, h.y - s.y) < s.r * .9 && Math.hypot(h.vx, h.vy) > H * .5) {
+        s.a -= dt * 3; if (Math.random() < dt * 20) this.bitsAt(h.x, h.y, 3, H * .2, 1);
+      }
+      if (s.a <= 0) this.screen.splice(i, 1);
+    }
+    // ---- loose snow and flying snowman pieces
+    for (let i = this.bits.length - 1; i >= 0; i--) {
+      const b = this.bits[i]; b.vy += H * 1.6 * dt; b.vx *= .985; b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dt;
+      if (b.life <= 0) this.bits.splice(i, 1);
+    }
+    for (let i = this.chunks.length - 1; i >= 0; i--) {
+      const c = this.chunks[i]; c.vy += H * 2.2 * dt; c.x += c.vx * dt; c.y += c.vy * dt; c.rot += c.vr * dt; c.life -= dt;
+      if (c.life <= 0) { if (!c.hat) this.bitsAt(c.x, c.y, 14, H * .3, 1.1, H * .1); this.chunks.splice(i, 1); }
+    }
+    for (const f of this.fall) { f.y += f.vy * dt; f.x += Math.sin(t * .8 + f.ph) * H * .012 * dt; if (f.y > H + 5) Object.assign(f, this.flakeNew(false)); }
+    // tip for children who have not made a snowball yet
+    const empty = this.scoop === 'scoop' && kids.length && kids.every(p => p.hands.every(h => (this.hs.get(h.key)?.ball || 0) < 1));
+    this.noBallT = empty ? this.noBallT + dt : Math.max(0, this.noBallT - dt * 2);
+  },
+  incAt(b) {
+    const e = b.u, x = lerp(b.x0, b.tx, e), y = lerp(b.y0, b.ty, e) - H * .2 * 4 * e * (1 - e);
+    return { x, y, r: lerp(H * .012, H * .075, e * e) };
+  },
+  drawScene(t, dt) {
+    if (this.sceneKey !== W + 'x' + H) this.buildScene();
+    g.drawImage(this.bg, 0, 0, W, H);
+    const teams = this.mode === 'teams';
+    // falling snow, far
+    g.fillStyle = '#fff';
+    for (const f of this.fall) if (!f.front) { g.globalAlpha = .55; g.beginPath(); g.arc(f.x, f.y, f.r, 0, TAU); g.fill(); }
+    g.globalAlpha = 1;
+    // golden snowflake
+    if (this.flake) this.drawFlake(this.flake, t);
+    if (!teams) {
+      for (const m of [...this.men].sort((a, b) => a.y - b.y)) this.drawMan(m, t);
+      for (const c of this.chunks) {
+        g.save(); g.translate(c.x, c.y); g.rotate(c.rot); g.globalAlpha = Math.min(1, c.life * 4);
+        g.drawImage(c.c, -c.ox * c.u, -c.oy * c.u, c.c.width / c.k * c.u, c.c.height / c.k * c.u); g.restore();
+      }
+      g.globalAlpha = 1;
+      for (const p of this.pens) this.drawPen(p, t);
+    } else {
+      // the two halves of the field
+      for (const [k, x0] of [['L', 0], ['R', W / 2]]) {
+        const gr = g.createLinearGradient(0, H * .45, 0, H);
+        gr.addColorStop(0, `hsla(${SB_TEAMS[k].hue},90%,60%,0)`); gr.addColorStop(1, `hsla(${SB_TEAMS[k].hue},90%,60%,.16)`);
+        g.fillStyle = gr; g.fillRect(x0, H * .45, W / 2, H * .55);
+      }
+      g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = Math.max(2, H * .004); g.setLineDash([H * .02, H * .02]);
+      g.beginPath(); g.moveTo(W / 2, H * .52); g.lineTo(W / 2, H); g.stroke(); g.setLineDash([]);
+    }
+    if (camOK && video.readyState >= 2 && maskReady && segState === 'ready') drawCutout(false);
+    return true;
+  },
+  drawMan(m, t) {
+    const u = m.h / 300;
+    g.fillStyle = 'rgba(80,95,150,.22)'; g.beginPath(); g.ellipse(m.x, m.y, m.h * .26, m.h * .04, 0, 0, TAU); g.fill();
+    if (m.gold && m.st === 'up') { g.globalCompositeOperation = 'lighter'; dot(48, m.x, m.y + m.parts[3].cy * u, m.h * .3, .35 + .15 * Math.sin(t * 4)); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; }
+    for (const pt of m.parts) {
+      let dy = 0, sc = 1;
+      if (m.st === 'build') {
+        const e = clamp((m.bt - pt.t0) / .22, 0, 1); if (e <= 0) continue;
+        if (pt.t0 === 0) sc = e < 1 ? .3 + .7 * e + Math.sin(e * Math.PI) * .15 : 1;
+        else dy = -(1 - e) * (1 - e) * 180;
+      }
+      const wob = m.st === 'up' ? Math.sin(t * 2 + m.x) * .015 : 0;
+      g.save(); g.translate(m.x, m.y + (pt.cy + dy) * u); g.rotate(wob); g.scale(sc, sc);
+      g.drawImage(pt.c, -pt.ox * u, -pt.oy * u, pt.c.width / m.k * u, pt.c.height / m.k * u); g.restore();
+    }
+  },
+  drawPen(p, t) {
+    const m = p.m, ph = this.penH();
+    if (p.pop > 0) {
+      g.save(); g.beginPath(); g.rect(m.x - m.w * 1.5, 0, m.w * 3, m.y - m.h * .2); g.clip();
+      const by = this.penBase(p), x = m.x;
+      g.translate(x, by);
+      if (p.spin > 0) g.scale(Math.cos((1 - p.spin) * TAU * 1.5) || .05, 1);
+      const sw = Math.sin(t * 9 + m.x) * (p.st === 'up' ? .35 : .15);
+      // flippers
+      const flip = (s, a) => { g.save(); g.translate(s * ph * .3, -ph * .55); g.rotate(a); const gr = g.createLinearGradient(0, 0, 0, ph * .42); gr.addColorStop(0, '#2b3352'); gr.addColorStop(1, '#141826'); g.fillStyle = gr; g.beginPath(); g.ellipse(0, ph * .2, ph * .08, ph * .22, 0, 0, TAU); g.fill(); g.restore(); };
+      flip(-1, .35 + sw);
+      const wind = p.st === 'wind' ? Math.min(1, p.t / .4) : 0;
+      flip(1, -.35 - sw - wind * 2.4);
+      if (wind > 0) { const a = -.35 - wind * 2.4, hx = ph * .3 - Math.sin(a) * ph * .38, hy = -ph * .55 + Math.cos(a) * ph * .38; g.drawImage(sbBallSprite(), hx - ph * .1, hy - ph * .1, ph * .2, ph * .2); }
+      // body
+      let gr = g.createRadialGradient(-ph * .12, -ph * .7, ph * .05, 0, -ph * .5, ph * .55);
+      gr.addColorStop(0, '#3b4466'); gr.addColorStop(1, '#10131e');
+      g.fillStyle = gr; g.beginPath(); g.ellipse(0, -ph * .5, ph * .32, ph * .5, 0, 0, TAU); g.fill();
+      gr = g.createRadialGradient(-ph * .05, -ph * .45, ph * .02, 0, -ph * .38, ph * .3);
+      gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#dfe5f2');
+      g.fillStyle = gr; g.beginPath(); g.ellipse(0, -ph * .38, ph * .21, ph * .33, 0, 0, TAU); g.fill();
+      // face
+      const lk = p.look * ph * .03;
+      for (const s of [-1, 1]) {
+        g.fillStyle = '#fff'; g.beginPath(); g.ellipse(s * ph * .1 + lk, -ph * .74, ph * .065, ph * .075, 0, 0, TAU); g.fill();
+        g.fillStyle = '#111'; g.beginPath(); g.arc(s * ph * .1 + lk * 2, -ph * .73, ph * .035, 0, TAU); g.fill();
+        g.fillStyle = 'rgba(255,255,255,.9)'; g.beginPath(); g.arc(s * ph * .1 + lk * 2 - ph * .012, -ph * .745, ph * .012, 0, TAU); g.fill();
+        g.fillStyle = 'rgba(255,130,150,.45)'; g.beginPath(); g.arc(s * ph * .17, -ph * .62, ph * .035, 0, TAU); g.fill();
+      }
+      g.fillStyle = '#ff9a2e'; g.beginPath(); g.moveTo(-ph * .06 + lk, -ph * .66); g.lineTo(ph * .06 + lk, -ph * .66); g.lineTo(lk, -ph * .57); g.closePath(); g.fill();
+      // scarf
+      g.fillStyle = `hsl(${p.hue},80%,55%)`; g.beginPath(); g.ellipse(0, -ph * .56, ph * .25, ph * .05, 0, 0, TAU); g.fill();
+      g.fillRect(ph * .1, -ph * .58, ph * .07, ph * .2);
+      // snow on the head after a hit
+      if (p.snow) { g.drawImage(sbSplat(1), -ph * .3, -ph * 1.12, ph * .6, ph * .42); }
+      g.restore();
+    }
+    // the drift in front
+    const gr = g.createLinearGradient(0, m.y - m.h, 0, m.y + m.h * .4);
+    gr.addColorStop(0, '#ffffff'); gr.addColorStop(1, '#ccd7ef');
+    g.fillStyle = 'rgba(80,95,150,.18)'; g.beginPath(); g.ellipse(m.x, m.y + m.h * .3, m.w * 1.05, m.h * .35, 0, 0, TAU); g.fill();
+    g.fillStyle = gr; g.beginPath(); g.ellipse(m.x, m.y, m.w, m.h, 0, Math.PI, TAU); g.ellipse(m.x, m.y, m.w, m.h * .3, 0, 0, Math.PI); g.fill();
+    g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.ellipse(m.x - m.w * .25, m.y - m.h * .7, m.w * .35, m.h * .15, -.1, 0, TAU); g.fill();
+  },
+  drawFlake(f, t) {
+    g.globalCompositeOperation = 'lighter';
+    dot(48, f.x, f.y, f.r * 2.6, .45 + .15 * Math.sin(t * 5));
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    g.save(); g.translate(f.x, f.y); g.rotate(f.t * .8);
+    g.strokeStyle = '#ffe27a'; g.lineCap = 'round'; g.lineWidth = Math.max(2, f.r * .16);
+    for (let i = 0; i < 6; i++) {
+      g.rotate(TAU / 6);
+      g.beginPath(); g.moveTo(0, 0); g.lineTo(0, -f.r);
+      for (const k of [.45, .72]) { g.moveTo(0, -f.r * k); g.lineTo(-f.r * .22, -f.r * (k + .2)); g.moveTo(0, -f.r * k); g.lineTo(f.r * .22, -f.r * (k + .2)); }
+      g.stroke();
+    }
+    g.fillStyle = '#fff6cf'; g.beginPath(); g.arc(0, 0, f.r * .16, 0, TAU); g.fill();
+    g.restore();
+  },
+  draw(t) {
+    const teams = this.mode === 'teams', kids = this.kids();
+    const cut = camOK && maskReady && segState === 'ready';
+    if (!cut) for (const p of kids) drawBody(p, .5, teams ? SB_TEAMS[this.teamOf(p)].hue : p.hue);
+    // team badges over heads
+    if (teams) for (const p of kids) {
+      const n = p.pts[0], tm = SB_TEAMS[this.teamOf(p)], y = (n.v > .4 ? n.y : p.cy - p.sc) - p.sc * .95;
+      g.globalCompositeOperation = 'lighter'; dot(tm.hue, p.cx, y, p.sc * .35, .6); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      g.fillStyle = `hsl(${tm.hue},90%,62%)`; g.beginPath(); g.moveTo(p.cx - p.sc * .16, y - p.sc * .08); g.lineTo(p.cx + p.sc * .16, y - p.sc * .08); g.lineTo(p.cx, y + p.sc * .1); g.closePath(); g.fill();
+    }
+    // snow stuck on children
+    for (const p of kids) {
+      const list = this.splats.get(p.id); if (!list) continue;
+      for (const s of list) {
+        const a = this.anchor(p, s), sz = s.sz * (.6 + .4 * s.pop) * (s.life - s.age < 1.5 ? Math.max(.2, (s.life - s.age) / 1.5) : 1);
+        g.save(); g.translate(a.x, a.y); g.rotate(s.rot); g.globalAlpha = s.life - s.age < 1.5 ? Math.max(0, (s.life - s.age) / 1.5) : 1;
+        g.drawImage(sbSplat(s.v), -sz, -sz, sz * 2, sz * 2); g.restore();
+      }
+    }
+    g.globalAlpha = 1;
+    // the penguin's warning over the child it is aiming at
+    for (const p of this.pens) if (p.st === 'wind') {
+      const kid = kids.find(k => k.id === p.aim); if (!kid) continue;
+      const n = kid.pts[0], y = (n.v > .4 ? n.y : kid.cy - kid.sc) - kid.sc * 1.1, pul = 1 + .15 * Math.sin(t * 16);
+      g.globalCompositeOperation = 'lighter'; dot(30, kid.cx, y, kid.sc * .5 * pul, .7); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+      text('!', kid.cx, y, kid.sc * .55 * pul, { color: '#ffb02e', edge: 'rgba(14,24,70,.8)' });
+    }
+    // aiming arcs and held snowballs
+    for (const p of people) {
+      if (p.lost || p.touch) continue;
+      for (const h of p.hands) {
+        const s = this.hs.get(h.key); if (!s) continue;
+        if (this.line === 'on' && s.pred && s.ball >= 1 && (!teams || this.tm.phase === 'play')) {
+          const pr = s.pred, hue = teams ? SB_TEAMS[this.teamOf(p)].hue : (pr.hit ? 135 : 195);
+          for (let tt = .045, k = 0; tt < pr.end; tt += .045, k++) {
+            // bold dots with a dark rim, so they show on white snow and on the dark sky
+            const q = this.ballAt(pr.b, tt), f = pr.hit ? 1 : .9 * (1 - tt / pr.end) ** .5, pulse = .8 + .2 * Math.sin(t * 8 - k * .9);
+            const r = H * (pr.hit ? .0095 : .008) * (.75 + .25 * pulse) * (.5 + .5 * q.r / pr.b.r0);   // smaller further away
+            g.globalAlpha = f;
+            g.fillStyle = 'rgba(20,35,90,.75)'; g.beginPath(); g.arc(q.x, q.y + r * .15, r * 1.45, 0, TAU); g.fill();
+            g.fillStyle = `hsl(${hue},95%,${pr.hit ? 58 : 62}%)`; g.beginPath(); g.arc(q.x, q.y, r, 0, TAU); g.fill();
+            g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.arc(q.x - r * .3, q.y - r * .3, r * .35, 0, TAU); g.fill();
+          }
+          g.globalAlpha = 1;
+          if (pr.hit && pr.hit.kind !== 'kid') {
+            const o = pr.hit, R = o.r * (1.25 + .08 * Math.sin(t * 6));
+            g.lineCap = 'round';
+            for (const [col, w] of [['rgba(20,35,90,.7)', H * .011], ['hsl(135,95%,58%)', H * .006]]) {
+              g.strokeStyle = col; g.lineWidth = w;
+              for (let i = 0; i < 4; i++) { const a = t * 1.5 + i * Math.PI / 2; g.beginPath(); g.arc(o.x, o.y, R, a, a + .9); g.stroke(); }
+            }
+          }
+        }
+        if (s.ball > 0) {
+          const r = H * .03 * (.35 + .65 * s.ball);
+          g.globalAlpha = .5 + .5 * s.ball;
+          g.drawImage(sbBallSprite(), h.x - r, h.y - r, r * 2, r * 2);
+          g.globalAlpha = 1;
+        } else { g.globalCompositeOperation = 'lighter'; dot(200, h.x, h.y, h.r * 1.2, .35); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; }
+      }
+    }
+    for (const p of people) if (p.touch) drawHands(p, .8, 200);
+    // snowballs flying away
+    for (const b of this.balls) {
+      const q = this.ballAt(b, b.age), a = this.mode === 'teams' ? 1 : clamp((this.life() - b.age) / .25, 0, 1);
+      g.save(); g.globalAlpha = a; g.translate(q.x, q.y); g.rotate(b.rot);
+      g.drawImage(sbBallSprite(), -q.r, -q.r, q.r * 2, q.r * 2); g.restore();
+    }
+    g.globalAlpha = 1;
+    // loose snow
+    g.fillStyle = '#f6f9ff';
+    for (const b of this.bits) { g.globalAlpha = Math.min(1, b.life * 2.5); g.beginPath(); g.arc(b.x, b.y, b.r, 0, TAU); g.fill(); }
+    g.globalAlpha = 1;
+    // snowballs coming at the class (over everything)
+    for (const b of this.inc) {
+      const q = this.incAt(b);
+      g.fillStyle = 'rgba(40,60,110,.18)'; g.beginPath(); g.arc(q.x + q.r * .15, q.y + q.r * .25, q.r * 1.05, 0, TAU); g.fill();
+      g.save(); g.translate(q.x, q.y); g.rotate(b.rot); g.drawImage(sbBallSprite(), -q.r, -q.r, q.r * 2, q.r * 2); g.restore();
+    }
+    // falling snow, near
+    g.fillStyle = '#fff';
+    for (const f of this.fall) if (f.front) { g.globalAlpha = .8; g.beginPath(); g.arc(f.x, f.y, f.r * 1.8, 0, TAU); g.fill(); }
+    g.globalAlpha = 1;
+    // snow on the camera
+    for (const s of this.screen) {
+      const e = Math.min(1, s.age * 12), sz = s.r * (.6 + .4 * e);
+      g.save(); g.globalAlpha = Math.max(0, s.a) * .95; g.translate(s.x, s.y); g.rotate(s.rot);
+      g.drawImage(sbSplat(s.v), -sz, -sz, sz * 2, sz * 2); g.restore();
+    }
+    g.globalAlpha = 1;
+    // words
+    if (teams) {
+      const T = this.tm;
+      for (const k of ['L', 'R']) {
+        const tm = SB_TEAMS[k], x = k === 'L' ? W * .025 : W * .975;
+        text(tm.name, x, H * .13, H * .03, { weight: 600, color: `hsl(${tm.hue},90%,78%)`, align: k === 'L' ? 'left' : 'right' });
+        text(String(T[k]), x, H * .2, H * .075, { color: '#ffffff', align: k === 'L' ? 'left' : 'right' });
+      }
+      if (T.phase === 'count') {
+        const n = Math.ceil(T.t);
+        text(n > 3 ? 'Get ready!' : String(n), W / 2, H * .3, H * (n > 3 ? .08 : .16), { color: '#ffffff', alpha: .5 + .5 * (T.t % 1), edge: 'rgba(14,24,70,.8)' });
+        text('Pick a side. Left is Blue, right is Red.', W / 2, H * .9, H * .034, { weight: 600, color: '#ffffff', edge: 'rgba(14,24,70,.8)' });
+      } else if (T.phase === 'play') {
+        const s = Math.max(0, Math.ceil(T.t)), low = s <= 5;
+        text(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, W / 2, H * .16, H * (low ? .07 : .05), { color: low ? '#ffd2c8' : '#ffffff' });
+      } else {
+        const w = T.win, a = Math.min(1, (6.5 - T.t) * 3);
+        text(w ? `${SB_TEAMS[w].name} wins!` : "It's a tie!", W / 2, H * .3, H * .1, { color: w ? `hsl(${SB_TEAMS[w].hue},100%,72%)` : '#ffffff', alpha: a, edge: 'rgba(14,24,70,.8)' });
+        text(`${T.L} to ${T.R}`, W / 2, H * .41, H * .05, { color: '#ffffff', alpha: a, edge: 'rgba(14,24,70,.8)' });
+      }
+    } else {
+      text(`${Math.round(this.shown)} ${Math.round(this.shown) === 1 ? 'hit' : 'hits'}`, W * .025, H * .12, H * .034, { weight: 600, color: '#ffffff', align: 'left' });
+    }
+    if (!kids.length && camOK && poseState === 'ready') text('Stand in front of the camera to play', W / 2, H * .9, H * .034, { weight: 600, color: '#ffffff', edge: 'rgba(14,24,70,.8)' });
+    else if (this.noBallT > 2.5) text('Reach down to the snow to make a snowball', W / 2, H * .9, H * .036, { weight: 600, color: '#ffffff', alpha: Math.min(1, (this.noBallT - 2.5) * 2) * (.8 + .2 * Math.sin(t * 3)), edge: 'rgba(14,24,70,.8)' });
   }
 };
 
@@ -3587,6 +4401,7 @@ sfx.snowThud = (k = 1) => { noise(.3, { vol: .1 + .14 * k, type: 'lowpass', freq
    ========================================================= */
 const CARDS = [
   { id: 'xmas', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
+  { id: 'snowball', name: 'Snowball Fight', desc: 'Scoop up snow and throw it at snowmen, penguins or the other team.', art: artSnowball, tag: 'New' },
   { id: 'wall', name: 'Shape Wall', desc: 'Bend your body to fit through the hole in the wall.', art: artWall, tag: 'New' },
   { id: 'magic', name: 'Magic Hands', desc: 'Throw your hands to cast fire, ice and lightning.', art: artMagic },
   { id: 'bubbles', name: 'Color Bubbles', desc: 'Pop a bubble and hear its color.', art: artBubbles },
@@ -3646,6 +4461,29 @@ function artPaint() {
   <path d="M30 130 C 70 20, 120 30, 130 95 S 190 170, 215 80 S 270 40, 275 120" fill="none" stroke="url(#pg)" stroke-width="7" stroke-linecap="round"/>
   <path d="M30 130 C 70 20, 120 30, 130 95 S 190 170, 215 80 S 270 40, 275 120" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"/>
   <circle cx="275" cy="120" r="14" fill="#ff8ccf" filter="url(#pf)"/><circle cx="275" cy="120" r="6" fill="#fff"/></svg>`;
+}
+function artSnowball() {
+  // a snowman losing its hat to a snowball, a dotted arc, and a penguin peeking out of a drift
+  const ball = (x, y, r) => `<circle cx="${x}" cy="${y}" r="${r}" fill="url(#sbw)" stroke="#9fb3db" stroke-width="1.2"/>`;
+  const dots = Array.from({ length: 9 }, (_, i) => { const u = i / 8, x = 34 + u * 118, y = 150 - 150 * u + 96 * u * u; return `<circle cx="${x}" cy="${y}" r="3.2" fill="#fff" opacity="${.4 + u * .6}"/>`; }).join('');
+  return `<svg viewBox="0 0 300 188"><defs>
+  <linearGradient id="sbs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#22307a"/><stop offset=".7" stop-color="#9a86c4"/><stop offset="1" stop-color="#f3c4b2"/></linearGradient>
+  <radialGradient id="sbw" cx=".38" cy=".35" r=".7"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#eef3fd"/><stop offset="1" stop-color="#b3c4e4"/></radialGradient></defs>
+  <rect width="300" height="188" fill="url(#sbs)"/>
+  <path d="M0 120 Q60 104 120 116 T240 112 T300 116 V188 H0Z" fill="#e9eefa"/>
+  <path d="M0 140 Q80 128 160 138 T300 134 V188 H0Z" fill="#f7f9ff"/>
+  <g stroke="#5b3a20" stroke-width="3.2" stroke-linecap="round"><line x1="196" y1="104" x2="170" y2="86"/><line x1="230" y1="104" x2="256" y2="88"/></g>
+  ${ball(213, 140, 24)}${ball(213, 104, 18)}${ball(213, 74, 14)}
+  <circle cx="208" cy="71" r="2" fill="#1b1f2a"/><circle cx="218" cy="71" r="2" fill="#1b1f2a"/>
+  <path d="M213 76 L232 79 L213 81Z" fill="#ff8a2a"/>
+  <rect x="200" y="86" width="26" height="6" rx="3" fill="#e9374f"/><rect x="220" y="88" width="6" height="16" rx="2" fill="#e9374f"/>
+  <g transform="rotate(-24 236 44)"><rect x="224" y="24" width="24" height="24" fill="#20232e"/><rect x="224" y="40" width="24" height="5" fill="#e9374f"/><ellipse cx="236" cy="49" rx="20" ry="4" fill="#161922"/></g>
+  <g fill="#fff">${[[196, 52, 4], [188, 64, 3], [204, 46, 3], [186, 50, 2.5], [198, 38, 2.5]].map(([x, y, r]) => `<circle cx="${x}" cy="${y}" r="${r}"/>`).join('')}</g>
+  ${dots}${ball(32, 152, 12)}
+  <g transform="translate(78 160)"><ellipse cx="0" cy="-22" rx="12" ry="18" fill="#1c2236"/><ellipse cx="0" cy="-18" rx="8" ry="12" fill="#fff"/>
+  <circle cx="-4" cy="-31" r="2.6" fill="#fff"/><circle cx="4" cy="-31" r="2.6" fill="#fff"/><circle cx="-4" cy="-31" r="1.3" fill="#111"/><circle cx="4" cy="-31" r="1.3" fill="#111"/>
+  <path d="M-3 -27 L3 -27 L0 -23Z" fill="#ff9a2e"/></g>
+  <path d="M48 168 Q78 136 108 168Z" fill="#fbfcff" stroke="#d7e0f2" stroke-width="1"/></svg>`;
 }
 function artWall() {
   // a glowing wall with a star-jump shaped hole, rushing out of a neon tunnel
