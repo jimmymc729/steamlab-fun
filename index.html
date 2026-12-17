@@ -1090,6 +1090,413 @@ EXP.bubbles = {
   }
 };
 
+/* ---------- Shape Wall ---------- */
+// Arm directions for the arm on the left and the right of the screen: [upper arm, forearm] in degrees
+// (0 = right, 90 = down, -90 = up). l = legs [thigh, shin]; lean tilts the body (minus = top to the left);
+// squat drops the hips (in thigh lengths). lvl: 0 = first walls, 2 = trickier ones later on.
+const WALL_LEGS = [[97, 92], [83, 88]];
+const WALL_SHAPES = [
+  { n: 'Airplane', a: [[180, 180], [0, 0]], lvl: 0 },
+  { n: 'Reach up high', a: [[-100, -96], [-80, -84]], lvl: 0 },
+  { n: 'Big Y', a: [[-132, -132], [-48, -48]], lvl: 0 },
+  { n: 'Muscles', a: [[180, -90], [0, -90]], lvl: 1 },
+  { n: 'Scarecrow', a: [[180, 90], [0, 90]], lvl: 1 },
+  { n: 'Up and down', a: [[-105, -102], [75, 80]], lvl: 1 },
+  { n: 'Down and up', a: [[105, 100], [-75, -78]], lvl: 1 },
+  { n: 'Star', a: [[-150, -150], [-30, -30]], l: [[118, 112], [62, 68]], legs: true, lvl: 1 },
+  { n: 'Teapot', a: [[125, 25], [-25, -70]], lvl: 2 },
+  { n: 'Superhero', a: [[-96, -94], [55, 155]], lvl: 2 },
+  { n: 'Lean left', a: [[-128, -124], [-104, -102]], lean: -22, lvl: 2 },
+  { n: 'Lean right', a: [[-76, -78], [-52, -56]], lean: 22, lvl: 2 },
+  { n: 'Duck down', a: [[160, 160], [20, 20]], l: [[135, 95], [45, 85]], squat: .55, lvl: 2 },
+  { n: 'Flamingo', a: [[180, 180], [0, 0]], l: [[96, 92], [10, 95]], legs: true, lvl: 2 }
+];
+const WALL_DIFF = {
+  // need = share of each arm / leg that must be inside the hole (every limb on its own, so a good head can't make up for a wrong arm)
+  easy:   { r: .5,  need: .7,  tol: .1 },
+  mid:    { r: .41, need: .8,  tol: .07 },
+  hard:   { r: .33, need: .9,  tol: .04 }
+};
+const WALL_SPEED = { slow: 7, mid: 5.2, fast: 3.8 };
+const PENT = [0, 2, 4, 7, 9, 12, 14, 16, 19];
+const wallSfx = {
+  come(T) { tone(52, T * .95, { type: 'sawtooth', vol: .045, to: 118, filter: 260, attack: .4 }); },
+  tick(k) { tone(820 + k * 160, .05, { type: 'triangle', vol: .09 }); },
+  snap(k) {
+    tone(523.25 * 2 ** (PENT[Math.min(k, PENT.length - 1)] / 12), .14, { type: 'triangle', vol: .13 });
+    noise(.02, { vol: .05, freq: 4000 });
+  },
+  fit() { tone(1046, .3, { type: 'sine', vol: .08 }); tone(1568, .35, { type: 'sine', vol: .05, at: .06 }); },
+  pass(perfect) {
+    noise(.5, { vol: .14, type: 'bandpass', freq: 400, to: 3200, q: 1.2 });
+    const n = perfect ? [0, 4, 7, 12, 16] : [0, 4, 7, 12];
+    n.forEach((s, i) => tone(659 * 2 ** (s / 12), .32, { type: 'triangle', vol: .12, at: .12 + i * .065 }));
+  },
+  crash() {
+    noise(.55, { vol: .36, type: 'lowpass', freq: 2600, to: 260 });
+    tone(95, .4, { vol: .38, to: 38 });
+    for (let i = 0; i < 7; i++) tone(rand(2200, 4200), .16, { type: 'sine', vol: .045, at: .04 + i * rand(.03, .07) });
+  }
+};
+EXP.wall = {
+  title: 'Shape Wall', camFull: true, wantSeg: true,
+  diff: WALL_DIFF[store.get('wl_diff', 'mid')] ? store.get('wl_diff', 'mid') : 'mid',
+  speed: WALL_SPEED[store.get('wl_speed', 'mid')] ? store.get('wl_speed', 'mid') : 'mid',
+  shapes: store.get('wl_shapes', 'auto'),
+  start() {
+    this.mets = new Map(); this.fit = new Map(); this.shards = [];
+    this.through = 0; this.streak = 0; this.best = 0; this.walls = 0; this.last = null;
+    this.flash = 0; this.base = null; this.work = null; this.ghost = null;
+    this.newWall(1.6);
+    initSeg(); this.controls();
+  },
+  resize() { this.base = null; },
+  controls() {
+    setControls([
+      { label: 'Difficulty', opts: [['easy', 'Easy'], ['mid', 'Normal'], ['hard', 'Hard']], val: this.diff,
+        set: v => { this.diff = v; store.set('wl_diff', v); } },
+      { label: 'Wall speed', opts: [['slow', 'Slow'], ['mid', 'Normal'], ['fast', 'Fast']], val: this.speed,
+        set: v => { this.speed = v; store.set('wl_speed', v); } },
+      { label: 'Shapes', opts: [['auto', 'Auto'], ['arms', 'Arms and body'], ['body', 'Whole body with legs']], val: this.shapes,
+        set: v => { this.shapes = v; store.set('wl_shapes', v); } },
+      { button: 'Reset score', on: () => { this.through = 0; this.streak = 0; this.best = 0; this.walls = 0; sfx.whoosh(); } }
+    ]);
+  },
+  players() { return people.filter(p => !p.touch && !p.lost && p.pts); },
+  legsOK() {
+    if (this.shapes === 'arms') return false;
+    if (this.shapes === 'body') return true;
+    const ps = this.players();
+    return ps.length > 0 && ps.every(p => (this.mets.get(p.id)?.legSeen || 0) > .7);
+  },
+  newWall(gap = 1.1) {
+    const lvl = this.walls < 3 ? 0 : this.walls < 6 ? 1 : 2, legs = this.legsOK();
+    const pool = WALL_SHAPES.filter(s => s.lvl <= lvl && (!s.legs || legs) && s !== this.last);
+    this.shape = pool[Math.floor(Math.random() * pool.length)];
+    this.last = this.shape;
+    this.hue = (this.walls * 67 + 280) % 360; this.base = null;
+    this.phase = 'gap'; this.pt = 0; this.gap = gap; this.T = WALL_SPEED[this.speed] || 5.2;
+    this.u = 0; this.ticks = 0; this.result = null; this.fit = new Map();
+  },
+  tight() { return WALL_DIFF[this.diff] || WALL_DIFF.mid; },
+  /* body measurements, kept per child so the hole fits their size */
+  measure(p, dt) {
+    const P = p.pts, s0 = p.sc;
+    let m = this.mets.get(p.id);
+    if (!m) {
+      m = { sw: s0, ua: s0 * .82, fa: s0 * .78, th: s0 * 1.15, sh: s0 * 1.1, to: s0 * 1.35, hx: p.cx, hy: p.cy + s0 * 1.35, legSeen: 0, seen: 0 };
+      this.mets.set(p.id, m);
+    }
+    m.seen = 0;
+    const ok = (...ix) => ix.every(i => P[i].v > .5);
+    const d = (i, j) => Math.hypot(P[i].x - P[j].x, P[i].y - P[j].y);
+    const upd = (k, v) => { m[k] = v > m[k] ? lerp(m[k], v, .25) : lerp(m[k], v, .02); };   // limbs look shorter when pointed at the camera: keep the longest
+    if (ok(11, 12)) upd('sw', d(11, 12));
+    const arm = (a, b, c) => { if (ok(a, b)) upd('ua', d(a, b)); if (ok(b, c)) upd('fa', d(b, c)); };
+    arm(11, 13, 15); arm(12, 14, 16);
+    const leg = (a, b, c) => { if (ok(a, b)) upd('th', d(a, b)); if (ok(b, c)) upd('sh', d(b, c)); };
+    leg(23, 25, 27); leg(24, 26, 28);
+    const shx = (P[11].x + P[12].x) / 2, shy = (P[11].y + P[12].y) / 2;
+    let hx, hy;
+    if (ok(23, 24)) { hx = (P[23].x + P[24].x) / 2; hy = (P[23].y + P[24].y) / 2; upd('to', Math.hypot(hx - shx, hy - shy)); }
+    else { hx = shx; hy = shy + m.to; }
+    m.hx += (hx - m.hx) * Math.min(1, dt * 5);
+    // where the hips are when standing: only settles between walls and while the wall is far away
+    if (this.phase === 'gap' || (this.phase === 'come' && this.u < .35)) m.hy += (hy - m.hy) * Math.min(1, dt * 3);
+    m.legSeen += ((ok(27, 28) ? 1 : 0) - m.legSeen) * Math.min(1, dt * 2);
+    return m;
+  },
+  /* the hole for one child: rounded "capsules" for head, body, arms and legs */
+  hole(m, S) {
+    const R = this.tight().r * m.sw, caps = [];
+    const dir = a => [Math.cos(a * D2R), Math.sin(a * D2R)];
+    const ln = (S.lean || 0) * D2R, up = [Math.sin(ln), -Math.cos(ln)], rt = [-up[1], up[0]];
+    const hx = m.hx, hy = m.hy + (S.squat || 0) * m.th;
+    const sx = hx + up[0] * m.to, sy = hy + up[1] * m.to, half = m.sw / 2, hw = m.sw * .34;
+    const LS = [sx - rt[0] * half, sy - rt[1] * half], RS = [sx + rt[0] * half, sy + rt[1] * half];
+    const LH = [hx - rt[0] * hw, hy - rt[1] * hw], RH = [hx + rt[0] * hw, hy + rt[1] * hw];
+    const cap = (a, b, r, part) => caps.push({ ax: a[0], ay: a[1], bx: b[0], by: b[1], r, part });
+    cap([sx, sy], [hx, hy], m.sw * .62, 'body'); cap(LS, RS, R, 'body'); cap(LH, RH, R, 'body');
+    const limb = (from, [u, f], l1, l2, part, ext = 0) => {
+      const du = dir(u), df = dir(f);
+      const e = [from[0] + du[0] * l1, from[1] + du[1] * l1], w = [e[0] + df[0] * (l2 + ext), e[1] + df[1] * (l2 + ext)];
+      cap(from, e, R, part); cap(e, w, R, part);
+    };
+    limb(LS, S.a[0], m.ua, m.fa, 'la', m.sw * .32); limb(RS, S.a[1], m.ua, m.fa, 'ra', m.sw * .32);
+    const L = S.l || WALL_LEGS;
+    limb(LH, L[0], m.th, m.sh, 'll', m.sw * .15); limb(RH, L[1], m.th, m.sh, 'rl', m.sw * .15);
+    const hc = [sx + up[0] * m.sw * .8, sy + up[1] * m.sw * .8];
+    cap(hc, hc, m.sw * .62 + R * .2, 'head');
+    return caps;
+  },
+  inside(x, y, caps, tol) {
+    let best = 1e9;
+    for (const c of caps) best = Math.min(best, segDist(x, y, c.ax, c.ay, c.bx, c.by) - c.r);
+    return best <= tol;
+  },
+  /* points along the child's own body, to test against the hole */
+  samples(p, legs) {
+    const P = p.pts, out = [];
+    const L = P[11].x <= P[12].x;
+    const sideArm = L ? [[11, 13, 15, 19], [12, 14, 16, 20]] : [[12, 14, 16, 20], [11, 13, 15, 19]];
+    const sideLeg = L ? [[23, 25, 27], [24, 26, 28]] : [[24, 26, 28], [23, 25, 27]];
+    const seg = (i, j, ts, part) => {
+      const A = P[i], B = P[j]; if (A.v < .5 || B.v < .5) return;
+      for (const t of ts) out.push({ x: lerp(A.x, B.x, t), y: lerp(A.y, B.y, t), part, bone: i + '-' + j });
+    };
+    sideArm.forEach(([s, e, w, ix], k) => {
+      const part = k ? 'ra' : 'la';
+      seg(s, e, [.5, 1], part); seg(e, w, [.5, 1], part);
+      if (P[w].v > .5 && P[ix].v > .5) out.push({ x: lerp(P[w].x, P[ix].x, .6), y: lerp(P[w].y, P[ix].y, .6), part, bone: e + '-' + w });
+    });
+    for (const i of [0, 7, 8]) if (P[i].v > .5) out.push({ x: P[i].x, y: P[i].y, part: 'head' });
+    for (const i of [11, 12, 23, 24]) if (P[i].v > .5) out.push({ x: P[i].x, y: P[i].y, part: 'body' });
+    if (legs) sideLeg.forEach(([h, k, a], j) => { const part = j ? 'rl' : 'll'; seg(h, k, [.5, 1], part); seg(k, a, [.5, 1], part); });
+    return out;
+  },
+  judge(p, m, caps) {
+    const tol = this.tight().tol * m.sw;
+    const legs = this.shapes !== 'arms' && m.legSeen > .5;
+    const ss = this.samples(p, legs);
+    const parts = {}, bones = {};
+    let inn = 0;
+    for (const s of ss) {
+      const ok = this.inside(s.x, s.y, caps, tol);
+      s.ok = ok; if (ok) inn++;
+      const q = parts[s.part] || (parts[s.part] = { n: 0, ok: 0 }); q.n++; if (ok) q.ok++;
+      if (s.bone) { const b = bones[s.bone] || (bones[s.bone] = { n: 0, ok: 0 }); b.n++; if (ok) b.ok++; }
+    }
+    const need = this.tight().need, fr = Object.entries(parts).map(([k, q]) => [k, q.ok / q.n]);
+    const limbs = fr.filter(([k]) => k !== 'head' && k !== 'body'), core = (parts.head?.ok || 0) + (parts.body?.ok || 0), coreN = (parts.head?.n || 0) + (parts.body?.n || 0);
+    const pass = ss.length > 0 && limbs.length > 0 && limbs.every(([, f]) => f >= need) && (!coreN || core / coreN >= .6);
+    const score = fr.length ? fr.reduce((a, [, f]) => a + f, 0) / fr.length : 0;
+    return { score, pass, parts, bones, ss };
+  },
+  update(dt, t) {
+    segmentFrame(performance.now());
+    this.pt += dt; this.flash = Math.max(0, this.flash - dt * 2.5);
+    const ps = this.players();
+    for (const p of ps) this.measure(p, dt);
+    for (const [id] of this.mets) if (!ps.some(p => p.id === id)) { const m = this.mets.get(id); m.seen += dt; if (m.seen > 4) this.mets.delete(id); }
+    if (this.phase === 'gap' && this.pt > this.gap) { this.phase = 'come'; this.pt = 0; wallSfx.come(this.T); }
+    if (this.phase === 'come') {
+      this.u = Math.min(1, this.pt / this.T);
+      const tk = [.62, .78, .9].filter(x => this.u >= x).length;
+      if (tk > this.ticks) { this.ticks = tk; wallSfx.tick(tk); }
+    }
+    // live check: which parts already fit, with a snap for every part that slides in
+    this.cur = new Map();
+    for (const p of ps) {
+      const m = this.mets.get(p.id), caps = this.hole(m, this.shape), j = this.judge(p, m, caps);
+      this.cur.set(p.id, { p, m, caps, j });
+      if (this.phase !== 'come' || this.u < .15) continue;
+      let f = this.fit.get(p.id);
+      if (!f) { f = { parts: {}, all: false, snapT: 0 }; this.fit.set(p.id, f); }
+      f.snapT -= dt;
+      let n = 0;
+      for (const [k, q] of Object.entries(j.parts)) {
+        const now = q.ok / q.n >= .75;
+        if (now) n++;
+        if (now && !f.parts[k] && f.snapT <= 0) { wallSfx.snap(n); f.snapT = .08; }
+        f.parts[k] = now;
+      }
+      const all = j.pass;
+      if (all && !f.all) { wallSfx.fit(); ring(m.hx, m.hy - m.to * .5, 140, m.sw * .8, m.sw * 2.6, .45, H * .008); }
+      f.all = all;
+    }
+    if (this.phase === 'come' && this.u >= 1) this.impact();
+    if (this.phase === 'done' && this.pt > 1.25) { this.walls++; this.newWall(); }
+    // shards of a broken wall
+    for (let i = this.shards.length - 1; i >= 0; i--) {
+      const s = this.shards[i];
+      s.vy += H * 1.6 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.rot += s.vr * dt; s.z += dt * 1.6; s.life -= dt;
+      if (s.life <= 0) this.shards.splice(i, 1);
+    }
+  },
+  impact() {
+    this.phase = 'done'; this.pt = 0;
+    const res = [];
+    for (const { p, m, caps, j } of this.cur.values()) {
+      const pass = j.pass;
+      res.push({ p, m, caps, pass, score: j.score, ss: j.ss });
+      const cx = m.hx, cy = m.hy - m.to * .6;
+      if (pass) {
+        const perfect = j.score > .97;
+        floats.push({ t: perfect ? 'Perfect!' : 'Through!', x: cx, y: cy - m.to * 1.4, hue: 140, size: H * .07, life: 1.4, max: 1.4, light: 78 });
+        for (const s of j.ss) if (Math.random() < .6) burst(s.x, s.y, 120 + Math.random() * 60, 3, H * .35, H * .014, .7, -H * .2, 20);
+        ring(cx, cy, 140, m.sw, m.sw * 4, .6, H * .012);
+      } else {
+        floats.push({ t: j.score > .6 ? 'So close!' : 'Bonk!', x: cx, y: cy - m.to * 1.4, hue: 20, size: H * .07, life: 1.4, max: 1.4, light: 74 });
+        const bad = j.ss.filter(s => !s.ok);
+        for (let i = 0; i < 70; i++) {
+          const s = bad.length ? bad[i % bad.length] : { x: cx + rand(-1, 1) * m.sw, y: cy + rand(-1, 1) * m.sw };
+          const a = Math.atan2(s.y - cy, s.x - cx) + rand(-1.3, 1.3), sp = H * rand(.35, 1.5);
+          this.shards.push({ x: s.x + rand(-1, 1) * m.sw * .55, y: s.y + rand(-1, 1) * m.sw * .55, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - H * .35,
+            rot: rand(0, TAU), vr: rand(-12, 12), size: m.sw * rand(.06, .2), z: 0, life: rand(.6, 1.15), max: 1.15, hue: this.hue + rand(-20, 30), k: Math.floor(rand(0, 3)) });
+          if (i % 3 === 0) burst(s.x, s.y, this.hue + 20, 2, H * .5, H * .012, .5, H * .4, 25);
+        }
+        ring(cx, cy, 15, m.sw * .6, m.sw * 3.5, .45, H * .016);
+      }
+    }
+    this.result = res;
+    if (!res.length) return;
+    const allPass = res.every(r => r.pass);
+    if (res.some(r => r.pass)) wallSfx.pass(res.every(r => r.score > .97));
+    if (!allPass) { wallSfx.crash(); this.flash = 1; }
+    this.through += res.filter(r => r.pass).length;
+    this.streak = allPass ? this.streak + 1 : 0;
+    this.best = Math.max(this.best, this.streak);
+    if (allPass && this.streak > 1 && this.streak % 5 === 0) { sfx.fanfare(); for (let i = 0; i < 5; i++) burst(rand(W * .2, W * .8), rand(H * .15, H * .5), rand(0, 360), 30, H * .5, H * .016, 1, H * .3, 30); }
+  },
+  /* ---- drawing ---- */
+  buildBase() {
+    const w = Math.ceil(W * .5), h = Math.ceil(H * .5);
+    for (const k of ['base', 'work', 'ghost']) {
+      if (!this[k] || this[k].width !== w || this[k].height !== h) { const c = document.createElement('canvas'); c.width = w; c.height = h; this[k] = c; }
+    }
+    const x = this.base.getContext('2d'), hue = this.hue;
+    x.globalCompositeOperation = 'copy';
+    const gr = x.createLinearGradient(0, 0, w * .3, h);
+    gr.addColorStop(0, `hsla(${hue},70%,30%,.94)`); gr.addColorStop(.55, `hsla(${hue + 25},75%,20%,.94)`); gr.addColorStop(1, `hsla(${hue + 45},80%,14%,.95)`);
+    x.fillStyle = gr; x.fillRect(0, 0, w, h);
+    x.globalCompositeOperation = 'source-over';
+    // glowing tiles
+    const s = h / 7;
+    x.lineWidth = Math.max(1, h * .004); x.strokeStyle = `hsla(${hue + 10},100%,70%,.28)`;
+    x.beginPath();
+    for (let r = 0; r * s < h + s; r++) {
+      x.moveTo(0, r * s); x.lineTo(w, r * s);
+      for (let c = -1; c * s < w + s; c++) { const xx = c * s + (r % 2) * s / 2; x.moveTo(xx, r * s); x.lineTo(xx, r * s + s); }
+    }
+    x.stroke();
+    // a soft sheen and a bright frame
+    const sh = x.createLinearGradient(0, 0, w, h);
+    sh.addColorStop(0, 'rgba(255,255,255,0)'); sh.addColorStop(.42, 'rgba(255,255,255,0)'); sh.addColorStop(.5, 'rgba(255,255,255,.08)'); sh.addColorStop(.58, 'rgba(255,255,255,0)');
+    x.fillStyle = sh; x.fillRect(0, 0, w, h);
+    x.lineWidth = h * .012; x.strokeStyle = `hsla(${hue},100%,72%,.9)`; x.strokeRect(x.lineWidth / 2, x.lineWidth / 2, w - x.lineWidth, h - x.lineWidth);
+  },
+  capsPath(x, caps, k, grow) {
+    x.lineCap = 'round';
+    for (const c of caps) {
+      x.lineWidth = (c.r + grow) * 2 * k;
+      x.beginPath(); x.moveTo(c.ax * k, c.ay * k); x.lineTo(c.bx * k + .01, c.by * k); x.stroke();
+    }
+  },
+  drawScene(t, dt) {
+    this.drawTunnel(t);
+    if (!this.base) this.buildBase();
+    // the wall: cut the holes, then fly it in from far away
+    const k = .5, x = this.work.getContext('2d'), list = this.result ? this.result : [...(this.cur || new Map()).values()];
+    x.globalCompositeOperation = 'copy'; x.drawImage(this.base, 0, 0);
+    const holes = list.length ? list.map(r => r.caps) : [this.hole(this.demoMets(), this.shape)];
+    x.globalCompositeOperation = 'source-atop'; x.strokeStyle = `hsl(${this.hue + 30},100%,80%)`;
+    for (const caps of holes) this.capsPath(x, caps, k, H * .008);
+    x.globalCompositeOperation = 'destination-out'; x.strokeStyle = '#000';
+    for (const caps of holes) this.capsPath(x, caps, k, 0);
+    x.globalCompositeOperation = 'source-over';
+    let s, a = 1;
+    if (this.phase === 'gap') { s = 1 / (1 + 5.5); a = Math.min(1, this.pt / .5); }
+    else if (this.phase === 'come') { const u = this.u; s = 1 / (1 + 5.5 * (1 - u)); }
+    else { const e = Math.min(1, this.pt / .45); s = 1 + e * e * 2.2; a = 1 - e; }
+    const vx = W / 2, vy = H * .44;
+    if (a > 0) {
+      g.save(); g.globalAlpha = a;
+      g.translate(vx, vy); g.scale(s, s); g.translate(-vx, -vy);
+      g.imageSmoothingEnabled = true; g.drawImage(this.work, 0, 0, W, H);
+      g.restore(); g.globalAlpha = 1;
+    }
+    // the children, in front of the wall
+    if (camOK && video.readyState >= 2 && maskReady && segState === 'ready') drawCutout(false);
+    return true;
+  },
+  demoMets() {
+    const sw = H * .13;
+    return { sw, ua: sw * .82, fa: sw * .78, th: sw * 1.15, sh: sw * 1.1, to: sw * 1.35, hx: W / 2, hy: H * .62 };
+  },
+  drawTunnel(t) {
+    const vx = W / 2, vy = H * .44;
+    const gr = g.createLinearGradient(0, 0, 0, H);
+    gr.addColorStop(0, '#0b0624'); gr.addColorStop(.44, '#1a0b3a'); gr.addColorStop(1, '#060312');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+    // rails running into the distance
+    g.lineWidth = Math.max(1, H * .002);
+    g.strokeStyle = 'hsla(300,100%,62%,.16)';
+    g.beginPath();
+    for (let i = -6; i <= 6; i++) { g.moveTo(vx + i * W * .16, H); g.lineTo(vx + i * W * .01, vy + H * .06); g.moveTo(vx + i * W * .16, 0); g.lineTo(vx + i * W * .01, vy - H * .06); }
+    g.stroke();
+    // rings rushing towards you, faster while a wall is coming
+    const sp = this.phase === 'come' ? .7 + this.u * 1.3 : .5;
+    this.zt = (this.zt || 0) + sp * (1 / 60);
+    for (let i = 0; i < 10; i++) {
+      const z = ((i / 10 + this.zt) % 1), s = 1 / (1 + 9 * (1 - z));
+      g.strokeStyle = `hsla(${190 + i * 8},100%,64%,${.03 + z * .16})`; g.lineWidth = Math.max(1, H * .006 * s * 3);
+      g.strokeRect(vx - W * .62 * s, vy - H * .5 * s, W * 1.24 * s, H * 1.1 * s);
+    }
+    dot(290, vx, vy, H * .35, .25);
+    g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  },
+  draw(t) {
+    const cut = camOK && maskReady && segState === 'ready';
+    const list = [...(this.cur || new Map()).values()];
+    const coming = this.phase === 'come';
+    // outline of the hole they need to fit (fades in as the wall gets near)
+    if (coming || this.phase === 'gap') {
+      const ga = coming ? .25 + .65 * this.u : .25 * Math.min(1, this.pt / .5);
+      const x = this.ghost.getContext('2d'), k = .5;
+      x.clearRect(0, 0, this.ghost.width, this.ghost.height);
+      for (const r of (list.length ? list : [{ caps: this.hole(this.demoMets(), this.shape), demo: true }])) {
+        const ok = !r.demo && this.fit.get(r.p.id)?.all;
+        x.globalCompositeOperation = 'source-over';
+        x.strokeStyle = ok ? 'hsl(135,100%,62%)' : `hsl(${this.hue + 30},100%,82%)`;
+        this.capsPath(x, r.caps, k, H * .006);
+        x.globalCompositeOperation = 'destination-out'; x.strokeStyle = '#000';
+        this.capsPath(x, r.caps, k, 0);
+      }
+      x.globalCompositeOperation = 'source-over';
+      g.globalCompositeOperation = 'lighter'; g.globalAlpha = ga; g.drawImage(this.ghost, 0, 0, W, H);
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    }
+    // each child's body: green where it fits, orange where it sticks out
+    for (const r of list) {
+      const { p, j } = r;
+      if (!cut) drawBody(p, .55, p.hue);
+      if (!coming) continue;
+      g.globalCompositeOperation = 'lighter'; g.lineCap = 'round';
+      for (const [key, b] of Object.entries(j.bones)) {
+        const [i0, i1] = key.split('-').map(Number), A = p.pts[i0], B = p.pts[i1];
+        const ok = b.ok / b.n >= .5, hue = ok ? 135 : 18;
+        g.globalCompositeOperation = 'lighter';
+        g.strokeStyle = `hsla(${hue},100%,55%,.4)`; g.lineWidth = p.sc * .3;
+        g.beginPath(); g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); g.stroke();
+        g.globalCompositeOperation = 'source-over';
+        g.strokeStyle = `hsl(${hue},100%,${ok ? 62 : 60}%)`; g.lineWidth = Math.max(3, p.sc * .09); g.stroke();
+      }
+      for (const s of j.ss) if (s.part === 'head' && s.ok === false) dot(18, s.x, s.y, p.sc * .4, .5);
+      g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
+    }
+    // broken wall pieces
+    for (const s of this.shards) {
+      const a = Math.min(1, s.life / s.max * 2), sz = s.size * (1 + s.z * .6);
+      g.save(); g.translate(s.x, s.y); g.rotate(s.rot); g.globalAlpha = a;
+      g.fillStyle = `hsla(${s.hue},85%,${44 + s.k * 8}%,.85)`; g.strokeStyle = `hsl(${s.hue + 20},100%,82%)`; g.lineWidth = Math.max(1, sz * .12);
+      g.beginPath(); g.moveTo(-sz, -sz * .6); g.lineTo(sz * .9, -sz * .3); g.lineTo(sz * (.2 - s.k * .2), sz); g.closePath(); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.moveTo(-sz * .7, -sz * .45); g.lineTo(sz * .2, -sz * .35); g.lineTo(-sz * .3, 0); g.closePath(); g.fill();
+      g.restore();
+    }
+    g.globalAlpha = 1;
+    if (this.flash > 0) { g.fillStyle = `rgba(255,120,80,${this.flash * .18})`; g.fillRect(0, 0, W, H); }
+    // words
+    if (this.phase === 'gap' || (coming && this.u < .5)) {
+      const a = this.phase === 'gap' ? Math.min(1, this.pt * 3) : Math.min(1, (.5 - this.u) * 5);
+      text(this.shape.n + '!', W / 2, H * .2, H * .09, { alpha: a, color: `hsl(${this.hue + 30},100%,86%)` });
+    }
+    if (!list.length && camOK && poseState === 'ready') text('Stand in front of the camera to play', W / 2, H * .9, H * .034, { weight: 500, color: '#d7dcff' });
+    text(`${this.through} through the wall`, W * .025, H * .12, H * .034, { weight: 600, color: '#e8ecff', align: 'left' });
+    if (this.streak > 1) text(`${this.streak} walls in a row`, W * .025, H * .165, H * .028, { weight: 500, color: '#9ff5c0', align: 'left' });
+  }
+};
+
 /* ---------- Light Painting ---------- */
 EXP.paint = {
   title: 'Light Painting', mode: store.get('paint_mode', 'long'), bright: store.get('paint_bright', 'bright'), when: (() => { if (!store.get('paint_when_fist1', '')) { store.set('paint_when', 'fist'); store.set('paint_when_fist1', '1'); } return store.get('paint_when', 'fist'); })(),
@@ -2418,7 +2825,16 @@ EXP.magic = {
         // smoothed throw: a few frames of movement, not one jumpy reading
         const kv = 1 - Math.exp(-dt * 16);
         s.vx = s.vx === undefined ? h.vx : lerp(s.vx, h.vx, kv); s.vy = s.vy === undefined ? h.vy : lerp(s.vy, h.vy, kv);
-        { const ad = this.armDir(p, h); s.ax = ad ? ad.x : null; s.ay = ad ? ad.y : null; }
+        { const ad = this.armDir(p, h); s.ax = ad ? ad.x : null; s.ay = ad ? ad.y : null;
+          // the sight: follows the arm while the hand is fairly still, then holds steady during a throw,
+          // so the spell flies exactly where the dotted line pointed
+          if (ad && Math.hypot(h.vx, h.vy) < H * .9) {
+            if (s.aimX == null || t - s.aimT > .7) { s.aimX = ad.x; s.aimY = ad.y; }
+            else { const ka = 1 - Math.exp(-dt * 12); s.aimX = lerp(s.aimX, ad.x, ka); s.aimY = lerp(s.aimY, ad.y, ka); const l = Math.hypot(s.aimX, s.aimY) || 1; s.aimX /= l; s.aimY /= l; }
+            s.aimT = t;
+          }
+          s.aimOK = s.aimX != null && t - s.aimT < .7;
+          s.lock = s.aimOK && this.gems.length ? this.aimAt(h.x, h.y, s.aimX, s.aimY, H * 2.1) : null; }
         // ember / frost / spark trail around each hand
         if (Math.random() < dt * 14) burst(h.x + rand(-1, 1) * h.r * .5, h.y + rand(-1, 1) * h.r * .5, this.hueOf(kind, t, Math.random() * 3), 1, H * .06, h.r * .35, .6, H * M.grav * .5, 8);
         if (charging || s.cd > 0) continue;
@@ -2431,10 +2847,18 @@ EXP.magic = {
           ok = (ox * h.vx + oy * h.vy) / (ol * sp) > .25;
         }
         if (!ok) continue;
-        // aim = the throw, steadied, leaning towards where the arm points
-        let dx = (s.vx + h.vx) / 2, dy = (s.vy + h.vy) / 2; { const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
-        if (s.ax !== null && s.ax * dx + s.ay * dy > 0) { dx = dx * .55 + s.ax * .45; dy = dy * .55 + s.ay * .45; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
-        this.cast(kind, h.x, h.y, dx, dy, 1, p, t);
+        let dx, dy, lock;
+        if (s.aimOK) {
+          // aimed first: fire along the dotted line (and at the crystal it was locked on to)
+          dx = s.aimX; dy = s.aimY; lock = null;
+          if (s.lock && this.gems.includes(s.lock.gm)) { const gm = s.lock.gm, ox = gm.x - h.x, oy = gm.y - h.y, l = Math.hypot(ox, oy) || 1; lock = { gm, x: ox / l, y: oy / l }; }
+        } else {
+          // a throw with no aim first: the throw, steadied, leaning towards where the arm points
+          dx = (s.vx + h.vx) / 2; dy = (s.vy + h.vy) / 2; { const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
+          if (s.ax !== null && s.ax * dx + s.ay * dy > 0) { dx = dx * .55 + s.ax * .45; dy = dy * .55 + s.ay * .45; const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l; }
+        }
+        this.cast(kind, h.x, h.y, dx, dy, 1, p, t, lock);
+        s.aimT = -9; s.aimOK = false;
         s.cd = .38;
       }
     }
@@ -2479,9 +2903,9 @@ EXP.magic = {
     }
     this.shown += (this.score - this.shown) * Math.min(1, dt * 10);
   },
-  cast(kind, x, y, dx, dy, power, p, t) {
+  cast(kind, x, y, dx, dy, power, p, t, aimed) {
     const big = power > 1.05, M = MAGIC[kind];
-    const lock = this.aimAt(x, y, dx, dy, kind === 'lightning' && !big ? 0 : H * (big ? 1.3 : 2.1));
+    const lock = aimed !== undefined ? aimed : this.aimAt(x, y, dx, dy, kind === 'lightning' && !big ? 0 : H * (big ? 1.3 : 2.1));
     if (lock) { dx = lock.x; dy = lock.y; }
     if (big) { magicSfx.blast(); magicSfx[kind](); }
     else magicSfx[kind]();
@@ -2572,10 +2996,11 @@ EXP.magic = {
       if (p.lost || p.touch) continue;
       const kind = this.kindOf(p);
       for (const h of p.hands) {
-        const s = this.hs.get(h.key); if (!s || s.ax == null) continue;
-        const hue = this.hueOf(kind, t, h.side), lock = this.gems.length ? this.aimAt(h.x, h.y, s.ax, s.ay, H * 2.1) : null;
+        const s = this.hs.get(h.key); if (!s || !s.aimOK) continue;
+        const hue = this.hueOf(kind, t, h.side), lock = s.lock && this.gems.includes(s.lock.gm) ? s.lock : null;
         const L = lock ? Math.hypot(lock.gm.x - h.x, lock.gm.y - h.y) - lock.gm.r * 1.2 : H * .3;
-        const dx = lock ? lock.x : s.ax, dy = lock ? lock.y : s.ay, step = H * .028;
+        let dx = s.aimX, dy = s.aimY; const step = H * .028;
+        if (lock) { const ox = lock.gm.x - h.x, oy = lock.gm.y - h.y, l = Math.hypot(ox, oy) || 1; dx = ox / l; dy = oy / l; }
         for (let u = h.r * 1.4, k = 0; u < L; u += step, k++) {
           const f = lock ? .95 : .75 * (1 - u / L) ** .7, px = h.x + dx * u, py = h.y + dy * u, pulse = .75 + .25 * Math.sin(t * 8 - k * .9);
           dot(hue, px, py, H * (lock ? .026 : .02), f * pulse);
@@ -3162,7 +3587,8 @@ sfx.snowThud = (k = 1) => { noise(.3, { vol: .1 + .14 * k, type: 'lowpass', freq
    ========================================================= */
 const CARDS = [
   { id: 'xmas', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
-  { id: 'magic', name: 'Magic Hands', desc: 'Throw your hands to cast fire, ice and lightning.', art: artMagic, tag: 'New' },
+  { id: 'wall', name: 'Shape Wall', desc: 'Bend your body to fit through the hole in the wall.', art: artWall, tag: 'New' },
+  { id: 'magic', name: 'Magic Hands', desc: 'Throw your hands to cast fire, ice and lightning.', art: artMagic },
   { id: 'bubbles', name: 'Color Bubbles', desc: 'Pop a bubble and hear its color.', art: artBubbles },
   { id: 'strings', name: 'Music Strings', desc: 'Swipe through the glowing strings to play notes.', art: artStrings },
   { id: 'band', name: 'Body Band', desc: 'Reach out to play drums, bells and more.', art: artBand },
@@ -3220,6 +3646,22 @@ function artPaint() {
   <path d="M30 130 C 70 20, 120 30, 130 95 S 190 170, 215 80 S 270 40, 275 120" fill="none" stroke="url(#pg)" stroke-width="7" stroke-linecap="round"/>
   <path d="M30 130 C 70 20, 120 30, 130 95 S 190 170, 215 80 S 270 40, 275 120" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".8"/>
   <circle cx="275" cy="120" r="14" fill="#ff8ccf" filter="url(#pf)"/><circle cx="275" cy="120" r="6" fill="#fff"/></svg>`;
+}
+function artWall() {
+  // a glowing wall with a star-jump shaped hole, rushing out of a neon tunnel
+  const caps = [[150, 78, 150, 118, 17], [132, 84, 168, 84, 9], [132, 84, 112, 56, 9], [112, 56, 98, 34, 9], [168, 84, 188, 56, 9], [188, 56, 202, 34, 9],
+    [140, 118, 126, 146, 10], [126, 146, 116, 172, 10], [160, 118, 174, 146, 10], [174, 146, 184, 172, 10], [150, 60, 150, 60, 14]];
+  const path = (grow) => caps.map(([a, b, c, d, r]) => `<line x1="${a}" y1="${b}" x2="${c}" y2="${d + .01}" stroke-width="${(r + grow) * 2}"/>`).join('');
+  return `<svg viewBox="0 0 300 188"><defs>
+  <linearGradient id="wg" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#7b3cff"/><stop offset=".6" stop-color="#3a1488"/><stop offset="1" stop-color="#1d0a52"/></linearGradient>
+  <mask id="wm"><rect width="300" height="188" fill="#fff"/><g stroke="#000" stroke-linecap="round">${path(0)}</g></mask>
+  <filter id="wf" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="4"/></filter></defs>
+  <g stroke="#ff5ce1" stroke-width="2" opacity=".55">${[-4, -2, 0, 2, 4].map(i => `<line x1="${150 + i * 6}" y1="94" x2="${150 + i * 70}" y2="188"/>`).join('')}</g>
+  <rect x="58" y="14" width="184" height="168" rx="10" fill="url(#wg)" mask="url(#wm)"/>
+  <g stroke="#b78cff" stroke-width="1.2" opacity=".5" mask="url(#wm)">${[0, 1, 2, 3, 4, 5].map(r => `<line x1="58" y1="${14 + r * 28}" x2="242" y2="${14 + r * 28}"/>`).join('')}</g>
+  <g stroke="#9ff5c0" stroke-linecap="round" fill="none" filter="url(#wf)" opacity=".9"><g mask="url(#wm)">${path(3)}</g></g>
+  <g stroke="#e9fff2" stroke-linecap="round" fill="none"><g mask="url(#wm)">${path(1.4)}</g></g>
+  <rect x="58" y="14" width="184" height="168" rx="10" fill="none" stroke="#d2b4ff" stroke-width="3"/></svg>`;
 }
 function artFreeze() {
   const arm = a => `<g transform="rotate(${a} 150 94)"><line x1="150" y1="94" x2="150" y2="34"/><line x1="150" y1="52" x2="138" y2="42"/><line x1="150" y1="52" x2="162" y2="42"/><line x1="150" y1="68" x2="140" y2="60"/><line x1="150" y1="68" x2="160" y2="60"/></g>`;
