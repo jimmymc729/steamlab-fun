@@ -1325,6 +1325,208 @@ EXP.balloons = {
   }
 };
 
+/* ---------- Jump & Duck ----------
+   Glowing barriers sweep across the screen. Jump over the low ones, duck under the high ones.
+   Each child's standing height is learned while they stand still; a jump is the shoulders rising,
+   a duck is the shoulders dropping well below that. */
+const JD_T = { slow: 4.4, medium: 3.4, fast: 2.6 };      // seconds for a barrier to cross the screen
+const JD_KIND = { low: { hue: 28, word: 'Jump!' }, high: { hue: 188, word: 'Duck!' } };
+EXP.jump = {
+  title: 'Jump & Duck',
+  speed: store.get('jd_speed', 'medium'), round: store.get('jd_round', '60'), music: store.get('jd_music', 'arcade'), call: store.get('jd_call', 'on'),
+  start() { this.best = +store.get('jd_best', '0') || 0; this.kids = new Map(); this.newGame(); this.controls(); },
+  stop() { Music.stop(); },
+  newGame() {
+    Music.stop();
+    this.obs = []; this.score = 0; this.shown = 0; this.phase = 'ready'; this.pt = 3.5; this.spawnT = 0; this.n = 0; this.last = []; this.elapsed = 0;
+    for (const k of this.kids.values()) { k.streak = 0; k.score = 0; }
+  },
+  controls() {
+    setControls([
+      { label: 'Speed', opts: [['slow', 'Slow'], ['medium', 'Medium'], ['fast', 'Fast']], val: this.speed,
+        set: v => { this.speed = v; store.set('jd_speed', v); } },
+      { label: 'Round', opts: [['60', '1 min'], ['120', '2 min'], ['0', 'Non-stop']], val: this.round,
+        set: v => { this.round = v; store.set('jd_round', v); this.newGame(); } },
+      { label: 'Music', opts: [['arcade', 'Arcade'], ['pop', 'Pop'], ['disco', 'Disco'], ['off', 'Off']], val: this.music,
+        set: v => { this.music = v; store.set('jd_music', v); if (this.phase === 'play') { Music.stop(); if (v !== 'off') Music.start(v); } } },
+      { label: 'Call out', opts: [['on', 'On'], ['off', 'Off']], val: this.call,
+        set: v => { this.call = v; store.set('jd_call', v); } },
+      { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
+    ]);
+  },
+  players() { return people.filter(p => !p.touch && !p.lost && p.pts); },
+  /* how high each child is standing right now, compared with their normal standing height */
+  track(dt, t) {
+    const seen = new Set();
+    for (const p of this.players()) {
+      const a = p.pts[11], b = p.pts[12]; if (a.v < .3 || b.v < .3) continue;
+      seen.add(p.id);
+      const y = (a.y + b.y) / 2, nose = p.pts[0], an = [p.pts[27], p.pts[28]].filter(q => q.v > .35);
+      let k = this.kids.get(p.id);
+      if (!k) { k = { base: y, nose: nose.v > .3 ? nose.y - y : -p.sc * .55, foot: an.length ? Math.max(...an.map(q => q.y)) - y : p.sc * 3.6, lastJump: -9, lastDuck: -9, inAir: false, low: false, flash: 0, ok: true, streak: 0, score: 0, gone: 0 }; this.kids.set(p.id, k); }
+      k.gone = 0; k.p = p; k.sc = p.sc;
+      const dev = (y - k.base) / p.sc;
+      // settle on the standing height while standing; drift slowly otherwise (children step about)
+      k.base += (y - k.base) * Math.min(1, dt * (Math.abs(dev) < .2 ? 2 : .08));
+      if (Math.abs(dev) < .2) {
+        if (nose.v > .3) k.nose += (nose.y - y - k.nose) * Math.min(1, dt * 2);
+        if (an.length) k.foot += (Math.max(...an.map(q => q.y)) - y - k.foot) * Math.min(1, dt * 2);
+      }
+      const air = dev < -.24, low = dev > .55;
+      if (air) k.lastJump = t; if (low) k.lastDuck = t;
+      if (air && !k.inAir) burst(p.cx, k.base + k.foot, 200, 8, H * .25, H * .01, .4, H * .3, 30);
+      if (!air && k.inAir) ring(p.cx, k.base + k.foot, 200, p.sc * .2, p.sc * .9, .3, H * .005);
+      k.inAir = air; k.low = low; k.dev = dev;
+      k.flash = Math.max(0, k.flash - dt);
+    }
+    for (const [id, k] of this.kids) if (!seen.has(id)) { k.gone += dt; k.p = null; if (k.gone > 3) this.kids.delete(id); }
+  },
+  spawn() {
+    // mix the two kinds, never three of the same in a row
+    let kind = Math.random() < .5 ? 'low' : 'high';
+    if (this.last.length >= 2 && this.last[0] === this.last[1]) kind = this.last[0] === 'low' ? 'high' : 'low';
+    this.last.unshift(kind); this.last.length = Math.min(2, this.last.length);
+    const dir = this.n < 4 ? -1 : (Math.random() < .5 ? -1 : 1), w = H * .075;
+    this.obs.push({ kind, dir, w, x: dir < 0 ? W + w : -w, warn: .9, top: 0, bot: 0, init: false, rec: new Map(), hitT: -9 });
+    if (this.call === 'on') say(JD_KIND[kind].word, { rate: 1.15 });
+    sfx.whoosh(); this.n++;
+  },
+  // the barrier's height follows the child it is passing, so a hurdle is always at shin height and a beam at head height
+  band(o) {
+    let best = null, bd = 1e9;
+    for (const k of this.kids.values()) { if (!k.p) continue; const d = Math.abs(k.p.cx - o.x); if (d < bd) { bd = d; best = k; } }
+    if (!best) return o.kind === 'low' ? [H * .74, H * .88] : [-H * .02, H * .4];
+    // kept clear of the buttons at the bottom: when feet are near the edge or out of view the hurdle sits at shin height
+    const floor = Math.min(H * .88, best.base + best.foot + best.sc * .12);
+    return o.kind === 'low' ? [floor - Math.max(best.sc * .5, H * .11), floor] : [-H * .02, best.base + best.nose + best.sc * .28];
+  },
+  update(dt, t) {
+    this.track(dt, t);
+    const len = +this.round;
+    if (this.phase === 'ready') {
+      this.pt -= dt;
+      if (this.pt <= 0) { this.phase = 'play'; this.spawnT = .3; sfx.go(); if (this.music !== 'off') Music.start(this.music); }
+      else if (Math.ceil(this.pt) !== Math.ceil(this.pt + dt) && this.pt < 3) sfx.tick();
+    } else if (this.phase === 'play') {
+      this.elapsed += dt;
+      const prog = len ? clamp(this.elapsed / len, 0, 1) : clamp(this.elapsed / 90, 0, 1);
+      this.spawnT -= dt;
+      if (this.spawnT <= 0 && (!len || this.elapsed < len - 2)) {
+        this.spawn();
+        const T = JD_T[this.speed];
+        this.spawnT = T * lerp(.72, .42, prog) * rand(.9, 1.15);
+      }
+      if (len && this.elapsed >= len && !this.obs.length) {
+        this.phase = 'end'; this.pt = 0; Music.stop(); sfx.fanfare();
+        if (this.score > this.best) { this.best = this.score; store.set('jd_best', String(this.best)); this.newBest = true; } else this.newBest = false;
+        for (let i = 0; i < 7; i++) burst(W * (.1 + i * .13), H * .2, i * 50, 18, H * .6, H * .016, 1.5, H * .8, 30);
+      }
+    } else this.pt += dt;
+    // barriers
+    const T = JD_T[this.speed], prog = len ? clamp(this.elapsed / len, 0, 1) : clamp(this.elapsed / 90, 0, 1);
+    for (let i = this.obs.length - 1; i >= 0; i--) {
+      const o = this.obs[i];
+      const [top, bot] = this.band(o);
+      if (!o.init) { o.top = top; o.bot = bot; o.init = true; }
+      o.top += (top - o.top) * Math.min(1, dt * 6); o.bot += (bot - o.bot) * Math.min(1, dt * 6);
+      if (o.warn > 0) { o.warn -= dt; continue; }
+      o.x += o.dir * (W + o.w * 2) / T * (1 + .3 * prog) * dt;
+      // judge each child as the barrier passes them
+      for (const [id, k] of this.kids) {
+        if (!k.p) continue;
+        const half = k.sc * .55 + o.w / 2, over = Math.abs(o.x - k.p.cx) < half;
+        let r = o.rec.get(id);
+        if (over && !r) o.rec.set(id, r = { enter: t, done: false });
+        if (!r || r.done) continue;
+        const did = (o.kind === 'low' ? k.lastJump : k.lastDuck) >= r.enter - .35;
+        if (did) { r.done = true; this.clear(k, o); }
+        else if (!over) { r.done = true; this.bonk(k, o); }
+      }
+      if (o.x < -o.w * 2 || o.x > W + o.w * 2) this.obs.splice(i, 1);
+    }
+    this.shown += (this.score - this.shown) * Math.min(1, dt * 10);
+  },
+  clear(k, o) {
+    this.score++; k.score++; k.streak++; k.flash = .5; k.ok = true;
+    const p = k.p, y = o.kind === 'low' ? k.base + k.foot - k.sc * .3 : k.base + k.nose - k.sc * .2, hue = JD_KIND[o.kind].hue;
+    const f = 523 * 2 ** ([0, 4, 7, 12, 16][Math.min(4, k.streak - 1) % 5] / 12);
+    tone(f, .16, { type: 'triangle', vol: .13 }); tone(f * 1.5, .22, { type: 'triangle', vol: .1, at: .07 });
+    burst(p.cx, y, hue, 18, H * .45, H * .013, .6, H * .4, 25);
+    ring(p.cx, y, 135, k.sc * .3, k.sc * 1.3, .4, H * .007);
+    floats.push({ t: k.streak >= 5 && k.streak % 5 === 0 ? `${k.streak} in a row!` : '+1', x: p.cx, y: k.base - k.sc * 1.6, hue: 135, size: H * (k.streak % 5 === 0 ? .06 : .05), life: 1.1, max: 1.1, light: 72, edge: 'rgba(10,20,50,.7)' });
+  },
+  bonk(k, o) {
+    k.streak = 0; k.flash = .6; k.ok = false; o.hitT = performance.now() / 1000;
+    tone(190, .16, { type: 'sine', vol: .16, to: 95 }); noise(.08, { vol: .06, type: 'lowpass', freq: 700 });
+    const p = k.p, y = o.kind === 'low' ? k.base + k.foot - k.sc * .25 : k.base + k.nose;
+    ring(p.cx, y, 0, k.sc * .2, k.sc, .35, H * .006);
+  },
+  drawBarrier(o, t) {
+    const hue = JD_KIND[o.kind].hue, x0 = o.x - o.w / 2, top = Math.min(o.top, o.bot - H * .03), h = o.bot - top;
+    const hit = t - o.hitT < .35, beat = Music.playing ? Math.pow(1 - (Music.beat() % 1), 3) : .5 + .5 * Math.sin(t * 6);
+    // body of the barrier
+    const gr = g.createLinearGradient(x0, 0, x0 + o.w, 0);
+    gr.addColorStop(0, `hsla(${hue},95%,45%,.55)`); gr.addColorStop(.5, `hsla(${hue},100%,62%,.8)`); gr.addColorStop(1, `hsla(${hue},95%,45%,.55)`);
+    g.fillStyle = hit ? 'rgba(255,70,90,.85)' : gr;
+    const r = Math.min(o.w * .35, h / 2);
+    g.beginPath(); g.moveTo(x0 + r, top); g.arcTo(x0 + o.w, top, x0 + o.w, top + h, r); g.arcTo(x0 + o.w, top + h, x0, top + h, r); g.arcTo(x0, top + h, x0, top, r); g.arcTo(x0, top, x0 + o.w, top, r); g.closePath(); g.fill();
+    // glowing edges
+    g.globalCompositeOperation = 'lighter';
+    for (const [lw, a] of [[o.w * .9, .1 + .08 * beat], [o.w * .35, .22 + .1 * beat], [Math.max(2, H * .004), .95]]) {
+      g.strokeStyle = `hsla(${hit ? 355 : hue},100%,${lw < 6 ? 85 : 62}%,${a})`; g.lineWidth = lw; g.stroke();
+    }
+    g.globalCompositeOperation = 'source-over';
+    // chevrons showing which way to go
+    const up = o.kind === 'low', cs = o.w * .32, step = cs * 1.6, scroll = (t * 60) % step;
+    g.save(); g.beginPath(); g.rect(x0, top, o.w, h); g.clip();
+    g.strokeStyle = 'rgba(255,255,255,.85)'; g.lineWidth = Math.max(2, o.w * .09); g.lineCap = 'round'; g.lineJoin = 'round';
+    for (let y = top - step + (up ? step - scroll : scroll); y < top + h + step; y += step) {
+      const yy = y + cs * .5;
+      g.beginPath(); g.moveTo(o.x - cs, up ? yy : yy - cs); g.lineTo(o.x, up ? yy - cs : yy); g.lineTo(o.x + cs, up ? yy : yy - cs); g.stroke();
+    }
+    g.restore();
+  },
+  draw(t) {
+    // children, flashing green on a clear and red on a bump
+    for (const p of people) {
+      if (p.touch) continue;
+      const k = this.kids.get(p.id), f = k ? k.flash : 0;
+      drawBody(p, .5 + f * .6, f > 0 ? (k.ok ? 135 : 355) : p.hue);
+    }
+    // warnings at the edge, then the barriers
+    for (const o of this.obs) {
+      if (o.warn > 0) {
+        const K = JD_KIND[o.kind], x = o.dir < 0 ? W * .9 : W * .1, a = Math.min(1, (.9 - o.warn) * 6), pul = 1 + .1 * Math.sin(t * 18);
+        const y = o.kind === 'low' ? H * .72 : H * .36;
+        g.globalCompositeOperation = 'lighter'; dot(K.hue, x, y, H * .13 * pul, .5 * a); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+        text(o.kind === 'low' ? '▲' : '▼', x, y - H * .01, H * .09 * pul, { color: `hsl(${K.hue},100%,70%)`, alpha: a, edge: 'rgba(10,20,50,.7)' });
+        text(K.word, x, y + H * .08, H * .05, { color: '#ffffff', alpha: a, edge: 'rgba(10,20,50,.7)' });
+      } else this.drawBarrier(o, t);
+    }
+    // score, clock, messages
+    if (this.phase !== 'end') {
+      text(String(Math.round(this.shown)), W / 2, H * .16, H * .1);
+      text('jumps and ducks', W / 2, H * .225, H * .03, { weight: 500, color: '#d6e2ff' });
+      if (+this.round && this.phase === 'play') {
+        const s = Math.max(0, Math.ceil(+this.round - this.elapsed));
+        text(`${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`, W * .975, H * .16, H * .045, { color: s <= 5 ? '#ffd2c8' : '#ffffff', align: 'right' });
+      }
+      if (this.best) text(`Best ${this.best}`, W * .975, H * .215, H * .028, { weight: 600, color: '#ffe08a', align: 'right' });
+    }
+    if (this.phase === 'ready') {
+      const n = Math.ceil(this.pt);
+      text(n > 3 ? 'Stand tall!' : String(n), W / 2, H * .45, H * (n > 3 ? .08 : .16), { color: '#ffffff', alpha: .55 + .45 * (this.pt % 1), edge: 'rgba(10,20,50,.7)' });
+      text('Jump over the low ones. Duck under the high ones.', W / 2, H * .9, H * .034, { weight: 600, color: '#ffffff', edge: 'rgba(10,20,50,.7)' });
+    } else if (this.phase === 'end') {
+      const a = Math.min(1, this.pt * 3);
+      text("Time's up!", W / 2, H * .3, H * .09, { color: '#ffe08a', alpha: a, edge: 'rgba(10,20,50,.7)' });
+      text(`${this.score} jumps and ducks`, W / 2, H * .42, H * .07, { color: '#ffffff', alpha: a, edge: 'rgba(10,20,50,.7)' });
+      if (this.newBest && this.score) text('New best!', W / 2, H * .51, H * .045, { color: '#8dffb0', alpha: a * (.8 + .2 * Math.sin(this.pt * 5)), edge: 'rgba(10,20,50,.7)' });
+      if (this.pt > 2) text('Press New game to play again', W / 2, H * .9, H * .032, { weight: 600, color: '#ffffff', alpha: Math.min(1, (this.pt - 2) * 2), edge: 'rgba(10,20,50,.7)' });
+    }
+  }
+};
+
 /* ---------- Shape Wall ---------- */
 // Arm directions for the arm on the left and the right of the screen: [upper arm, forearm] in degrees
 // (0 = right, 90 = down, -90 = up). l = legs [thigh, shin]; lean tilts the body (minus = top to the left);
@@ -4852,6 +5054,7 @@ sfx.snowThud = (k = 1) => { noise(.3, { vol: .1 + .14 * k, type: 'lowpass', freq
    ========================================================= */
 const CARDS = [
   { id: 'xmas', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
+  { id: 'jump', name: 'Jump & Duck', desc: 'Jump over the low barriers and duck under the high ones.', art: artJump, tag: 'New' },
   { id: 'balloons', name: 'Balloon Keep-Up', desc: 'Bop the balloons with your hands, head and knees. Keep them off the floor.', art: artBalloons, tag: 'New' },
   { id: 'snowball', name: 'Snowball Fight', desc: 'Scoop up snow and throw it at snowmen, penguins or the other team.', art: artSnowball, tag: 'New' },
   { id: 'wall', name: 'Shape Wall', desc: 'Bend your body to fit through the hole in the wall.', art: artWall, tag: 'New' },
@@ -4957,6 +5160,24 @@ function artBalloons() {
     <line x1="150" y1="122" x2="168" y2="136"/><line x1="168" y1="136" x2="180" y2="150"/>
     <line x1="150" y1="150" x2="138" y2="180"/><line x1="150" y1="150" x2="164" y2="180"/></g>
   <circle cx="144" cy="78" r="7" fill="#fff"/></svg>`;
+}
+function artJump() {
+  // a glowing figure leaping over an orange hurdle while a cyan beam sweeps in overhead
+  const chev = (x, y, up, c) => `<path d="M${x - 7} ${up ? y + 4 : y - 4} L${x} ${up ? y - 4 : y + 4} L${x + 7} ${up ? y + 4 : y - 4}" fill="none" stroke="${c}" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return `<svg viewBox="0 0 300 188"><defs><filter id="jdf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="5"/></filter>
+  <linearGradient id="jdo" x1="0" x2="1"><stop offset="0" stop-color="#e2650f"/><stop offset=".5" stop-color="#ffab4a"/><stop offset="1" stop-color="#e2650f"/></linearGradient>
+  <linearGradient id="jdc" x1="0" x2="1"><stop offset="0" stop-color="#0d8fb0"/><stop offset=".5" stop-color="#5fe3ff"/><stop offset="1" stop-color="#0d8fb0"/></linearGradient></defs>
+  <g filter="url(#jdf)" opacity=".6"><rect x="128" y="132" width="26" height="44" rx="8" fill="#ff8a2a"/><rect x="232" y="0" width="26" height="78" rx="8" fill="#36d6ff"/></g>
+  <rect x="128" y="132" width="26" height="44" rx="8" fill="url(#jdo)" stroke="#ffe0bf" stroke-width="2"/>
+  ${chev(141, 146, true, '#fff')}${chev(141, 162, true, '#fff')}
+  <rect x="232" y="-10" width="26" height="88" rx="8" fill="url(#jdc)" stroke="#d4f7ff" stroke-width="2"/>
+  ${chev(245, 30, false, '#fff')}${chev(245, 50, false, '#fff')}
+  <g stroke="#ffe9a8" stroke-width="2.2" stroke-linecap="round" opacity=".6"><line x1="96" y1="100" x2="84" y2="100"/><line x1="98" y1="112" x2="82" y2="112"/><line x1="96" y1="124" x2="86" y2="124"/></g>
+  <g stroke="#c8ffd6" stroke-width="5" stroke-linecap="round" fill="none">
+    <circle cx="140" cy="62" r="9" fill="#c8ffd6"/>
+    <line x1="140" y1="74" x2="138" y2="104"/><line x1="140" y1="80" x2="122" y2="66"/><line x1="140" y1="80" x2="160" y2="66"/>
+    <path d="M138 104 L120 112 L112 98"/><path d="M138 104 L158 110 L168 98"/></g>
+  <line x1="40" y1="178" x2="270" y2="178" stroke="#7d8cc4" stroke-width="2" opacity=".5"/></svg>`;
 }
 function artWall() {
   // a glowing wall with a star-jump shaped hole, rushing out of a neon tunnel
