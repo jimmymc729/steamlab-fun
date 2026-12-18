@@ -124,8 +124,8 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .chip:hover{background:rgba(255,255,255,.08)}
 .chip.on{background:linear-gradient(135deg,#46d9ff,#8a5cff);color:#fff;box-shadow:0 0 16px rgba(110,170,255,.55)}
 .chip.solo{background:var(--glass);border:1px solid var(--line)}
-#qEd{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(4,6,22,.72);padding:16px}
-#qEd.on{display:grid}
+#qEd,#cls,#who{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(4,6,22,.72);padding:16px}
+#qEd.on,#cls.on,#who.on{display:grid}
 .qBox{width:min(1180px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:22px 24px;border-radius:28px;background:#0d1434;border:1px solid var(--line);box-shadow:0 24px 80px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:14px}
 .qHead{display:flex;align-items:center;justify-content:space-between}
 .qHead h2{font-size:30px;font-weight:700}
@@ -135,9 +135,9 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .qHelp{font-size:15px;color:var(--dim)}
 .qRows{display:flex;flex-direction:column;gap:8px}
 .qRow{display:grid;grid-template-columns:2.4fr 1.2fr 1fr 1fr 1fr 44px;gap:8px}
-#qEd input,#qEd textarea{font:500 17px var(--font);color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(170,200,255,.28);border-radius:12px;padding:11px 13px;min-width:0;width:100%;-webkit-user-select:text;user-select:text}
-#qEd input:focus,#qEd textarea:focus{outline:2px solid #5ee7ff;border-color:transparent}
-#qEd ::placeholder{color:#8292bd}
+#qEd input,#qEd textarea,#cls input,#cls textarea{font:500 17px var(--font);color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(170,200,255,.28);border-radius:12px;padding:11px 13px;min-width:0;width:100%;-webkit-user-select:text;user-select:text}
+#qEd input:focus,#qEd textarea:focus,#cls input:focus,#cls textarea:focus{outline:2px solid #5ee7ff;border-color:transparent}
+#qEd ::placeholder,#cls ::placeholder{color:#8292bd}
 #qEd .qa{border-color:rgba(120,255,170,.55);background:rgba(80,255,150,.09)}
 #qEd .qName{max-width:360px}
 .qDel{font-size:26px;color:#b9c7ee;border-radius:12px}
@@ -147,6 +147,20 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .qFoot{position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;border-top:1px solid var(--line);padding:14px 0 18px}
 .qMsg{flex:1;text-align:center;color:#ffe08a;font-weight:600;font-size:17px;min-height:22px}
 @media (max-width:820px){.qRow{grid-template-columns:1fr 1fr;padding-bottom:10px;border-bottom:1px solid var(--line)}.qRow .qq{grid-column:1/-1}}
+#cls .qBox{width:min(980px,100%)}#cls h3{font-size:26px}#cls h4{font-size:20px;display:flex;align-items:center;gap:10px}
+.clLab{display:flex;flex-direction:column;gap:8px;font-weight:600;font-size:17px}.clMsg{text-align:left}
+.clNames{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}.clKid{display:flex;gap:4px}.clKid .qDel{min-width:44px;padding:0 8px}.clKid .qDel:not(:empty){font-size:20px}
+.clAsk{align-self:flex-start}
+.clRows{display:flex;flex-direction:column;gap:6px}.clRow{display:grid;grid-template-columns:minmax(110px,190px) 1fr;gap:12px;align-items:center;text-align:left;padding:12px 16px;border-radius:16px;background:rgba(255,255,255,.05);font-size:19px;min-height:56px}.clRow:hover{background:rgba(255,255,255,.1)}
+.clRow b{overflow:hidden;text-overflow:ellipsis}.clRow span,.clKey{display:flex;flex-wrap:wrap;gap:6px}.clRow small{color:var(--dim);font-size:16px}
+.clS{font-style:normal;font-size:15px;font-weight:600;padding:5px 12px;border-radius:999px;background:rgba(160,190,255,.16);color:#d6e2ff}.clS em{font-style:normal;opacity:.85}
+.clS.good{background:rgba(70,220,130,.2);color:#a6ffc8}.clS.mid{background:rgba(255,205,90,.2);color:#ffe29a}.clS.low{background:rgba(255,130,90,.22);color:#ffc4ab}
+.clCard{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,.05);font-size:17px}.clDots{display:flex;gap:5px;flex-wrap:wrap}.clDots u{width:16px;height:16px;border-radius:50%;border:2px solid #ff9d76}.clDots u.y{background:#4fdc8a;border-color:#4fdc8a}
+.clMiss{display:flex;flex-wrap:wrap;gap:6px 14px;color:#d6e2ff}.clNone{padding:20px 0;font-size:18px;color:var(--dim)}
+.clFoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:15px;color:var(--dim)}
+.whGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.whGrid button{min-height:72px;padding:8px 12px;border-radius:20px;font-size:25px;font-weight:700;background:linear-gradient(160deg,rgba(70,110,230,.5),rgba(80,50,170,.5));border:1px solid rgba(160,200,255,.35);overflow-wrap:anywhere}.whGrid button:active{transform:scale(.96)}
+.whFoot{display:flex;justify-content:center;position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;padding:12px 0 18px}.whFoot .chip{font-size:20px;padding:14px 30px}
+@media (max-width:700px){#hub .bar{padding:14px;gap:8px}#hub .logo{font-size:20px;gap:8px}#hub .logo img{width:32px;height:32px}#hub .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hubClass span,#status span{display:none}#hub .pill{padding:12px}.clRow{grid-template-columns:1fr}}
 @media (max-width:1100px){#title{display:none}}
 #title{position:fixed;left:28px;top:22px;font-size:30px;font-weight:700;pointer-events:none;text-shadow:0 2px 16px rgba(0,0,0,.5)}
 </style>
@@ -161,6 +175,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
     <a class="logo" href="https://moveit.fun/"><img src="favicon.svg" alt=""><b style="font-weight:inherit">MoveIt<span>.fun</span></b></a>
     <div class="spacer"></div>
     <div class="pill" id="status"><b></b><span>Starting the camera…</span></div>
+    <button class="ib txt" id="hubClass" title="My class" aria-label="My class"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6.5 6.5-6.5s6.5 2.5 6.5 6.5M16 4.8a3.5 3.5 0 010 6.4M18.5 14.2c2 .9 3 3 3 5.8"/></svg><span>My class</span></button>
     <button class="ib" id="hubSound" title="Sound"></button>
     <button class="ib" id="hubFull" title="Full screen"></button>
   </div>
@@ -188,6 +203,8 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 <div id="camPop"></div>
 <div id="optPop"></div>
 <div id="qEd"></div>
+<div id="cls"></div>
+<div id="who"></div>
 
 <script type="module">
 /* =========================================================
@@ -6412,7 +6429,17 @@ function frogSprite(hue) {
 EXP.line = {
   title: 'Number Line Jump',
   topic: NL_TOPICS[store.get('nl_topic', 'add')] ? store.get('nl_topic', 'add') : 'add', level: store.get('nl_level', 'auto'), round: store.get('nl_round', '10'), read: store.get('nl_read', 'on'),
-  start() { this.kids = new Map(); this.newGame(); this.controls(); },
+  start() { this.kids = new Map(); this.who = null; this.lock = null; this.choosing = false; this.newGame(); this.controls(); if (myClass.on()) this.pickName('Who’s jumping?'); },
+  stop() { this.choosing = false; this.who = null; shutWho(); },
+  pickName(title) { this.choosing = true; askWho(title, k => { this.choosing = false; this.who = k; this.lock = null; this.kids = new Map(); this.newGame(); this.controls(); }); },
+  /* with a name picked, one player: the child standing closest to the middle. If the camera loses them, they keep their frog */
+  only(ps, dt) {
+    const me = ps.find(p => p.id === this.lock); if (me) { this.lockT = 0; return [me]; }
+    this.lockT = (this.lockT || 0) + dt; if (!ps.length || (this.lock != null && this.lockT < 1.2)) return [];
+    const v = p => p.sc * (1.3 - Math.abs(p.cx - W / 2) / W), b = ps.reduce((x, y) => v(y) > v(x) ? y : x), k = this.kids.get(this.lock);
+    if (k) { this.kids.delete(this.lock); k.id = b.id; k.sh = k.hp = null; k.air = false; k.slow = 0; this.kids.set(b.id, k); }
+    this.lock = b.id; this.lockT = 0; return [b];
+  },
   newGame() { this.phase = 'ready'; this.pt = 4; this.Q = null; this.n = 0; this.flies = 0; this.firsts = 0; this.tried = 0; this.recent = []; this.lv = this.level === 'auto' ? 1 : +this.level; this.good = 0; this.bad = 0; this.again = 0; this.levelUp = 0; this.zaps = []; },
   controls() {
     setControls([
@@ -6420,6 +6447,7 @@ EXP.line = {
       { label: 'Level', opts: [['auto', 'Adjusts itself'], ['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('nl_level', v); this.newGame(); } },
       { label: 'Round', opts: [['5', '5 questions'], ['10', '10 questions'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('nl_round', v); this.newGame(); } },
       { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('nl_read', v); } },
+      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
       { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
     ]);
   },
@@ -6438,9 +6466,8 @@ EXP.line = {
   addFrog(id, hue) { const k = { id, hue, gone: 0, air: false, lastHop: -9, slow: 0, sizeT: 0 }; if (this.Q) this.resetFrog(k); this.kids.set(id, k); return k; },
   /* one real jump = shoulders and hips rising together. Lifting the arms raises only the shoulders, so it never counts */
   track(dt, t) {
-    const seen = new Set();
-    for (const p of people) {
-      if (p.touch || p.lost || !p.pts) continue;
+    const seen = new Set(); let ps = people.filter(p => !p.touch && !p.lost && p.pts); if (this.who) ps = this.only(ps, dt);
+    for (const p of ps) {
       const a = p.pts[11], b = p.pts[12], c = p.pts[23], d = p.pts[24]; if (a.v < .3 || b.v < .3) continue;
       const sh = (a.y + b.y) / 2, hp = c.v > .3 && d.v > .3 ? (c.y + d.y) / 2 : null;
       let k = this.kids.get(p.id); if (!k) k = this.addFrog(p.id, p.hue);
@@ -6460,7 +6487,7 @@ EXP.line = {
       if (k.bk > .8) this.hopBack(k);
     }
     const anyone = [...this.kids.values()].some(k => k.p && k.id !== 'board');
-    for (const [id, k] of this.kids) if (id !== 'board' && !seen.has(id)) { k.gone += dt; k.up = 0; if (k.gone > 3) this.kids.delete(id); }
+    for (const [id, k] of this.kids) if (id !== 'board' && !seen.has(id)) { k.gone += dt; k.up = 0; if (k.gone > (this.who ? 8 : 3)) this.kids.delete(id); }
     if (anyone) this.kids.delete('board'); else if (!this.kids.has('board')) this.addFrog('board', 135);
   },
   jumped(k) {
@@ -6487,13 +6514,17 @@ EXP.line = {
       k.back = 1.1;
     }
   },
-  log(k, right) { learnLog({ game: 'line', subject: 'math', topic: this.topic, level: this.lv, q: this.Q.q, right, wrong: k.said == null ? null : String(k.said), sec: +this.qT.toFixed(1), mode: k.id === 'board' ? 'touch' : 'jump' }); },
+  log(k, right) {
+    const e = { game: 'line', subject: 'math', topic: this.topic, level: this.lv, q: this.Q.q, right, wrong: k.said == null ? null : String(k.said), sec: +this.qT.toFixed(1), mode: k.id === 'board' ? 'touch' : 'jump' };
+    learnLog(e); if (this.who) myClass.add(this.who.id, e);
+  },
   update(dt, t) {
+    if (this.choosing) return;
     this.track(dt, t); this.levelUp = Math.max(0, this.levelUp - dt);
     const taps = []; this.tp = this.tp || new Set(); for (const p of people) if (p.touch && !this.tp.has(p.id)) taps.push(p); this.tp = new Set(people.filter(p => p.touch).map(p => p.id));
     for (let i = this.zaps.length - 1; i >= 0; i--) { const z = this.zaps[i]; const was = z.t; z.t += dt; if (was < .42 && z.t >= .42) { sfx.pop(1.2); sfx.gold(); burst(z.x, z.y, 52, 26, H * .45, H * .014, .8, H * .4, 25); ring(z.x, z.y, 52, H * .02, H * .12, .4, H * .007); } if (z.t > .8) this.zaps.splice(i, 1); }
     if (this.phase === 'ready') { const a = Math.ceil(this.pt); this.pt -= dt; if (Math.ceil(this.pt) !== a && this.pt > 0 && this.pt < 3) sfx.tick(); if (this.pt <= 0) { sfx.go(); this.next(); } return; }
-    if (this.phase === 'end') { this.pt += dt; const up = Math.max(0, ...[...this.kids.values()].map(k => k.id === 'board' ? 0 : k.up)); this.again = this.pt > 2 ? up : 0; if (this.again > 1.1 || (this.pt > 1.5 && taps.length)) { sfx.go(); this.newGame(); } return; }
+    if (this.phase === 'end') { this.pt += dt; const up = Math.max(0, ...[...this.kids.values()].map(k => k.id === 'board' ? 0 : k.up)); this.again = this.pt > 2 ? up : 0; if (this.again > 1.1 || (this.pt > 1.5 && taps.length)) { sfx.go(); this.newGame(); } else if (this.who && this.pt > 9 && !(this.again > 0)) this.pickName('Who’s next?'); return; }
     const Q = this.Q; this.qT += dt;
     for (const k of this.kids.values()) {
       k.idle += dt; k.sq = Math.min(1, k.sq + dt * 4);
@@ -6535,12 +6566,12 @@ EXP.line = {
     g.strokeStyle = lit ? 'rgba(250,255,210,.95)' : 'rgba(200,255,210,.5)'; g.lineWidth = Math.max(1.5, r * .04); g.stroke();
   },
   draw(t) {
-    for (const p of people) if (!p.touch) drawBody(p, .5, p.hue);
-    this.drawPond(t);
+    for (const p of people) if (!p.touch && (!this.who || p.id === this.lock)) drawBody(p, .5, p.hue);
+    this.drawPond(t); if (this.choosing) return;
     const Q = this.Q, edge = 'rgba(10,20,50,.75)', R = W * .085 * .46, y = this.py;
     if (this.phase === 'end') {
       const a = Math.min(1, this.pt * 3);
-      text(`${this.flies} ${this.flies === 1 ? 'firefly' : 'fireflies'} caught!`, W / 2, H * .24, H * .1, { color: '#ffe08a', alpha: a, edge });
+      text(this.who ? `${this.who.name} caught ${this.flies} ${this.flies === 1 ? 'firefly' : 'fireflies'}!` : `${this.flies} ${this.flies === 1 ? 'firefly' : 'fireflies'} caught!`, W / 2, H * .24, H * .1, { color: '#ffe08a', alpha: a, edge });
       text(`${this.firsts} of ${this.tried} right the first time`, W / 2, H * .36, H * .05, { alpha: a, edge });
       if (this.pt > 2) text(this.kids.has('board') ? 'Tap to play again' : 'Both hands up to play again', W / 2, H * .52, H * .045 * (1 + .03 * Math.sin(t * 5) + .2 * clamp(this.again, 0, 1)), { color: '#b9ffcf', edge });
       return;
@@ -6596,6 +6627,7 @@ EXP.line = {
     const f = this.frogAt(k, ks), land = k.hop ? 0 : Math.sin(Math.min(1, k.sq) * Math.PI) * .2, happy = k.done ? Math.abs(Math.sin(t * 7 + j)) * H * .02 : 0, st = k.hop ? .1 : 0, breathe = .015 * Math.sin(t * 2.6 + j);
     const w = f.s * (1 + land - st), h = f.s * (1 - land + st + breathe); g.globalAlpha = k.gone > .6 ? .45 : 1;
     g.drawImage(frogSprite(k.hue), f.x - w / 2, f.y - h * .93 - happy, w, h); g.globalAlpha = 1;
+    if (this.who && !k.hop) text(this.who.name, clamp(f.x, W * .08, W * .92), f.y - h * 1.12 - happy, H * .036, { color: '#ffffff', edge: 'rgba(10,20,50,.8)' });
     if (k.bk > .08 && !k.done && this.Q) {   // an arrow back to the pad before fills up while the arm is held out
       const d = -this.Q.dir, q = clamp(k.bk / .8, 0, 1), x0 = f.x, x1 = x0 + d * W * .085, y = f.y - h * .95, at = u => [lerp(x0, x1, u), y - Math.sin(Math.PI * u) * H * .07 + u * h * .6];
       const line = (to, col, w2) => { g.strokeStyle = col; g.lineWidth = w2; g.lineCap = g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i <= 16; i++) g.lineTo(...at(to * i / 16)); g.stroke(); };
@@ -6839,6 +6871,85 @@ EXP.letters = {
     if (this.len) text(`${this.n} of ${this.len}`, W * .05, H * .2, H * .03, { weight: 600, color: '#ffe08a', align: 'left' });
   }
 };
+
+/* ---------- My class (optional) ----------
+   First names and results, saved only in this browser. Nothing here shows up in a game until a teacher has added names.
+   Names are never spoken aloud or sent anywhere (some browser voices work over the internet). */
+const myClass = {
+  get() { try { const c = JSON.parse(store.get('class1', 'null')); if (c && Array.isArray(c.kids)) return c; } catch (e) {} return { v: 1, ask: true, kids: [] }; },
+  put(c) { store.set('class1', JSON.stringify(c)); },
+  on() { const c = this.get(); return c.ask !== false && c.kids.length > 0; },
+  log() { try { const L = JSON.parse(store.get('class1_log', '[]')); return Array.isArray(L) ? L : []; } catch (e) { return []; } },
+  add(kid, e) { let L = this.log(); L.push({ t: Date.now(), kid, ...e }); if (L.length > 8000) L = L.slice(-8000); store.set('class1_log', JSON.stringify(L)); },
+  /* names typed or pasted: one on each line, or a single line with commas */
+  parse(s) { const l = s.split(/[\n\r\t]+/).map(x => x.trim()).filter(Boolean); return (l.length === 1 ? l[0].split(/[,;]/) : l).map(x => x.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean); },
+  skill(e) { return e.game === 'line' ? (NL_TOPICS[e.topic] || {}).n || e.topic : e.topic; },
+  /* one line per skill: the last ten answers decide how it's going */
+  skills(L) {
+    const m = new Map(); for (const e of L) { const k = e.game + '|' + e.topic; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }
+    return [...m.values()].map(a => {
+      const r = a.slice(-10), ok = r.filter(e => e.right).length, p = ok / r.length;
+      const [word, c] = r.length < 5 ? ['Just started', 'new'] : p >= .8 ? ['Got it', 'good'] : p >= .5 ? ['Getting there', 'mid'] : ['Needs practice', 'low'];
+      return { n: this.skill(a[0]), ok, of: r.length, word, c, all: a };
+    });
+  }
+};
+function openClass(tab = 'names', kidId = null) {
+  const ed = $('#cls'); let sure = null, msg = '', draft = '';
+  const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
+  const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const names = c => `<label class="clLab">Add first names or nicknames, one on each line<textarea class="clNew" rows="3" aria-label="Add names" placeholder="Maya&#10;Leo&#10;Sam">${esc(draft)}</textarea></label>
+      <div class="qBtns"><button class="chip on clAdd">Add names</button><span class="qMsg clMsg" role="status">${esc(msg)}</span></div>
+      ${c.kids.length ? `<div class="clNames">${c.kids.map(k => `<div class="clKid"><input maxlength="24" aria-label="Name" data-id="${k.id}" value="${esc(k.name)}"><button class="qDel" data-del="${k.id}" aria-label="Remove ${esc(k.name)}">${sure === k.id ? 'Remove?' : '×'}</button></div>`).join('')}</div>
+      ${sure && sure !== 'all' ? '<p class="qHelp">Tap “Remove?” again to take this name off the list and delete its results.</p>' : ''}
+      <div class="chips clAsk"><span>Ask who’s playing</span><button class="chip${c.ask !== false ? ' on' : ''}" data-ask="1">On</button><button class="chip${c.ask === false ? ' on' : ''}" data-ask="0">Off</button></div>
+      <p class="qHelp">When it’s on, Number Line Jump asks for a name before it starts. You can always choose “Just play.”</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
+  const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.skills(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
+      <div class="clKey"><i class="clS good">Got it</i><i class="clS mid">Getting there</i><i class="clS low">Needs practice</i><i class="clS new">Just started</i></div><p class="qHelp">Right on the first try, out of the last 10 questions. Tap a name to see more.</p>`;
+  const one = (k, L) => { const S = myClass.skills(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(s => {
+    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.all.filter(e => !e.right).slice(-6).reverse();
+    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${s.ok} of the last ${s.of} right on the first try. Last played ${day(s.all[s.all.length - 1].t)}.</p><p>${lv}</p>${miss.length ? `<p class="clMiss"><b>Missed:</b> ${miss.map(e => `<span>${esc(e.q)}${e.wrong != null ? ` (landed on ${esc(e.wrong)})` : ''}</span>`).join('')}</p>` : ''}</div>`; }).join('') : '<p class="clNone">No answers yet. Results show up here after a game.</p>'}`; };
+  const paint = () => {
+    const c = myClass.get(), L = tab === 'res' ? myClass.log() : [], k = kidId && c.kids.find(x => x.id === kidId);
+    ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
+      <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Results</button></div>
+      ${tab === 'names' ? names(c) : k ? one(k, L) : list(c, L)}
+      <div class="clFoot"><span>Saved only on this device. Clearing the browser’s data erases it.</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? 'Tap again to delete everything' : 'Delete class and results'}</button>` : ''}</div></div>`;
+  };
+  const keep = () => {   // names edited in place
+    const c = myClass.get(); let ch = false; const t = ed.querySelector('.clNew'); if (t) draft = t.value;
+    for (const i of ed.querySelectorAll('.clKid input')) { const k = c.kids.find(x => x.id === i.dataset.id), v = i.value.replace(/\s+/g, ' ').trim(); if (k && v && v !== k.name && !c.kids.some(o => o !== k && o.name.toLowerCase() === v.toLowerCase())) { k.name = v; ch = true; } }
+    if (ch) myClass.put(c);
+  };
+  paint(); ed.classList.add('on');
+  ed.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return; keep(); const was = sure; sure = null; msg = '';
+    if (b.classList.contains('clX')) { ed.classList.remove('on'); ed.innerHTML = ''; return; }
+    const c = myClass.get();
+    if (b.dataset.tab) { tab = b.dataset.tab; kidId = null; }
+    else if (b.dataset.kid) kidId = b.dataset.kid;
+    else if (b.classList.contains('clBack')) kidId = null;
+    else if (b.dataset.ask) { c.ask = b.dataset.ask === '1'; myClass.put(c); }
+    else if (b.classList.contains('clAdd')) {
+      const got = myClass.parse(draft), same = []; let n = 0;
+      for (const nm of got) { if (c.kids.some(k => k.name.toLowerCase() === nm.toLowerCase())) same.push(nm); else if (c.kids.length < 60) { c.kids.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: nm }); n++; } }
+      myClass.put(c); draft = ''; msg = !got.length ? 'Type a name first.' : (n ? `Added ${n} ${n === 1 ? 'name' : 'names'}. ` : '') + (same.length ? `${same[0]} is already on the list. Add an initial to tell them apart.` : '');
+    }
+    else if (b.dataset.del) { if (was === b.dataset.del) { c.kids = c.kids.filter(k => k.id !== was); myClass.put(c); store.set('class1_log', JSON.stringify(myClass.log().filter(x => x.kid !== was))); } else sure = b.dataset.del; }
+    else if (b.classList.contains('clWipe')) { if (was === 'all') { for (const k of ['class1', 'class1_log']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} } else sure = 'all'; }
+    const box = ed.querySelector('.qBox'), y = box ? box.scrollTop : 0; paint(); ed.querySelector('.qBox').scrollTop = b.dataset.tab || b.dataset.kid ? 0 : y;
+  };
+  ed.onchange = keep;
+}
+/* before a game: tap your name, or just play */
+function askWho(title, done) {
+  const el = $('#who'), c = myClass.get();
+  el.innerHTML = `<div class="qBox" role="dialog" aria-label="${title}"><div class="qHead"><h2>${title}</h2><button class="ib whX" aria-label="Back to activities"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div class="whGrid">${c.kids.map(k => `<button data-id="${k.id}">${esc(k.name)}</button>`).join('')}</div><div class="whFoot"><button class="chip solo whJust">Just play</button></div></div>`;
+  el.classList.add('on');
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) return; shutWho(); ac(); if (b.classList.contains('whX')) return close(); sfx.chime(740); done(b.dataset.id ? c.kids.find(k => k.id === b.dataset.id) : null); };
+}
+function shutWho() { $('#who').classList.remove('on'); $('#who').innerHTML = ''; }
 
 /* =========================================================
    APP SHELL
@@ -7116,7 +7227,9 @@ function close() {
   history.replaceState(null, '', location.pathname + location.search);
 }
 $('#close').onclick = close;
+$('#hubClass').onclick = () => { ac(); openClass(); };
 addEventListener('keydown', e => {
+  if ($('#cls').classList.contains('on')) { if (e.key === 'Escape') $('#cls .clX').click(); return; }
   if ($('#qEd').classList.contains('on')) { if (e.key === 'Escape') $('#qEd .qX').click(); return; }   // typing questions, not shortcuts
   if (e.key === 'Escape') close();
   if (e.key === 'f' || e.key === 'F') toggleFull();
