@@ -6572,13 +6572,13 @@ EXP.line = {
 const blArc = (cx, cy, rx, ry, a0, a1, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const a = (a0 + (a1 - a0) * i / n) * D2R; return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
 const BL = {
   A: { L: [-86, -56], R: [-94, -124], alt: [[-122, -22], [-72, -72]], lg: [[110, 108], [70, 72]], meet: true, b: ['aL kL hL sL eL wL', 'wR eR sR hR kR aR', 'hL hR'], s: [[[0, 1.3], [.5, 0]], [[.5, 0], [1, 1.3]], [[.2, .84], [.8, .84]]] },
-  C: { L: [-72, -10], R: [62, 5], alt: [[-98, -30, 45, 30]], b: ['wL eL sL sR eR wR'], s: [blArc(.55, .65, .52, .65, -48, -312)] },
-  F: { L: [-72, -8], R: [0, 0], alt: [[-95, -30, 0, 0]], b: ['fM hM sL eL wL', 'sR eR wR'], s: [[[.12, 1.3], [.12, 0], [.9, 0]], [[.12, .6], [.76, .6]]] },
+  C: { L: [-100, -32], R: [75, 35], alt: [[-100, -32, 62, 5], [-72, -10, 62, 5], [-98, -30, 45, 30]], b: ['wL eL sL hL hM wR'], s: [blArc(.55, .65, .52, .65, -48, -312)] },
+  F: { L: [-100, -32], R: [0, 0], alt: [[-72, -8, 0, 0]], b: ['fM hM sL eL wL', 'sR eR wR'], s: [[[.12, 1.3], [.12, 0], [.9, 0]], [[.12, .6], [.76, .6]]] },
   I: { L: [-95, -93], R: [-85, -87], alt: [[-74, -74]], feet: true, b: ['wM sM fM'], s: [[[.5, 0], [.5, 1.3]]] },
   K: { L: [100, 95], R: [-48, -48], lg: [[95, 92], [52, 55]], b: ['sL hL aL', 'wR eR sR hM kR aR'], s: [[[.1, 0], [.1, 1.3]], [[.88, 0], [.14, .68], [.92, 1.3]]] },
   L: { L: [-92, -90], R: [0, 0], b: ['wL eL sL sR eR wR'], s: [[[.15, 0], [.15, 1.3], [.88, 1.3]]] },
-  M: { L: [-135, 45], R: [-45, 135], alt: [[-165, 12], [178, -18]], b: ['hL sL eL wL wR eR sR hR'], s: [[[.04, 1.3], [.04, 0], [.5, .78], [.96, 0], [.96, 1.3]]] },
-  O: { L: [-150, -35], R: [-30, -145], alt: [[-125, -45]], b: ['sM sL eL wL wR eR sR sM'], s: [blArc(.5, .65, .52, .65, 90, 450, 22)] },
+  M: { L: [-114, 38], R: [-66, 142], alt: [[-135, 45], [-150, 25], [-165, 12], [178, -18]], b: ['hL sL eL wL wR eR sR hR'], s: [[[.04, 1.3], [.04, 0], [.5, .78], [.96, 0], [.96, 1.3]]] },
+  O: { L: [-118, -38], R: [-62, -142], alt: [[-150, -35], [-135, -42]], b: ['sM sL eL wL wR eR sR sM'], s: [blArc(.5, .65, .52, .65, 90, 450, 22)] },
   P: { L: [100, 95], R: [-35, -155], alt: [[100, 95, -5, -135]], feet: true, b: ['fM hM sM nO', 'nO wR eR sR sM'], s: [[[.14, 1.3], [.14, 0]], [[.14, 0], [.5, 0], ...blArc(.52, .36, .36, .36, -90, 90, 8), [.14, .72]]] },
   R: { L: [100, 95], R: [-35, -155], alt: [[100, 95, -5, -135]], lg: [[95, 92], [52, 55]], b: ['aL hL sL nO', 'nO wR eR sR sM', 'hM kR aR'], s: [[[.14, 1.3], [.14, 0]], [[.14, 0], [.5, 0], ...blArc(.52, .35, .36, .35, -90, 90, 8), [.14, .7]], [[.45, .7], [.92, 1.3]]] },
   T: { L: [180, 180], R: [0, 0], b: ['wL eL sL sR eR wR', 'sM hM fM'], s: [[[0, 0], [1, 0]], [[.5, 0], [.5, 1.3]]] },
@@ -6596,6 +6596,10 @@ Object.entries(BL).forEach(([k, d], i) => {
   d.ways = [d.vec, ...(d.alt || []).map(w => w.length === 2 ? [...w, m(w[0]), m(w[1])] : w)]; d.back = d.ways.map(w => [m(w[2]), m(w[3]), m(w[0]), m(w[1])]);
   d.hue = BL_HUES[i % BL_HUES.length];
 });
+// said aloud if nobody has made the letter after a few seconds, since many children can't read it yet
+const BL_TIP = { A: 'Hands together up high, feet apart', C: 'One arm curves over your head, one curves down low', F: 'One arm over your head, one straight out', I: 'Both arms straight up', K: 'One arm up, and the leg on that side out',
+  L: 'One arm straight up, one straight out', M: 'Elbows up high, hands at your chin', O: 'Make a big circle over your head', P: 'One hand on your head, elbow out', R: 'One hand on your head, and the leg on that side out',
+  T: 'Both arms straight out', U: 'Elbows out, hands straight up', W: 'Elbows down, hands up', X: 'Arms up and out, feet wide', Y: 'Arms up and out, feet together' };
 const BL_EASY = 'ITYXLUOW'.split('');
 const BL_FOR = { A: ['🍎|apple', '🐜|ant'], C: ['🐱|cat', '🐮|cow', '🚗|car'], F: ['🐟|fish', '🦊|fox', '🐸|frog'], I: ['🧊|ice'], K: ['🪁|kite', '🔑|key', '🦘|kangaroo'], L: ['🦁|lion', '🍋|lemon', '🍃|leaf'], M: ['🌙|moon', '🐵|monkey', '🐭|mouse'],
   O: ['🐙|octopus', '🦉|owl'], P: ['🐷|pig', '🍕|pizza', '🐼|panda'], R: ['🐰|rabbit', '🤖|robot', '🌈|rainbow'], T: ['🐯|tiger', '🐢|turtle', '🌮|taco'], U: ['☂️|umbrella'], W: ['🍉|watermelon', '🐺|wolf'], X: ['🩻|x-ray'], Y: ['🪀|yo-yo'] };
@@ -6676,7 +6680,7 @@ EXP.letters = {
     }
     this.ask();
   },
-  ask() { this.phase = 'ask'; this.qT = 0; this.firstT = null; this.kids.forEach(k => this.clear(k)); },
+  ask() { this.phase = 'ask'; this.tipped = false; this.qT = 0; this.firstT = null; this.kids.forEach(k => this.clear(k)); },
   clear(k) { k.hold = 0; k.done = false; k.s = 0; k.flipT = 0; k.c = null; k.miss = 0; k.said = null; k.legT = 0; },
   get letter() { return this.Q && this.Q.L[this.Q.i]; },
   players() { return people.filter(p => !p.touch && !p.lost && p.pts && p.pts[11].v > .3 && p.pts[12].v > .3); },
@@ -6698,6 +6702,7 @@ EXP.letters = {
     if (this.phase === 'end') { this.pt += dt; if (this.pt > 2) for (const k of ks) { k.hold = blShape(k.m, 'Y') > .7 ? k.hold + dt : Math.max(0, k.hold - dt * 2); if (k.hold > BL_HOLD) { sfx.go(); this.newGame(); return; } } return; }
     if (this.phase === 'word') { this.pt += dt; if (this.pt > (this.mode === 'spell' ? 2.4 : 1.5)) this.next(); return; }
     this.qT += dt; const c = this.letter;
+    if (this.phase === 'ask' && this.mode !== 'sound' && !this.tipped && this.qT > 5 && this.firstT == null && ks.length) { this.tipped = true; this.speak(BL_TIP[c]); }
     if (this.phase === 'ask' && this.qT > .7) for (const k of ks) {
       if (k.done) continue;
       let hit = null, s = 0;
@@ -6726,8 +6731,16 @@ EXP.letters = {
   },
   // where each letter of the word sits on the card at the top
   slot(i) { const n = this.Q ? this.Q.L.length : 1, h = H * .12, st = h * 1.02, pic = h * 1.5, wide = n * st + pic, x0 = W / 2 - wide / 2; return { x: x0 + pic + st * (i + .5), y: H * .215, h, px: x0 + h * .55, wide }; },
-  mini(c, x, y, h, a = 1, hue = BL[c].hue) {   // a small figure showing the shape
-    const sc = h * .145; cmFigure({ x, y: y - h * .12 }, sc, BL[c].vec, hue, a);
+  mini(c, x, y, h, a = 1, hue = BL[c].hue) {   // a small pale figure with the letter lit up on the body
+    const sc = h * .145, o = { x, y: y - h * .12 }, v = BL[c].vec, P = Array.from({ length: 33 }, () => ({ x, y, v: 0 })), put = (i, q) => { P[i] = { x: q.x, y: q.y, v: 1 }; return P[i]; };
+    for (const [d, S, E, Wr, Hp, K, A, n] of [[-1, 11, 13, 15, 23, 25, 27, 0], [1, 12, 14, 16, 24, 26, 28, 2]]) {
+      put(Wr, cmPoint(put(E, cmPoint(put(S, { x: x + d * sc / 2, y: o.y }), v[n], sc * .82)), v[n + 1], sc * .78));
+      put(A, cmPoint(put(K, cmPoint(put(Hp, { x: x + d * sc * .34, y: o.y + sc * 1.35 }), v[4 + n], sc * 1.15)), v[5 + n], sc * 1.1));
+    }
+    g.globalAlpha = a; g.strokeStyle = g.fillStyle = 'rgb(112,132,190)'; g.lineCap = g.lineJoin = 'round'; g.lineWidth = sc * .2;
+    g.beginPath(); for (const L of [[15, 13, 11, 12, 14, 16], [11, 23, 25, 27], [12, 24, 26, 28], [23, 24]]) L.forEach((k, i) => i ? g.lineTo(P[k].x, P[k].y) : g.moveTo(P[k].x, P[k].y)); g.stroke();
+    g.beginPath(); g.arc(x, o.y - sc * .8, sc * .4, 0, TAU); g.fill(); g.globalAlpha = 1;
+    blNeon(blBody(c, { pts: P, sc }), hue, sc * .24, a);
   },
   card(x, y, w, h, hue, a = 1, glow = 0) { g.globalAlpha = a; g.fillStyle = 'rgba(12,18,52,.85)'; g.strokeStyle = `hsla(${hue},100%,78%,${.45 + .5 * glow})`; g.lineWidth = Math.max(2, H * (.003 + .004 * glow)); g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, H * .035); g.fill(); g.stroke(); g.globalAlpha = 1; },
   draw(t) {
@@ -6773,7 +6786,7 @@ EXP.letters = {
       const h = H * (Q.ch.length > 2 ? .3 : .36), m = h * .56 + H * .02, x = i % 2 ? W - m : m, y = Q.ch.length > 2 ? H * (.47 + .33 * (i >> 1)) : H * .55, on = ks.some(k => k.c === o.c && k.hold > .05), a = o.out ? .28 : 1;
       this.card(x, y, h * 1.12, h, BL[o.c].hue, a, on ? 1 : 0); blNeon(blGlyph(o.c, x - h * .36, y - h * .27, h * .28), BL[o.c].hue, h * .04, a); this.mini(o.c, x + h * .17, y, h, a);
     });
-    else if (this.phase === 'ask') { const h = H * .36, x = h * .56 + H * .02, y = H * .55; this.card(x, y, h * 1.12, h, BL[c].hue); blNeon(blGlyph(c, x - h * .36, y - h * .27, h * .28), BL[c].hue, h * .04); this.mini(c, x + h * .17, y, h); }
+    else if (this.phase === 'ask') { const h = H * .36, x = h * .56 + H * .02, y = H * .55; this.card(x, y, h * 1.12, h, BL[c].hue); blNeon(blGlyph(c, x - h * .36, y - h * .27, h * .28), BL[c].hue, h * .04); this.mini(c, x + h * .17, y, h); EXP.pop.words(BL_TIP[c], x, y + h * .5 + H * .055, h * 1.1, H * .09, H * .032, { weight: 600, edge }); }
     // letters peeling off the bodies: body shape, then real letter, then up to the word
     for (const f of this.fly) {
       const b = BL[f.c], q = smEase(clamp(f.t / .45, 0, 1)), up = clamp((f.t - .7) / .5, 0, 1), u = up * up * (3 - 2 * up), s = this.slot(Q.i), xs = f.from.flat(), cx = xs.reduce((a, v) => a + v[0], 0) / xs.length, cy = xs.reduce((a, v) => a + v[1], 0) / xs.length, big = f.sc * 3.4;
