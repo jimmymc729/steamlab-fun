@@ -163,6 +163,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clS.good{background:rgba(70,220,130,.2);color:#a6ffc8}.clS.mid{background:rgba(255,205,90,.2);color:#ffe29a}.clS.low{background:rgba(255,130,90,.22);color:#ffc4ab}
 .clCard{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,.05);font-size:17px}.clDots{display:flex;gap:5px;flex-wrap:wrap}.clDots u{width:16px;height:16px;border-radius:50%;border:2px solid #ff9d76}.clDots u.y{background:#4fdc8a;border-color:#4fdc8a}
 .clMiss{display:flex;flex-wrap:wrap;gap:6px 14px;color:#d6e2ff}.clNone{padding:20px 0;font-size:18px;color:var(--dim)}
+.acWho{font-size:19px}.acState{font-size:18px;font-weight:600;color:#a6ffc8}.acLead{font-size:19px}.acList{padding-left:22px;font-size:17px;line-height:1.7;color:#d6e2ff}.acIn{max-width:420px}.acStay{display:flex;align-items:center;gap:10px;font-size:17px;min-height:44px}#cls .acStay input{width:24px;height:24px;flex:none}#cls .acCode{font-size:30px;letter-spacing:8px;max-width:230px}.chip:disabled{opacity:.6}
 .clFoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:15px;color:var(--dim)}
 .whGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.whGrid button{min-height:72px;padding:8px 12px;border-radius:20px;font-size:25px;font-weight:700;background:linear-gradient(160deg,rgba(70,110,230,.5),rgba(80,50,170,.5));border:1px solid rgba(160,200,255,.35);overflow-wrap:anywhere}.whGrid button:active{transform:scale(.96)}
 .whFoot{display:flex;justify-content:center;position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;padding:12px 0 18px}.whFoot .chip{font-size:20px;padding:14px 30px}
@@ -655,7 +656,8 @@ const Music = {
 
 /* ---------------- camera + body tracking ---------------- */
 let camOK = false, camTried = false, camMsg = '';
-let landmarker = null, poseState = 'loading', visionMod = null, visionFiles = null;
+let landmarker = null, poseState = 'loading',   // loading | ready | failed
+   visionMod = null, visionFiles = null;
 // Camera sensitivity: how sure the tracker must be before it counts someone.
 // High picks up children far away or half hidden. Low ignores faint shapes and people far in the background.
 const SENS = {
@@ -672,12 +674,21 @@ function applySens() {
 // The main tracker follows people from frame to frame, but when two bodies overlap it treats them as one
 // and drops someone. The rescuer looks at the whole picture fresh (no frame-to-frame merging) and is only
 // run while someone has gone missing, to find them again.
+// Games follow up to 6 people, so they stay quick. Activities that are just for being together (crowd: true) fit as many as the camera can follow.
+const PLAYERS = 6, CROWD = 12;
+let maxPeople = PLAYERS;
+function setMaxPeople(n) {
+  if (n === maxPeople) return;
+  maxPeople = n; seenMax = 0; strips = [];
+  for (const lm of [landmarker, rescuer]) if (lm) { try { lm.setOptions({ numPoses: n }); } catch (e) {} }
+}
 let rescuer = null, rescueTick = 0, seenMax = 0, seenMaxT = 0;
 async function initRescuer(vision, files) {
-  const opts = { baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: 6,
+  const opts = { baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'IMAGE', numPoses: maxPeople,
     minPoseDetectionConfidence: sens().det, minPosePresenceConfidence: sens().pres, minTrackingConfidence: sens().track };
   try { rescuer = await vision.PoseLandmarker.createFromOptions(files, opts); }
   catch (e) { try { opts.baseOptions.delegate = 'CPU'; rescuer = await vision.PoseLandmarker.createFromOptions(files, opts); } catch (e2) { console.warn('Rescue tracker failed', e2); } }
+  if (rescuer && opts.numPoses !== maxPeople) rescuer.setOptions({ numPoses: maxPeople });
 }
 const poseMid = l => ({ x: (l[11].x + l[12].x) / 2, y: (l[11].y + l[12].y) / 2, w: Math.hypot(l[11].x - l[12].x, l[11].y - l[12].y) });
 function rescuePoses(poses, now) {
@@ -695,7 +706,42 @@ function rescuePoses(poses, now) {
     if (out.every(o => { const q = poseMid(o); return Math.hypot(q.x - m.x, q.y - m.y) > Math.max(.035, Math.min(q.w, m.w) * .6); })) out.push(l);
   }
   return out;
-}     // loading | ready | failed
+}
+// The tracker shrinks the whole picture before it looks for people, so most of a long row of children gets missed.
+// In crowd activities the picture is also searched in tall overlapping strips, one per camera frame, where each child is bigger.
+const STRIPS = 6, STRIP_W = .235, STRIP_KEEP = 450;
+const stripCv = document.createElement('canvas'), stripCtx = stripCv.getContext('2d');
+let strips = [], stripTurn = 0;
+function crowdPoses(poses, now) {
+  if (!rescuer) return poses;
+  const vw = video.videoWidth, vh = video.videoHeight, gap = (1 - STRIP_W) / (STRIPS - 1);
+  // strips that found someone lately are looked at most often; every third look goes to the next strip in line, for newcomers
+  stripTurn++;
+  let k = stripTurn % STRIPS;
+  const busy = strips.map((s, i) => [s, i]).filter(([s]) => s && s.need && now - s.at < 1500);
+  if (stripTurn % 3 && busy.length) k = busy.reduce((a, b) => b[0].at < a[0].at ? b : a)[1];
+  else k = Math.floor(stripTurn / (busy.length ? 3 : 1)) % STRIPS;
+  const x0 = k * gap, tw = Math.round(STRIP_W * vw);
+  if (stripCv.width !== tw || stripCv.height !== vh) { stripCv.width = tw; stripCv.height = vh; }
+  stripCtx.drawImage(video, -x0 * vw, 0);
+  try {
+    const found = [];
+    for (const l of rescuer.detect(stripCv).landmarks || []) {
+      const q = l.map(o => ({ ...o, x: x0 + o.x * STRIP_W, z: (o.z || 0) * STRIP_W })), c = poseMid(q).x - (x0 + STRIP_W / 2);
+      // a child on the edge of two strips belongs to the one that sees them whole
+      if ((k === 0 && c < 0) || (k === STRIPS - 1 && c > 0) || Math.abs(c) <= gap * .6) found.push(q);
+    }
+    strips[k] = { at: now, found, need: false };
+  } catch (e) { return poses; }
+  const out = poses.slice();
+  const near = (a, b) => { const p = poseMid(a), q = poseMid(b); return Math.hypot(p.x - q.x, (p.y - q.y) * vh / vw) < Math.max(.025, Math.min(p.w, q.w) * .7); };
+  for (const s of strips.filter(Boolean).sort((a, b) => b.at - a.at)) {
+    if (now - s.at > STRIP_KEEP) continue;
+    s.need = false;
+    for (const l of s.found) if (out.length < maxPeople && !out.some(o => near(o, l))) { out.push(l); s.need = true; }
+  }
+  return out;
+}
 let camView = store.get('camview2', 'on');        // off | dim | on
 let camLook = store.get('camlook', 'bw');          // color | bw | soft | spot: a calmer camera so the games stand out
 let mirror = store.get('mirror', 'on') !== 'off';  // some cameras already flip their picture
@@ -728,11 +774,12 @@ async function initPose() {
     visionMod = vision; visionFiles = files;
     if (cur && cur.wantSeg) initSeg();
     const opts = {
-      baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: 6,
+      baseOptions: { modelAssetPath: MP_MODEL, delegate: 'GPU' }, runningMode: 'VIDEO', numPoses: maxPeople,
       minPoseDetectionConfidence: sens().det, minPosePresenceConfidence: sens().pres, minTrackingConfidence: sens().track
     };
     try { landmarker = await vision.PoseLandmarker.createFromOptions(files, opts); }
     catch (e) { opts.baseOptions.delegate = 'CPU'; landmarker = await vision.PoseLandmarker.createFromOptions(files, opts); }
+    if (opts.numPoses !== maxPeople) landmarker.setOptions({ numPoses: maxPeople });
     poseState = 'ready';
     initRescuer(vision, files);
   } catch (e) {
@@ -850,7 +897,7 @@ function settled(p, wait) {
   return x1 - x0 < p.sc * .9 && s1 / s0 < 1.4;
 }
 function choosePlayers(dt) {
-  const J = JOIN[sensKey];
+  const J = JOIN[sensKey], back = maxPeople > PLAYERS ? .6 : 1;   // a crowd can have a back row
   gonePlayers = gonePlayers.filter(q => trackT - q.at < 5);
   // a player who drops out of view and comes back near the same spot carries straight on
   for (const p of tracked) if (!p.player && !p.lost) {
@@ -860,7 +907,7 @@ function choosePlayers(dt) {
   const playing = tracked.filter(p => p.player), empty = !playing.length && !gonePlayers.length;
   const biggest = Math.max(0, ...playing.filter(p => !p.lost).map(p => p.sc));
   for (const p of tracked) {
-    if (!p.player) { if (empty ? p.age > .2 && !p.lost : settled(p, J.wait) && p.sc >= biggest * J.size) setPlayer(p); continue; }
+    if (!p.player) { if (empty ? p.age > .2 && !p.lost : settled(p, J.wait) && p.sc >= biggest * J.size * back) setPlayer(p); continue; }
     // the first people seen join at once, but anyone among them who turns out to be walking through is dropped again
     if (settled(p, J.wait)) p.proven = true;
     const way = Math.abs(p.vx) > p.sc * .6 ? Math.sign(p.vx) : 0;
@@ -868,7 +915,7 @@ function choosePlayers(dt) {
     if (way) p.way = way;
     if (!p.proven && !p.lost && p.age > .5 && Math.abs(p.vx) > p.sc && playing.some(q => q !== p && q.proven)) { p.player = false; p.kept = false; continue; }
     // someone far behind the real players (say, they were the first one seen) is let go after a while
-    p.farT = !p.lost && p.sc < biggest * J.size * .75 ? (p.farT || 0) + dt : 0;
+    p.farT = !p.lost && p.sc < biggest * J.size * back * .75 ? (p.farT || 0) + dt : 0;
     if (p.farT > 2) { p.player = false; p.kept = false; p.farT = 0; }
   }
   bodies = tracked.filter(p => p.player);
@@ -999,7 +1046,7 @@ function detect(now) {
   let res;
   try { res = landmarker.detectForVideo(video, now); } catch (e) { return; }
   const dt = lastDetect ? Math.min(.25, (now - lastDetect) / 1000) : 0; lastDetect = now;
-  updateBodies(rescuePoses(res.landmarks || [], now), dt);
+  updateBodies((maxPeople > PLAYERS ? crowdPoses : rescuePoses)(res.landmarks || [], now), dt);
   if (poseMasksOn) takePoseMasks(res);
 }
 
@@ -5246,7 +5293,7 @@ function drawReindeer(p, F, t) {
 }
 const LOOKS = { elf: drawElf, reindeer: drawReindeer, santa: drawSanta };
 EXP.xmas = {
-  title: 'Christmas Dress-Up', camFull: true, wantSeg: true, look: store.get('xm_look', 'elf'), bg: store.get('xm_bg', 'pole'), piles: store.get('xm_piles', 'on'),
+  title: 'Christmas Dress-Up', crowd: true, camFull: true, wantSeg: true, look: store.get('xm_look', 'elf'), bg: store.get('xm_bg', 'pole'), piles: store.get('xm_piles', 'on'),
   start() {
     this.snow = Array.from({ length: Math.round(W * H / 16000) }, () => this.flake(true));
     this.photo = null; this.controls(); this.skinT = 0;
@@ -5782,7 +5829,7 @@ const SM_DRAW = {
 const SM_LOOKS = Object.keys(SM_NAMES);
 
 EXP.silly = {
-  title: 'Silly Me', camFull: true,
+  title: 'Silly Me', crowd: true, camFull: true,
   set: store.get('sm_set', 'all'), swap: store.get('sm_swap', '15'), same: store.get('sm_same', 'diff'), twin: store.get('sm_twin', 'off'),
   start() { this.st = new Map(); this.swapT = 0; this.photo = null; this.tipT = 0; this.controls(); },
   stop() {},
@@ -7139,7 +7186,8 @@ const myClass = {
   put(c) { store.set('class1', JSON.stringify(c)); },
   on() { const c = this.get(); return c.ask !== false && c.kids.length > 0; },
   log() { try { const L = JSON.parse(store.get('class1_log', '[]')); return Array.isArray(L) ? L : []; } catch (e) { return []; } },
-  add(kid, e) { let L = this.log(); L.push({ t: Date.now(), kid, ...e }); if (L.length > 8000) L = L.slice(-8000); store.set('class1_log', JSON.stringify(L)); },
+  add(kid, e) { const L = this.log(); L.push({ t: Date.now(), kid, ...(acct.on() ? { id: acct.rid() } : {}), ...e }); this.keep(L); acct.soon(); },
+  keep(L) { if (L.length > 8000) L = L.slice(-8000); store.set('class1_log', JSON.stringify(L)); },
   /* names typed or pasted: one on each line, or a single line with commas */
   parse(s) { const l = s.split(/[\n\r\t]+/).map(x => x.trim()).filter(Boolean); return (l.length === 1 ? l[0].split(/[,;]/) : l).map(x => x.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean); },
   skill(e) { return e.game === 'line' ? (NL_TOPICS[e.topic] || {}).n || e.topic : e.topic; },
@@ -7161,6 +7209,82 @@ const myClass = {
     });
   }
 };
+/* ---------- Teacher account (optional) ----------
+   Saves results online so they can be opened on another device. Students are random numbers online: names are never sent.
+   Only answers with an id are sent, and only a teacher who is signed in gives them one. */
+const ACCT_READY = !/(^|\.)(moveit|steamlab)\.fun$/.test(location.hostname);   // test version only: not on the live site yet
+const acct = {
+  st: (() => { try { const a = JSON.parse(store.get('acct', 'null')); if (a && typeof a === 'object') return a; } catch (e) {} return {}; })(),
+  busy: null, again: false, state: '', timer: 0,
+  on() { return ACCT_READY && !!this.st.in; },
+  put() { store.set('acct', JSON.stringify(this.st)); },
+  rid() { return [...crypto.getRandomValues(new Uint8Array(12))].map(x => x.toString(16).padStart(2, '0')).join(''); },
+  mask(e) { return e.replace(/^(.)[^@]*/, '$1•••'); },
+  async api(path, data) {
+    let r; try { r = await fetch('/api/' + path, data ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) } : {}); } catch (e) { throw Object.assign(new Error('Can’t reach the internet. Please try again.'), { offline: true }); }
+    let o = null; try { o = await r.json(); } catch (e) {}
+    if (r.status === 401 && path !== 'signin') { this.st.in = false; this.put(); }
+    if (!r.ok || !o) throw Object.assign(new Error((o && o.error) || 'Something went wrong. Please try again.'), { status: r.status });
+    return o;
+  },
+  number(c) { let n; do n = 100000 + crypto.getRandomValues(new Uint32Array(1))[0] % 900000; while (c.kids.some(k => k.sid === n)); return n; },
+  waiting() { const c = myClass.get(), ids = new Set(c.kids.map(k => k.id)); return myClass.log().filter(e => e.id && !e.up && ids.has(e.kid)); },
+  earlier() { const c = myClass.get(), ids = new Set(c.kids.map(k => k.id)); return myClass.log().filter(e => !e.id && ids.has(e.kid)); },
+  soon(ms = 3000) { if (!this.on()) return; clearTimeout(this.timer); this.timer = setTimeout(() => this.sync(), ms); },
+  /* one sync at a time. If more answers arrive meanwhile, it goes round again */
+  sync() {
+    if (!this.on()) return Promise.resolve();
+    if (this.busy) { this.again = true; return this.busy; }
+    this.show('Saving…');
+    this.busy = (async () => {
+      try { do { this.again = false; await this.push(); await this.pull(); } while (this.again && this.on()); this.show(''); }
+      catch (e) { this.show(e.status === 401 ? '' : e.offline ? 'Waiting for the internet' : e.message); if (this.on()) this.soon(60000); }
+      finally { this.busy = null; }
+    })();
+    return this.busy;
+  },
+  async push() {
+    while (this.st.forget && this.st.forget.length) { await this.api('forget', { student: this.st.forget[0] }); this.st.forget.shift(); this.put(); }
+    for (let W; (W = this.waiting().slice(0, 200)).length;) {
+      const c = myClass.get(); let ch = false; for (const k of c.kids) if (!k.sid) { k.sid = this.number(c); ch = true; } if (ch) myClass.put(c);
+      const sid = new Map(c.kids.map(k => [k.id, k.sid])), rows = W.filter(e => sid.has(e.kid)).map(e => ({ id: e.id, student: sid.get(e.kid), t: e.t, game: e.game, topic: e.topic, level: e.level, q: e.q, ok: !!e.right, wrong: e.wrong, sec: e.sec, mode: e.mode, side: e.side, v: e.v, u: e.u }));
+      await this.api('save', { rows });
+      const done = new Set(W.map(e => e.id)), L = myClass.log(); for (const e of L) if (done.has(e.id)) e.up = 1; myClass.keep(L);
+    }
+  },
+  async pull() {
+    for (let more = true; more;) {
+      const r = await this.api('load?after=' + (this.st.after || 0)), c = myClass.get(), gone = new Set(r.gone); let L = myClass.log(), ch = false, lc = false;
+      const out = new Set(c.kids.filter(k => k.sid && gone.has(k.sid)).map(k => k.id)); if (out.size) { c.kids = c.kids.filter(k => !out.has(k.id)); L = L.filter(e => !out.has(e.kid)); ch = lc = true; }
+      const have = new Set(L.map(e => e.id).filter(Boolean)), by = new Map(c.kids.filter(k => k.sid).map(k => [k.sid, k.id]));
+      for (const x of r.rows) {
+        if (have.has(x.id) || gone.has(x.student)) continue;
+        if (!by.has(x.student)) { const id = 's' + x.student; c.kids.push({ id, sid: x.student, name: 'Student ' + x.student }); by.set(x.student, id); ch = true; }
+        const e = { t: x.t, kid: by.get(x.student), id: x.id, up: 1, game: x.game, subject: x.subject, topic: x.topic, level: x.level, q: x.q || '', right: !!x.ok, wrong: x.wrong, sec: x.sec, mode: x.mode }; if (x.side) e.side = x.side; if (x.v != null) { e.v = x.v; e.u = x.u; } L.push(e); lc = true;
+      }
+      if (ch) myClass.put(c); if (lc) myClass.keep(L.sort((a, b) => a.t - b.t));
+      this.st.after = r.after; this.put(); more = r.more;
+    }
+  },
+  show(s) { this.state = s; const el = $('#cls .acState'); if (el) el.textContent = this.line(); },
+  line() { const n = this.waiting().length; return this.state === 'Saving…' ? this.state : n ? `${n} ${n === 1 ? 'answer is' : 'answers are'} saved here and waiting to go online${this.state ? `. ${this.state}` : ''}` : this.state || (this.earlier().length ? 'New answers are saved online by themselves' : 'Everything is saved online'); },
+  begin(email) { const old = this.st.who === email ? this.st : {}; this.st = { in: true, who: email, after: old.after || 0, forget: old.forget || [] }; this.put(); },
+  /* a class already tied to someone else's account must not be mixed into this one */
+  clash(email) { return !!this.st.who && this.st.who !== email && myClass.get().kids.some(k => k.sid); },
+  clear() { clearTimeout(this.timer); this.st = {}; for (const k of ['class1', 'class1_log', 'acct']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} },
+  async out(wipe) { if (this.busy) await this.busy; await this.api('signout', {}); this.st.in = false; this.put(); if (wipe) this.clear(); },
+  /* after the online account is deleted: what's here goes back to being only on this device */
+  forgetAll() { clearTimeout(this.timer); this.st = {}; this.put(); const c = myClass.get(); for (const k of c.kids) delete k.sid; myClass.put(c); myClass.keep(myClass.log().map(({ id, up, ...e }) => e)); },
+  names() { return JSON.stringify({ app: 'moveit-names', v: 1, names: this.numbered().map(k => ({ n: k.sid, name: k.name })) }, null, 1); },
+  numbered() { const c = myClass.get(); let ch = false; for (const k of c.kids) if (!k.sid) { k.sid = this.number(c); ch = true; } if (ch) myClass.put(c); return c.kids; },
+  loadNames(s) {
+    let o; try { o = JSON.parse(s); } catch (e) {} if (!o || o.app !== 'moveit-names' || !Array.isArray(o.names)) return null;
+    const c = myClass.get(); let n = 0;
+    for (const x of o.names.slice(0, 200)) { const name = String(x && x.name || '').replace(/\s+/g, ' ').trim().slice(0, 24); if (!name || !Number.isInteger(x.n) || x.n < 100000 || x.n > 999999) continue; const k = c.kids.find(k => k.sid === x.n); if (k) k.name = name; else c.kids.push({ id: 's' + x.n, sid: x.n, name }); n++; }
+    myClass.put(c); return n;
+  }
+};
+if (ACCT_READY) { addEventListener('online', () => acct.soon(500)); acct.soon(4000); }
 /* reports for goal meetings: a clean page to print (or save as a PDF), and a spreadsheet with every answer. Both are made on this device */
 const dataReport = {
   day: t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }),
@@ -7193,7 +7317,7 @@ const dataReport = {
   }
 };
 function openClass(tab = 'names', kidId = null) {
-  const ed = $('#cls'); let sure = null, msg = '', draft = '';
+  const ed = $('#cls'); let sure = null, msg = '', draft = '', mail = '', step = 'email', wait = false, stay = false;
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
   const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = '<div class="qBtns"><button class="clPlay" data-game="line">Play now<small>Number Line Jump</small></button><button class="clPlay" data-game="reach">Play now<small>Reach &amp; Balance</small></button></div>';
   const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Tap Play now, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>
@@ -7209,27 +7333,67 @@ function openClass(tab = 'names', kidId = null) {
   const one = (k, L) => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(g => `<h4 class="clHd">${g.n}</h4>` + g.skills.map(s => {
     const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.sub === 'move' ? [] : s.all.filter(e => !e.right).slice(-6).reverse(), D = myClass.days(s.all);
     return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${s.sub === 'move' ? `Met the goal ${s.ok} of the last ${s.of} tries.` : `${s.ok} of the last ${s.of} right on the first try.`}</p>${s.sub === 'move' ? myClass.sides(s.all).map(x => `<p><b>${x.side === 'left' ? 'Left' : 'Right'}:</b> ${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}</p>`).join('') : ''}${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Missed:</b> ${miss.map(e => `<span>${esc(e.q)}${e.wrong != null ? ` (landed on ${esc(e.wrong)})` : ''}</span>`).join('')}</p>` : ''}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p>' + play}`; };
+  const many = n => `${n} ${n === 1 ? 'answer' : 'answers'}`;
+  const account = c => {
+    if (acct.on()) { const old = acct.earlier().length, unnamed = c.kids.filter(k => k.name === 'Student ' + k.sid).length; return `<p class="acWho">Signed in as <b>${esc(acct.mask(acct.st.who))}</b></p><p class="acState" role="status">${esc(acct.line())}</p>
+      ${unnamed ? `<p class="qHelp">${unnamed === 1 ? '1 student has' : `${unnamed} students have`} no name on this device yet. Load your name list, or type the names in the Names tab.</p>` : ''}
+      ${old ? `<div class="qBtns"><button class="chip on acOld">Save ${many(old)} from before you signed in</button></div>` : ''}
+      <h4 class="clHd">Name list</h4><p class="qHelp">Names stay on this device. To see them on another one, save the list as a file and load it there. Keep the file somewhere safe.</p>
+      <div class="qBtns">${c.kids.length ? '<button class="chip solo acSave">Save name list</button>' : ''}<button class="chip solo acLoad">Load name list</button><input type="file" class="acFile" accept=".json,application/json" aria-label="Name list file" hidden></div>
+      <span class="qMsg clMsg" role="status">${esc(msg)}</span>
+      <h4 class="clHd">Finished?</h4><div class="qBtns"><button class="chip solo acOut">Sign out</button><button class="chip solo acClear">${sure === 'clear' ? 'Tap again to clear names and data here' : 'Sign out and clear this device'}</button></div>
+      <p class="qHelp">${sure === 'clear' ? 'Names are only on this device, so save your name list first. Results stay online.' : 'On a shared board, clear the device so nobody else sees your class.'}</p>
+      <div class="qBtns"><button class="chip solo acGone">${sure === 'gone' ? 'Tap again to delete it for good' : 'Delete my account'}</button></div>${sure === 'gone' ? '<p class="qHelp">This erases your email and every result online. It can’t be undone. The class on this device stays until you delete it.</p>' : ''}`; }
+    return `<p class="acLead">Sign in to save results online and open them on another device. It’s optional, and only for teachers.</p>
+      <ul class="acList"><li>Saved online: your email, student numbers and their results</li><li>Never sent: student names and the camera picture</li><li>Results are erased after about 13 months</li></ul>
+      ${step === 'email' ? `<label class="clLab acIn">Your email<input type="email" class="acMail" autocomplete="email" inputmode="email" maxlength="200" value="${esc(mail)}"></label><div class="qBtns"><button class="chip on acSend"${wait ? ' disabled' : ''}>${wait ? 'Sending…' : 'Email me a code'}</button></div>`
+      : `<p>We emailed a 6-digit code to <b>${esc(acct.mask(mail))}</b>. If it doesn’t come, check spam.</p><label class="clLab acIn">Code<input class="acCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="6-digit code"></label>
+        <label class="acStay"><input type="checkbox"${stay ? ' checked' : ''}> Keep me signed in here for 30 days</label><div class="qBtns"><button class="chip on acIn2"${wait ? ' disabled' : ''}>${wait ? 'Signing in…' : 'Sign in'}</button><button class="chip solo acBack">Send a new code</button></div>`}
+      <span class="qMsg clMsg" role="status">${esc(msg)}</span>`;
+  };
+  const refresh = () => { if (ed.classList.contains('on') && ed.querySelector('.qBox')) paint(); };
+  const doAcct = async b => {
+    const run = async f => { wait = true; paint(); try { await f(); } catch (x) { msg = x.message; } wait = false; refresh(); };
+    if (b.classList.contains('acSend')) { if (!mail.includes('@')) { msg = 'Type your email first.'; return; } if (acct.clash(mail)) { msg = 'Another teacher’s class is on this device. Delete that class first, or use the same email.'; return; } return run(async () => { await acct.api('code', { email: mail }); step = 'code'; }); }
+    if (b.classList.contains('acBack')) { step = 'email'; return; }
+    if (b.classList.contains('acIn2')) { const code = ed.querySelector('.acCode').value; return run(async () => { await acct.api('signin', { email: mail, code, stay }); acct.begin(mail); step = 'email'; mail = ''; await acct.sync(); }); }
+    if (b.classList.contains('acOld')) { const L = myClass.log(), kids = new Set(myClass.get().kids.map(k => k.id)); for (const e of L) if (!e.id && kids.has(e.kid)) e.id = acct.rid(); myClass.keep(L); return run(() => acct.sync()); }
+    if (b.classList.contains('acSave')) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([acct.names()], { type: 'application/json' })); a.download = 'moveit-name-list.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); msg = 'Name list saved to your downloads.'; return; }
+    if (b.classList.contains('acOut')) return run(() => acct.out(false));
+  };
   const paint = () => {
     const c = myClass.get(), L = tab === 'res' ? myClass.log() : [], k = kidId && c.kids.find(x => x.id === kidId);
     ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
-      <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Data</button></div>
+      <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Data</button>${ACCT_READY ? `<button class="chip${tab === 'acct' ? ' on' : ''}" data-tab="acct">Account</button>` : ''}</div>
       ${tab === 'res' && L.some(e => k ? e.kid === k.id : c.kids.some(x => x.id === e.kid)) ? `<div class="qBtns clRep"><button class="chip on" data-rep="print">${k ? `Print ${esc(k.name)}’s report` : 'Print all reports'}</button><button class="chip solo" data-rep="csv">Download spreadsheet</button></div><p class="qHelp">${k ? '' : 'One page or more for each student. Tap a name for just one. '}To get a PDF, tap Print and choose “Save as PDF.” Reports show student names, so share them with care.</p>` : ''}
-      ${tab === 'names' ? names(c) : k ? one(k, L) : list(c, L)}
-      <div class="clFoot"><span>Saved only on this device. Clearing the browser’s data erases it.</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? 'Tap again to delete everything' : 'Delete class and data'}</button>` : ''}</div></div>`;
+      ${tab === 'acct' ? account(c) : tab === 'names' ? names(c) : k ? one(k, L) : list(c, L)}
+      <div class="clFoot"><span>${acct.on() ? 'Names are only on this device. Results are also saved online.' : 'Saved only on this device. Clearing the browser’s data erases it.'}</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? (acct.on() ? 'Tap again to clear names and data here' : 'Tap again to delete everything') : acct.on() ? 'Sign out and clear this device' : 'Delete class and data'}</button>` : ''}</div></div>`;
   };
   const keep = () => {   // names edited in place
     const c = myClass.get(); let ch = false; const t = ed.querySelector('.clNew'); if (t) draft = t.value;
     for (const i of ed.querySelectorAll('.clKid input')) { const k = c.kids.find(x => x.id === i.dataset.id), v = i.value.replace(/\s+/g, ' ').trim(); if (k && v && v !== k.name && !c.kids.some(o => o !== k && o.name.toLowerCase() === v.toLowerCase())) { k.name = v; ch = true; } }
     if (ch) myClass.put(c);
+    const m = ed.querySelector('.acMail'), st = ed.querySelector('.acStay input'); if (m) mail = m.value.trim().toLowerCase(); if (st) stay = st.checked;
   };
+  if (acct.on()) acct.sync().then(refreshList);
+  function refreshList() { if (ed.classList.contains('on') && tab !== 'names' && ed.querySelector('.qBox') && !sure) paint(); }
   paint(); ed.classList.add('on');
+  ed.onkeydown = e => { if (e.key === 'Enter' && e.target.matches('.acMail,.acCode')) ed.querySelector('.acSend,.acIn2')?.click(); };
   ed.onclick = e => {
     const b = e.target.closest('button'); if (!b) return; keep(); const was = sure; sure = null; msg = '';
     if (b.classList.contains('clX')) { ed.classList.remove('on'); ed.innerHTML = ''; return; }
     if (b.classList.contains('clPlay')) { ed.classList.remove('on'); ed.innerHTML = ''; const G = EXP[b.dataset.game]; open(b.dataset.game); if (!G.choosing) G.pickName('Who’s playing?'); return; }
     const c = myClass.get();
     if (b.dataset.rep) { const ks = kidId ? c.kids.filter(k => k.id === kidId) : c.kids, L = myClass.log(); dataReport[b.dataset.rep === 'csv' ? 'save' : 'print'](ks, L); return; }
-    if (b.dataset.tab) { tab = b.dataset.tab; kidId = null; }
+    if (b.classList.contains('acLoad')) { ed.querySelector('.acFile').click(); return; }
+    if (b.classList.contains('acClear') || (b.classList.contains('clWipe') && acct.on())) {
+      const key = b.classList.contains('clWipe') ? 'all' : 'clear';
+      if (was !== key) sure = key;
+      else { (async () => { try { await acct.sync(); if (acct.waiting().length) throw new Error(`${many(acct.waiting().length)} not saved online yet, so nothing was cleared. Check the internet and try again.`); await acct.out(true); msg = 'Signed out. This device is clear.'; } catch (x) { msg = x.message; } tab = 'acct'; refresh(); })(); return; }
+    }
+    else if (b.classList.contains('acGone')) { if (was !== 'gone') sure = 'gone'; else { (async () => { try { if (acct.busy) await acct.busy; await acct.api('wipe', { sure: 'delete everything' }); acct.forgetAll(); msg = 'Your account is deleted.'; } catch (x) { msg = x.message; } refresh(); })(); return; } }
+    else if (/(^| )ac[A-Z]/.test(b.className)) doAcct(b);
+    else if (b.dataset.tab) { tab = b.dataset.tab; kidId = null; }
     else if (b.dataset.kid) kidId = b.dataset.kid;
     else if (b.classList.contains('clBack')) kidId = null;
     else if (b.dataset.ask) { c.ask = b.dataset.ask === '1'; myClass.put(c); }
@@ -7238,11 +7402,11 @@ function openClass(tab = 'names', kidId = null) {
       for (const nm of got) { if (c.kids.some(k => k.name.toLowerCase() === nm.toLowerCase())) same.push(nm); else if (c.kids.length < 60) { c.kids.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: nm }); n++; } }
       myClass.put(c); draft = ''; msg = !got.length ? 'Type a name first.' : (n ? `Added ${n} ${n === 1 ? 'name' : 'names'}. ` : '') + (same.length ? `${same[0]} is already on the list. Add an initial to tell them apart.` : '');
     }
-    else if (b.dataset.del) { if (was === b.dataset.del) { c.kids = c.kids.filter(k => k.id !== was); myClass.put(c); store.set('class1_log', JSON.stringify(myClass.log().filter(x => x.kid !== was))); } else sure = b.dataset.del; }
-    else if (b.classList.contains('clWipe')) { if (was === 'all') { for (const k of ['class1', 'class1_log']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} } else sure = 'all'; }
+    else if (b.dataset.del) { if (was === b.dataset.del) { const gone = c.kids.find(k => k.id === was); if (gone && gone.sid && acct.st.who) { (acct.st.forget = acct.st.forget || []).push(gone.sid); acct.put(); acct.soon(100); } c.kids = c.kids.filter(k => k.id !== was); myClass.put(c); store.set('class1_log', JSON.stringify(myClass.log().filter(x => x.kid !== was))); } else sure = b.dataset.del; }
+    else if (b.classList.contains('clWipe')) { if (was === 'all') { for (const k of ['class1', 'class1_log']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} if (acct.st.who) { acct.st = {}; acct.put(); } } else sure = 'all'; }
     const box = ed.querySelector('.qBox'), y = box ? box.scrollTop : 0; paint(); ed.querySelector('.qBox').scrollTop = b.dataset.tab || b.dataset.kid ? 0 : y;
   };
-  ed.onchange = keep;
+  ed.onchange = e => { if (e.target.matches('.acFile')) { const f = e.target.files[0]; if (f) f.text().then(t => { const n = acct.loadNames(t); msg = n == null ? 'That isn’t a MoveIt name list.' : `Loaded ${n} ${n === 1 ? 'name' : 'names'}.`; refresh(); }); return; } keep(); };
 }
 /* before a game: tap your name, or just play */
 function askWho(title, done) {
@@ -7519,7 +7683,7 @@ grid.addEventListener('click', e => { const c = e.target.closest('.card'); if (c
 let cur = null, curId = null;
 function open(id) {
   ac(); sfx.chime(740);
-  cur = EXP[id]; curId = id;
+  cur = EXP[id]; curId = id; setMaxPeople(cur.crowd ? CROWD : PLAYERS);
   parts.length = rings.length = floats.length = 0;
   $('#hub').classList.add('gone'); $('#hud').classList.add('on');
   $('#title').textContent = cur.title;
@@ -7533,7 +7697,7 @@ function close() {
   if (cur.stop) cur.stop();
   wantPoseMasks(false);
   Music.stop(); bg.ice = 0; bg.targetHue = 0;
-  cur = null; curId = null;
+  cur = null; curId = null; setMaxPeople(PLAYERS);
   parts.length = rings.length = floats.length = 0;
   $('#hub').classList.remove('gone'); $('#hud').classList.remove('on');
   $('#ctl').innerHTML = ''; $('#optPop').innerHTML = ''; toggleOpts(false);
