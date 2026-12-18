@@ -7333,7 +7333,7 @@ function artLine() {
 function artReach() {
   // a child on one foot, catching a star with each hand, next to a tower of stars
   const star = (x, y, r, c) => `<path d="${Array.from({ length: 10 }, (_, i) => { const q = -Math.PI / 2 + i * Math.PI / 5, R = i % 2 ? r * .52 : r; return (i ? 'L' : 'M') + (x + Math.cos(q) * R).toFixed(1) + ' ' + (y + Math.sin(q) * R).toFixed(1); }).join('')}Z" fill="${c}" stroke="${c}" stroke-width="${r * .22}" stroke-linejoin="round"/>`;
-  const body = 'M132 82 L168 82 M150 82 L150 122 M132 82 L112 60 L104 34 M168 82 L192 74 L216 62 M150 122 L146 148 L144 174 M150 122 L174 134 L162 154';
+  const body = 'M150 84 L150 126 L147 174 M150 86 Q118 82 104 38 M150 86 Q188 88 217 64 M150 126 L178 136 L170 162';
   return `<svg viewBox="0 0 300 188"><defs><filter id="rbf" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="7"/></filter></defs>
   <g filter="url(#rbf)" opacity=".8">${star(100, 22, 18, '#37cdff')}${star(230, 54, 18, '#ffa53d')}</g>
   <g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${body}" stroke="#8f7bff" stroke-width="15" opacity=".75" filter="url(#rbf)"/><path d="${body}" stroke="#a996ff" stroke-width="10"/><path d="${body}" stroke="#fff" stroke-width="3" opacity=".9"/></g><circle cx="150" cy="58" r="12" fill="#c9bcff"/>
