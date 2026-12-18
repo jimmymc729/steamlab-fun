@@ -209,7 +209,6 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
   <div class="bar">
     <div class="spacer"></div>
     <div class="pill" id="status2"><b></b><span></span></div>
-    <button class="ib txt" id="mirBtn" title="Flip the picture like a mirror"></button>
     <button class="ib txt" id="camBtn" title="Camera view"></button>
     <button class="ib" id="sndBtn" title="Sound"></button>
     <button class="ib" id="fullBtn" title="Full screen"></button>
@@ -754,7 +753,9 @@ function crowdPoses(poses, now) {
 }
 let camView = store.get('camview2', 'on');        // off | dim | on
 let camLook = store.get('camlook', 'bw');          // color | bw | soft | spot: a calmer camera so the games stand out
-let mirror = store.get('mirror', 'on') !== 'off';  // some cameras already flip their picture
+// always like a mirror. A few cameras flip their own picture: opening moveit.fun/?mirror=off once fixes that device, ?mirror=on puts it back
+{ const m = /[?&]mirror=(on|off)\b/.exec(location.search); if (m) store.set('camflips', m[1] === 'off' ? 'yes' : 'no'); }
+const mirror = store.get('camflips', 'no') !== 'yes';
 const flipX = () => { if (mirror) { g.translate(W, 0); g.scale(-1, 1); } };
 let lastVideoTime = -1, lastDetect = 0;
 
@@ -8081,9 +8082,6 @@ function openCamPop() {
 }
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#camPop') && !e.target.closest('#camBtn')) $('#camPop').classList.remove('on'); });
 paintCamBtn();
-function paintMirBtn() { $('#mirBtn').innerHTML = '<svg viewBox="0 0 24 24" style="width:22px;height:22px"><path d="M12 3v18"/><path d="M9 7L4 12l5 5z"/><path d="M15 7l5 5-5 5z"/></svg>' + (mirror ? 'Mirror on' : 'Mirror off'); }
-paintMirBtn();
-$('#mirBtn').onclick = () => { mirror = !mirror; store.set('mirror', mirror ? 'on' : 'off'); paintMirBtn(); bodies = []; tracked = []; gonePlayers = []; };
 $('#camBtn').onclick = () => { if ($('#camPop').classList.contains('on')) $('#camPop').classList.remove('on'); else openCamPop(); };
 
 function paintStatus() {
