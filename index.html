@@ -6404,6 +6404,24 @@ EXP.pop = {
   }
 };
 
+/* the little character that shows children what to do. x, y = between the shoulders, sc = shoulder width, v = joint angles; parts named in `on` turn yellow */
+function drawBuddy(x, y, sc, v, { on = '', dim = 0, a = 1, legs = [] } = {}) {
+  const o = { x, y }, P = Array.from({ length: 33 }, () => ({ x, y, v: 0 })), put = (i, q) => { P[i] = { x: q.x, y: q.y, v: 1 }; return P[i]; };
+  for (const [d, S, E, Wr, Hp, K, A, n] of [[-1, 11, 13, 15, 23, 25, 27, 0], [1, 12, 14, 16, 24, 26, 28, 2]]) {
+    put(Wr, cmPoint(put(E, cmPoint(put(S, { x: x + d * sc / 2, y: o.y }), v[n], sc * .82)), v[n + 1], sc * .78));
+    put(A, cmPoint(put(K, cmPoint(put(Hp, { x: x + d * sc * .34, y: o.y + sc * 1.35 }), v[4 + n], sc * 1.15)), v[5 + n], sc * 1.1));
+  }
+  const ink = '#0c1336', Y = '#ffd84a', body = `rgb(${Math.round(lerp(122, 78, dim))},${Math.round(lerp(158, 100, dim))},${Math.round(lerp(255, 175, dim))})`, pale = `rgb(${Math.round(lerp(214, 150, dim))},${Math.round(lerp(228, 170, dim))},${Math.round(lerp(255, 215, dim))})`, pants = `rgb(${Math.round(lerp(72, 52, dim))},${Math.round(lerp(96, 68, dim))},${Math.round(lerp(196, 135, dim))})`;
+  g.globalAlpha = a; g.lineCap = g.lineJoin = 'round';
+  const line = (ix, w, col) => { for (const [lw, cl] of [[w + sc * .1, ink], [w, col]]) { g.strokeStyle = cl; g.lineWidth = lw; g.beginPath(); ix.forEach((k, i) => i ? g.lineTo(P[k].x, P[k].y) : g.moveTo(P[k].x, P[k].y)); g.stroke(); } }, ball = (q, r, col) => { g.fillStyle = ink; g.beginPath(); g.arc(q.x, q.y, r + sc * .05, 0, TAU); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(q.x, q.y, r, 0, TAU); g.fill(); };
+  const legOn = k => on === 'legs' && legs.includes(k);
+  for (const [L, k] of [[[23, 25, 27], 4], [[24, 26, 28], 6]]) { const m = legOn(k); line(L, sc * .3, m ? Y : pants); const f = P[L[2]]; ball({ x: f.x + (k === 4 ? -1 : 1) * sc * .07, y: f.y }, sc * .2, m ? '#fff1b8' : pale); }
+  g.beginPath(); [[11, -.08, -.05], [12, .08, -.05], [24, .08, .1], [23, -.08, .1]].forEach(([k, dx, dy], i) => i ? g.lineTo(P[k].x + dx * sc, P[k].y + dy * sc) : g.moveTo(P[k].x + dx * sc, P[k].y + dy * sc)); g.closePath(); g.strokeStyle = ink; g.lineWidth = sc * .36; g.stroke(); g.strokeStyle = g.fillStyle = body; g.lineWidth = sc * .26; g.stroke(); g.fill();
+  const hd = { x, y: o.y - sc * .78 }; ball(hd, sc * .46, pale);
+  g.fillStyle = ink; for (const d of [-1, 1]) { g.beginPath(); g.arc(hd.x + d * sc * .16, hd.y - sc * .04, sc * .055, 0, TAU); g.fill(); } g.strokeStyle = ink; g.lineWidth = sc * .06; g.beginPath(); g.arc(hd.x, hd.y + sc * .06, sc * .17, .35, Math.PI - .35); g.stroke();
+  for (const [L, n] of [[[11, 13, 15], 'L'], [[12, 14, 16], 'R']]) { const m = on.includes(n) && on !== 'legs'; line(L, sc * .25, m ? Y : body); ball(P[L[2]], sc * .19, m ? '#fff1b8' : pale); }
+  g.globalAlpha = 1; return P;
+}
 /* ---------- Number Line Jump ----------
    Every child gets a frog on a number line of lily pads. One real jump is one hop. Both hands up means "this is my answer".
    By touch: tap a lily pad and the frog hops there, counting as it goes. */
@@ -6432,9 +6450,9 @@ function frogSprite(hue) {
 EXP.line = {
   title: 'Number Line Jump',
   topic: NL_TOPICS[store.get('nl_topic', 'add')] ? store.get('nl_topic', 'add') : 'add', level: store.get('nl_level', 'auto'), round: store.get('nl_round', '10'), read: store.get('nl_read', 'on'),
-  start() { this.kids = new Map(); this.who = null; this.lock = null; this.choosing = false; this.newGame(); this.controls(); if (myClass.on()) this.pickName('Who’s jumping?'); },
+  start() { this.kids = new Map(); this.who = null; this.lock = null; this.choosing = false; this.newGame(true); this.controls(); if (myClass.on()) this.pickName('Who’s jumping?'); },
   stop() { this.choosing = false; this.who = null; shutWho(); },
-  pickName(title) { this.choosing = true; askWho(title, k => { this.choosing = false; this.who = k; this.lock = null; this.kids = new Map(); this.newGame(); this.controls(); }); },
+  pickName(title) { this.choosing = true; askWho(title, k => { this.choosing = false; this.who = k; this.lock = null; this.kids = new Map(); this.newGame(true); this.controls(); }); },
   /* with a name picked, one player: the child standing closest to the middle. If the camera loses them, they keep their frog */
   only(ps, dt) {
     const me = ps.find(p => p.id === this.lock); if (me) { this.lockT = 0; return [me]; }
@@ -6443,7 +6461,7 @@ EXP.line = {
     if (k) { this.kids.delete(this.lock); k.id = b.id; k.sh = k.hp = null; k.air = false; k.slow = 0; this.kids.set(b.id, k); }
     this.lock = b.id; this.lockT = 0; return [b];
   },
-  newGame() { this.phase = 'ready'; this.pt = 4; this.Q = null; this.n = 0; this.flies = 0; this.firsts = 0; this.tried = 0; this.recent = []; this.lv = this.level === 'auto' ? 1 : +this.level; this.good = 0; this.bad = 0; this.again = 0; this.levelUp = 0; this.zaps = []; },
+  newGame(first) { this.phase = 'ready'; this.pt = first === true ? 7 : 4.5; this.Q = null; this.n = 0; this.flies = 0; this.firsts = 0; this.tried = 0; this.recent = []; this.lv = this.level === 'auto' ? 1 : +this.level; this.good = 0; this.bad = 0; this.again = 0; this.levelUp = 0; this.zaps = []; },
   controls() {
     setControls([
       { label: 'Practice', opts: Object.entries(NL_TOPICS).map(([k, T]) => [k, T.n]), val: this.topic, set: v => { this.topic = v; store.set('nl_topic', v); this.newGame(); } },
@@ -6600,9 +6618,12 @@ EXP.line = {
       if (r > 0) { g.strokeStyle = '#ff7a9c'; g.lineCap = 'round'; g.lineWidth = H * .01; g.beginPath(); g.moveTo(f.x, f.y - f.s * .48); g.lineTo(lerp(f.x, z.x, r), lerp(f.y - f.s * .48, z.y, r)); g.stroke(); }
     }
     if (this.phase === 'ready') {
-      text(NL_TOPICS[this.topic].n, W / 2, H * .24, H * .085, { edge }); text(String(clamp(Math.ceil(this.pt), 1, 3)), W / 2, H * .4, H * .13, { alpha: .55 + .45 * (this.pt % 1), edge });
-      text(this.kids.has('board') ? 'Tap a lily pad and your frog hops there.' : 'Jump to hop. Put both hands up when you get to the answer.', W / 2, H * .53, H * .038, { weight: 600, edge });
-      if (!this.kids.has('board')) text('Too far? Hold one arm out to the side to hop back.', W / 2, H * .585, H * .032, { weight: 600, color: '#ffe08a', edge }); return;
+      const touch = this.kids.has('board');
+      text(NL_TOPICS[this.topic].n, W / 2, H * (touch ? .24 : .155), H * (touch ? .085 : .065), { edge });
+      if (this.pt <= 3 || touch) text(String(clamp(Math.ceil(this.pt), 1, 3)), touch ? W / 2 : W * .9, H * (touch ? .4 : .36), H * .13, { alpha: .55 + .45 * (this.pt % 1), edge });
+      if (touch) text('Tap a lily pad and your frog hops there.', W / 2, H * .53, H * .038, { weight: 600, edge });
+      else { const w = Math.min(H * .215, W * .2), dir = this.topic === 'sub' ? -1 : 1; ['jump', 'back', 'answer'].forEach((n, i) => this.howTo(n, W / 2 + (i - 1) * w * 1.14, H * .415, w, t, dir)); }
+      return;
     }
     const won = this.phase === 'won', line = won ? Q.done : Q.q, f = EXP.pop.fit(line, W * .6, H * .13, H * .1), pop = smEase(Math.min(1, this.qT / .35)), bh = H * .165, cy = H * .205;
     g.font = `700 ${f.size}px ${FONT}`; const bw = Math.max(H * .4, Math.max(...f.lines.map(l => g.measureText(l).width)) + H * .09);
@@ -6611,11 +6632,32 @@ EXP.line = {
     if (pop > .6) f.lines.forEach((l, i) => text(l, W / 2, cy + (i - (f.lines.length - 1) / 2) * f.size * 1.12, f.size));
     const wait = ks.some(k => k.id !== 'board' && !k.done && k.hops > 0 && k.idle > 1.6 && !(k.back > 0)), none = this.qT > 5 && ks.every(k => k.hops === 0);
     if (this.levelUp > 0) text('Level up!', W / 2, H * .35, H * .06, { color: '#ffe08a', alpha: Math.min(1, this.levelUp * 2), edge });
-    else if (!won && (wait || none)) text(wait ? 'Are you there? Both hands up!' : this.kids.has('board') ? 'Tap the lily pad with the answer' : `Start at ${Q.s * Q.step}. Jump to hop ${Q.dir > 0 ? 'forward' : 'back'}!`, W / 2, H * .335, H * .038, { weight: 600, color: '#ffe08a', edge });
-    if (wait && !won && !(this.levelUp > 0)) text(Q.dir > 0 ? '← Too far? Hold this arm out to hop back' : 'Too far? Hold this arm out to hop back →', W / 2, H * .385, H * .032, { weight: 600, edge });
+    else if (!won && (wait || none)) text(wait ? 'Is that your answer? Both hands up!' : this.kids.has('board') ? 'Tap the lily pad with the answer' : `Start at ${Q.s * Q.step}. Jump to hop ${Q.dir > 0 ? 'forward' : 'back'}!`, W / 2, H * .335, H * .038, { weight: 600, color: '#ffe08a', edge });
+    if (!won && !this.kids.has('board')) {   // two small reminders at the side; one lights up while a child is doing it
+      const w = Math.min(H * .175, W * .105), most = f => Math.max(0, ...ks.map(f)), beat = wait ? .5 + .3 * Math.sin(t * 4) : 0;
+      this.howTo('back', W * .985 - w * 1.58, H * .31, w, t, Q.dir, Math.max(most(k => (k.bk || 0) > .1 ? 1 : 0), beat));
+      this.howTo('answer', W * .985 - w * .5, H * .31, w, t + 1.6, Q.dir, Math.max(most(k => !k.done && k.up > .1 ? 1 : 0), beat));
+    }
     g.globalCompositeOperation = 'lighter'; dot(52, W * .065, H * .2, H * .04, .9); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     text(String(this.flies), W * .09, H * .2, H * .07, { align: 'left', edge }); if (+this.round) text(`${this.n} of ${this.round}`, W * .05, H * .275, H * .026, { weight: 600, color: '#ffe08a', align: 'left' });
     if (this.who) text(this.saved > 0 ? `✓ Saved for ${this.who.name}` : `Playing as ${this.who.name}`, W * .05, H * .325, H * .03, { weight: 600, color: this.saved > 0 ? '#9dffbd' : '#ffffff', align: 'left', edge });
+  },
+  /* a small moving picture of one thing to do: 'jump' (hop), 'back' (one arm out) or 'answer' (both hands up), with what the frog does underneath */
+  howTo(kind, x, y, w, t, dir, glow = 0) {
+    const h = w * 1.9, sc = w * .2, ez = z => { z = clamp(z, 0, 1); return z * z * (3 - 2 * z); }, q = t % 3.2, jump = kind === 'jump', one = kind === 'answer', side = -dir, k = jump ? 0 : ez((q - .4) / .5) * (1 - ez((q - 2.7) / .4));
+    const A = [100, 95, 80, 85, 97, 92, 83, 88], col = one || jump ? '120,240,160' : '255,216,74', air = jump ? Math.sin(Math.PI * clamp((q - .6) / .55, 0, 1)) : 0;
+    if (one) { A[0] = lerp(100, 260, k); A[1] = lerp(95, 265, k); A[2] = lerp(80, -80, k); A[3] = lerp(85, -85, k); }
+    if (!one && !jump) { const j = side < 0 ? 0 : 2, out = side < 0 ? 180 : 0; A[j] = lerp(A[j], out, k); A[j + 1] = lerp(A[j + 1], out, k); }
+    g.globalAlpha = 1; g.fillStyle = 'rgba(12,18,52,.8)'; g.strokeStyle = `rgba(${col},${.3 + .7 * glow})`; g.lineWidth = Math.max(2, w * (.014 + .022 * glow)); g.beginPath(); g.roundRect(x - w / 2, y - h / 2, w, h, w * .13); g.fill(); g.stroke();
+    if (jump) { g.fillStyle = 'rgba(160,190,255,.22)'; g.beginPath(); g.ellipse(x, y + h * .155, sc * (1 - .35 * air), sc * .16, 0, 0, TAU); g.fill(); }
+    drawBuddy(x - (one || jump ? 0 : side * sc * .6), y - h * .235 - air * sc * .6, sc, A, { on: k < .05 ? '' : one ? 'LR' : side < 0 ? 'L' : 'R' });
+    // what the frog does
+    const py = y + h * .28, r = w * .14, d = w * .36, x0 = x - dir * d / 2, x1 = x + dir * d / 2, z = ez((q - (jump ? .6 : 1.4)) / .45), fs = w * .24;
+    const fx = one ? x : jump ? lerp(x0, x1, z) : lerp(x1, x0, z), fy = py - (one ? 0 : Math.sin(Math.PI * z) * w * .1);
+    for (const X of one ? [x] : [x0, x1]) this.drawPad(X, py, r, one ? k > .9 : Math.abs(fx - X) < 2, 0);
+    g.globalAlpha = 1; g.drawImage(frogSprite(135), fx - fs / 2, fy - fs * .86, fs, fs);
+    if (one && q > 1.3 && q < 2.8) { const cx = x + w * .26, cy = py - w * .08, cr = w * .095 * ez((q - 1.3) / .25); g.fillStyle = '#4fdc8a'; g.beginPath(); g.arc(cx, cy, cr, 0, TAU); g.fill(); g.strokeStyle = '#0c1336'; g.lineCap = g.lineJoin = 'round'; g.lineWidth = cr * .3; g.beginPath(); g.moveTo(cx - cr * .42, cy + cr * .02); g.lineTo(cx - cr * .1, cy + cr * .36); g.lineTo(cx + cr * .45, cy - cr * .34); g.stroke(); }
+    EXP.pop.words(jump ? 'Jump to hop' : one ? 'My answer!' : 'Too far? Hop back', x, y + h * .41, w * .9, h * .15, w * .125, { weight: 700, color: `rgb(${col})` });
   },
   arc(a, b, col, n, j = 0) {
     const x0 = this.px(a), x1 = this.px(b), y = this.py - H * .012, h = H * (.1 + .012 * j); g.strokeStyle = col; g.lineWidth = Math.max(2.5, H * .005); g.lineCap = 'round'; g.globalAlpha = .9;
@@ -6860,20 +6902,7 @@ EXP.letters = {
   slot(i) { const n = this.Q ? this.Q.L.length : 1, h = H * .12, st = h * 1.02, pic = h * 1.5, wide = n * st + pic, x0 = W / 2 - wide / 2; return { x: x0 + pic + st * (i + .5), y: H * .215, h, px: x0 + h * .55, wide }; },
   /* the example: a simple character making the letter. With act, the parts that are moving turn yellow */
   mini(c, x, y, h, a = 1, hue = BL[c].hue, act = null) {
-    const sc = h * .15, o = { x, y: y - h * .12 }, v = act ? act.A : BL[c].vec, on = act ? act.on : '', lit = act ? act.lit : 1, P = Array.from({ length: 33 }, () => ({ x, y, v: 0 })), put = (i, q) => { P[i] = { x: q.x, y: q.y, v: 1 }; return P[i]; };
-    for (const [d, S, E, Wr, Hp, K, A, n] of [[-1, 11, 13, 15, 23, 25, 27, 0], [1, 12, 14, 16, 24, 26, 28, 2]]) {
-      put(Wr, cmPoint(put(E, cmPoint(put(S, { x: x + d * sc / 2, y: o.y }), v[n], sc * .82)), v[n + 1], sc * .78));
-      put(A, cmPoint(put(K, cmPoint(put(Hp, { x: x + d * sc * .34, y: o.y + sc * 1.35 }), v[4 + n], sc * 1.15)), v[5 + n], sc * 1.1));
-    }
-    const ink = '#0c1336', Y = '#ffd84a', dim = lit * .45, body = `rgb(${Math.round(lerp(122, 78, dim))},${Math.round(lerp(158, 100, dim))},${Math.round(lerp(255, 175, dim))})`, pale = `rgb(${Math.round(lerp(214, 150, dim))},${Math.round(lerp(228, 170, dim))},${Math.round(lerp(255, 215, dim))})`, pants = `rgb(${Math.round(lerp(72, 52, dim))},${Math.round(lerp(96, 68, dim))},${Math.round(lerp(196, 135, dim))})`;
-    g.globalAlpha = a; g.lineCap = g.lineJoin = 'round';
-    const line = (ix, w, col) => { for (const [lw, cl] of [[w + sc * .1, ink], [w, col]]) { g.strokeStyle = cl; g.lineWidth = lw; g.beginPath(); ix.forEach((k, i) => i ? g.lineTo(P[k].x, P[k].y) : g.moveTo(P[k].x, P[k].y)); g.stroke(); } }, ball = (q, r, col) => { g.fillStyle = ink; g.beginPath(); g.arc(q.x, q.y, r + sc * .05, 0, TAU); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(q.x, q.y, r, 0, TAU); g.fill(); };
-    const legOn = k => on === 'legs' && Math.abs(BL[c].vec[k] - BL_REST[k]) > 8;
-    for (const [L, k] of [[[23, 25, 27], 4], [[24, 26, 28], 6]]) { const m = legOn(k); line(L, sc * .3, m ? Y : pants); const f = P[L[2]]; ball({ x: f.x + (k === 4 ? -1 : 1) * sc * .07, y: f.y }, sc * .2, m ? '#fff1b8' : pale); }
-    g.beginPath(); [[11, -.08, -.05], [12, .08, -.05], [24, .08, .1], [23, -.08, .1]].forEach(([k, dx, dy], i) => i ? g.lineTo(P[k].x + dx * sc, P[k].y + dy * sc) : g.moveTo(P[k].x + dx * sc, P[k].y + dy * sc)); g.closePath(); g.strokeStyle = ink; g.lineWidth = sc * .36; g.stroke(); g.strokeStyle = g.fillStyle = body; g.lineWidth = sc * .26; g.stroke(); g.fill();
-    const hd = { x, y: o.y - sc * .78 }; ball(hd, sc * .46, pale);
-    g.fillStyle = ink; for (const d of [-1, 1]) { g.beginPath(); g.arc(hd.x + d * sc * .16, hd.y - sc * .04, sc * .055, 0, TAU); g.fill(); } g.strokeStyle = ink; g.lineWidth = sc * .06; g.beginPath(); g.arc(hd.x, hd.y + sc * .06, sc * .17, .35, Math.PI - .35); g.stroke();
-    for (const [L, n] of [[[11, 13, 15], 'L'], [[12, 14, 16], 'R']]) { const m = on.includes(n) && on !== 'legs'; line(L, sc * .25, m ? Y : body); ball(P[L[2]], sc * .19, m ? '#fff1b8' : pale); }
+    const v = act ? act.A : BL[c].vec, lit = act ? act.lit : 1, sc = h * .15, P = drawBuddy(x, y - h * .12, sc, v, { on: act ? act.on : '', dim: lit * .45, a, legs: [4, 6].filter(k => Math.abs(BL[c].vec[k] - BL_REST[k]) > 8) });
     g.globalAlpha = 1; if (lit > 0) blNeon(blBody(c, { pts: P, sc }), hue, sc * .24, a * lit);
   },
   /* the big example card: the letter, a character acting it out step by step, and what to do */
