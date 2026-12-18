@@ -7002,6 +7002,36 @@ const myClass = {
     });
   }
 };
+/* reports for goal meetings: a clean page to print (or save as a PDF), and a spreadsheet with every answer. Both are made on this device */
+const dataReport = {
+  day: t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }),
+  html(kids, L) {
+    const LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' }, pc = (a, b) => Math.round(a / b * 100) + '%', pages = kids.map(k => [k, L.filter(e => e.kid === k.id)]).filter(x => x[1].length);
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${kids.length === 1 ? esc(kids[0].name) + ' data report' : 'Class data report'}</title><style>
+      *{box-sizing:border-box}body{font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;color:#141a2e;margin:0}section{break-after:page}section:last-child{break-after:auto}
+      header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #3b5bdb;padding-bottom:8px}h1{font-size:26px;margin:0}header p{margin:0;text-align:right;color:#4a5370}
+      .w{display:flex;gap:10px;align-items:flex-end;margin:16px 0 0}.w i{flex:1;border-bottom:1px solid #8a93ad;height:20px}h2{font-size:18px;margin:20px 0 4px;color:#2b44a8}.sk{break-inside:avoid;margin:0 0 16px}h3{font-size:15px;margin:10px 0 4px}h3 span{font-weight:400;color:#4a5370}
+      table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border:1px solid #c9cfdf}th{background:#eef1fb;-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}.t td{font-weight:700}small{color:#4a5370}@page{margin:15mm}
+      </style></head><body>${pages.map(([k, l]) => { const T = l.map(e => e.t); return `<section><header><h1>${esc(k.name)}</h1><p>MoveIt.fun data report<br>${this.day(Math.min(...T))} to ${this.day(Math.max(...T))}</p></header>
+      <div class="w"><b>Goal</b><i></i></div><div class="w"><i></i></div>
+      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length; return `<div class="sk"><h3>${esc(s.n)} <span>${s.ok} of the last ${s.of} right on the first try</span></h3><table><tr><th>Date</th><th>Level</th><th>Right on first try</th><th>Percent</th></tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td></tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td></tr></table></div>`; }).join('')).join('')}
+      <div class="w"><b>Notes</b><i></i></div><div class="w"><i></i></div><div class="w"><i></i></div></section>`; }).join('')}</body></html>`;
+  },
+  print(kids, L) {
+    document.querySelector('#repFrame')?.remove(); const f = document.createElement('iframe'); f.id = 'repFrame'; f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
+    const d = f.contentDocument; d.open(); d.write(this.html(kids, L)); d.close(); const was = document.title; document.title = 'MoveIt data report';   // no names in the title: the Google tag can read it
+    setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); document.title = was; setTimeout(() => f.remove(), 60000); }, 150);
+  },
+  csv(kids, L) {
+    const LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' }, sub = new Map(CL_SUBJECTS), cell = v => { v = String(v ?? ''); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }, two = n => String(n).padStart(2, '0');
+    const rows = kids.flatMap(k => L.filter(e => e.kid === k.id).map(e => { const d = new Date(e.t); return [k.name, `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, `${two(d.getHours())}:${two(d.getMinutes())}`, sub.get(e.subject) || 'Other', myClass.skill(e), LV[e.level] || '', e.q, e.right ? 'Yes' : 'No', e.wrong, e.sec]; }));
+    return '\ufeff' + [['Name', 'Date', 'Time', 'Subject', 'Skill', 'Level', 'Question', 'Right on first try', 'First wrong answer', 'Seconds'], ...rows].map(r => r.map(cell).join(',')).join('\r\n');
+  },
+  save(kids, L) {
+    const d = new Date(), a = document.createElement('a'), who = kids.length === 1 ? kids[0].name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'student' : 'class';
+    a.href = URL.createObjectURL(new Blob([this.csv(kids, L)], { type: 'text/csv;charset=utf-8' })); a.download = `moveit-data-${who}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);   // the link is never added to the page, so the Google tag doesn't see the file name
+  }
+};
 function openClass(tab = 'names', kidId = null) {
   const ed = $('#cls'); let sure = null, msg = '', draft = '';
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
@@ -7023,6 +7053,7 @@ function openClass(tab = 'names', kidId = null) {
     const c = myClass.get(), L = tab === 'res' ? myClass.log() : [], k = kidId && c.kids.find(x => x.id === kidId);
     ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
       <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Data</button></div>
+      ${tab === 'res' && L.some(e => k ? e.kid === k.id : c.kids.some(x => x.id === e.kid)) ? `<div class="qBtns clRep"><button class="chip on" data-rep="print">${k ? `Print ${esc(k.name)}’s report` : 'Print all reports'}</button><button class="chip solo" data-rep="csv">Download spreadsheet</button></div><p class="qHelp">${k ? '' : 'One page or more for each student. Tap a name for just one. '}To get a PDF, tap Print and choose “Save as PDF.” Reports show student names, so share them with care.</p>` : ''}
       ${tab === 'names' ? names(c) : k ? one(k, L) : list(c, L)}
       <div class="clFoot"><span>Saved only on this device. Clearing the browser’s data erases it.</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? 'Tap again to delete everything' : 'Delete class and data'}</button>` : ''}</div></div>`;
   };
@@ -7037,6 +7068,7 @@ function openClass(tab = 'names', kidId = null) {
     if (b.classList.contains('clX')) { ed.classList.remove('on'); ed.innerHTML = ''; return; }
     if (b.classList.contains('clPlay')) { ed.classList.remove('on'); ed.innerHTML = ''; open('line'); if (!EXP.line.choosing) EXP.line.pickName('Who’s jumping?'); return; }
     const c = myClass.get();
+    if (b.dataset.rep) { const ks = kidId ? c.kids.filter(k => k.id === kidId) : c.kids, L = myClass.log(); dataReport[b.dataset.rep === 'csv' ? 'save' : 'print'](ks, L); return; }
     if (b.dataset.tab) { tab = b.dataset.tab; kidId = null; }
     else if (b.dataset.kid) kidId = b.dataset.kid;
     else if (b.classList.contains('clBack')) kidId = null;
