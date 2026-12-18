@@ -153,6 +153,9 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clLab{display:flex;flex-direction:column;gap:8px;font-weight:600;font-size:17px}.clMsg{text-align:left}
 .clNames{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}.clKid{display:flex;gap:4px}.clKid .qDel{min-width:44px;padding:0 8px}.clKid .qDel:not(:empty){font-size:20px}
 .clAsk{align-self:flex-start}
+.clSave{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px 20px;padding:14px 16px 14px 20px;border-radius:20px;background:rgba(255,255,255,.05);border:2px solid rgba(160,190,255,.22)}.clSave.on{background:rgba(70,220,130,.1);border-color:rgba(79,220,138,.5)}
+.clSave>div:first-child{flex:1 1 260px;display:flex;flex-direction:column;gap:4px}.clSave b{font-size:21px}.clSave span{font-size:17px;color:#cfdcff}.clSave .chips{flex:none}.clSave .chip{min-width:64px}
+#hubSave{font-style:normal;font-size:15px;display:flex;align-items:center;gap:7px;padding-left:11px;margin-left:3px;border-left:1px solid rgba(160,190,255,.3);color:#b9c6ea;white-space:nowrap}#hubSave[hidden]{display:none}#hubSave::before{content:'';width:10px;height:10px;border-radius:50%;background:#8390b5}#hubSave.on{color:#a6ffc8}#hubSave.on::before{background:#4fdc8a}
 .clHow{list-style:none;display:flex;flex-wrap:wrap;gap:8px}.clHow li{flex:1 1 200px;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:16px;background:rgba(255,255,255,.05);font-size:17px;font-weight:600;color:#cfdcff}.clHow b{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(160,190,255,.2);color:#fff}
 .clHow .now{background:rgba(255,216,74,.14);color:#ffe9a6}.clHow .now b{background:#ffd84a;color:#0c1336}.clHow .ok b{background:#4fdc8a;color:#0c1336}
 .clPlays{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.clPlays>b{font-size:20px;margin-right:4px}.clPlay{padding:12px 22px;border-radius:999px;font-size:19px;font-weight:700;background:linear-gradient(135deg,#46d9ff,#8a5cff);color:#fff}.clPlay:active{transform:scale(.97)}
@@ -172,7 +175,9 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clFoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:15px;color:var(--dim)}
 .whGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.whGrid button{min-height:72px;padding:8px 12px;border-radius:20px;font-size:25px;font-weight:700;background:linear-gradient(160deg,rgba(70,110,230,.5),rgba(80,50,170,.5));border:1px solid rgba(160,200,255,.35);overflow-wrap:anywhere}.whGrid button:active{transform:scale(.96)}
 .whFoot{display:flex;justify-content:center;position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;padding:12px 0 18px}.whFoot .chip{font-size:20px;padding:14px 30px}
-@media (max-width:700px){#hub .bar{padding:14px;gap:8px}#hub .logo{font-size:20px;gap:8px}#hub .logo img{width:32px;height:32px}#hub .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hubClass span,#status span{display:none}#hub .pill{padding:12px}.clRow{grid-template-columns:1fr}}
+#hubClass{flex:none}#hubClass span{white-space:nowrap}#hub .bar .ib{flex-shrink:0}
+@media (max-width:1000px){#hubSave{font-size:0;gap:0;padding:0;border:0}}
+@media (max-width:700px){#hub .bar{padding:14px;gap:8px}#hub .logo{font-size:20px;gap:8px}#hub .logo img{width:32px;height:32px}#hub .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hubClass span,#status span{display:none}#hubClass{position:relative}#hubSave{position:absolute;top:1px;right:1px;font-size:0;padding:0;margin:0;border:0}#hubSave::before{width:12px;height:12px;box-shadow:0 0 0 3px #141b45}#hub .pill{padding:12px}.clRow{grid-template-columns:1fr}}
 @media (max-width:1100px){#title{display:none}}
 #title{position:fixed;left:28px;top:22px;font-size:30px;font-weight:700;pointer-events:none;text-shadow:0 2px 16px rgba(0,0,0,.5)}
 </style>
@@ -187,7 +192,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
     <a class="logo" href="https://moveit.fun/"><img src="favicon.svg" alt=""><b style="font-weight:inherit">Moveit<span>.fun</span></b></a>
     <div class="spacer"></div>
     <div class="pill" id="status"><b></b><span>Starting the camera…</span></div>
-    <button class="ib txt" id="hubClass" title="My class" aria-label="My class"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6.5 6.5-6.5s6.5 2.5 6.5 6.5M16 4.8a3.5 3.5 0 010 6.4M18.5 14.2c2 .9 3 3 3 5.8"/></svg><span>My class</span></button>
+    <button class="ib txt" id="hubClass" title="My class" aria-label="My class"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6.5 6.5-6.5s6.5 2.5 6.5 6.5M16 4.8a3.5 3.5 0 010 6.4M18.5 14.2c2 .9 3 3 3 5.8"/></svg><span>My class</span><em id="hubSave" hidden></em></button>
     <button class="ib" id="hubSound" title="Sound"></button>
     <button class="ib" id="hubFull" title="Full screen"></button>
   </div>
@@ -1885,7 +1890,7 @@ EXP.copy = {
     if (this.mode !== 'partners') list.push(
       { label: 'Say the poses', opts: [['on', 'On'], ['off', 'Off']], val: this.call, set: v => { this.call = v; store.set('cm_call', v); } });
     list.push({ button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } });
-    if (myClass.on()) list.push({ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') });
+    if (myClass.any()) list.push({ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') });
     setControls(list);
   },
   song() { return this.music === 'off' ? (this.mode === 'dance' ? 'pop' : null) : this.music; },
@@ -3762,7 +3767,7 @@ EXP.freeze = {
       { label: 'Music stops after', opts: [['short', 'Short dances'], ['mid', 'Normal'], ['long', 'Long dances']], val: this.danceLen,
         set: v => { this.danceLen = v; store.set('fz_dance', v); } },
       { button: 'Restart', on: () => { this.newGame(); } },
-      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : [])
+      ...(myClass.any() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : [])
     ]);
   },
   stop() { soloStop(this); Music.stop(); bg.ice = 0; bg.targetHue = 0; },
@@ -6297,7 +6302,7 @@ EXP.pop = {
       { label: 'Round', opts: [['10', '10 questions'], ['20', '20 questions'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('pa_round', v); this.newGame(); } },
       { label: 'Hold to pop', opts: [['quick', 'Short'], ['mid', 'Normal'], ['long', 'Long']], val: this.hold, set: v => { this.hold = v; store.set('pa_hold', v); } },
       { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('pa_read', v); } },
-      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
+      ...(myClass.any() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
       { button: '✏️ My questions', on: () => this.edit() }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } });
     setControls(L);
   },
@@ -6568,7 +6573,7 @@ EXP.line = {
       { label: 'Level', opts: [['auto', 'Adjusts itself'], ['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('nl_level', v); this.newGame(); } },
       { label: 'Round', opts: [['5', '5 questions'], ['10', '10 questions'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('nl_round', v); this.newGame(); } },
       { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('nl_read', v); } },
-      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
+      ...(myClass.any() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
       { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
     ]);
   },
@@ -6932,7 +6937,7 @@ EXP.letters = {
       { label: 'Level', opts: [['auto', 'Adjusts itself'], ['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('bl_level', v); this.newGame(); } },
       { label: 'Round', opts: [['short', 'Short'], ['mid', 'Normal'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('bl_round', v); this.newGame(); } },
       { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('bl_read', v); } },
-      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
+      ...(myClass.any() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
       { button: 'Skip', on: () => { if (this.phase === 'ask') { if (this.who && this.qT > 5) for (const k of this.kids.values()) if (!k.done && k.gone < .5) this.log(k, false); this.next(); } } }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
     ]);
   },
@@ -7112,7 +7117,7 @@ EXP.reach = {
       { label: 'Practice', opts: [['mix', 'Both'], ['reach', 'Reaching'], ['balance', 'Balance']], val: this.mode, set: v => { this.mode = v; store.set('rb_mode', v); this.newGame(); } },
       { label: 'Level', opts: [['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('rb_level', v); this.newGame(); } },
       { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('rb_read', v); } },
-      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
+      ...(myClass.any() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
       { button: 'Skip', on: () => { if (this.phase === 'ask') this.next(); } }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
     ]);
   },
@@ -7243,7 +7248,14 @@ EXP.reach = {
 const CL_SUBJECTS = [['math', 'Math'], ['read', 'Reading'], ['sci', 'Science'], ['move', 'Movement'], ['my', 'My questions']];
 const myClass = {
   get() { try { const c = JSON.parse(store.get('class1', 'null')); if (c && Array.isArray(c.kids)) return c; } catch (e) {} return { v: 1, ask: true, kids: [] }; },
-  put(c) { store.set('class1', JSON.stringify(c)); },
+  put(c) { store.set('class1', JSON.stringify(c)); this.badge(); },
+  any() { return this.get().kids.length > 0; },
+  /* the home page says whether results are being saved, once there are names */
+  badge() {
+    const b = $('#hubSave'), any = this.any(), on = this.on(); b.hidden = !any; b.className = on ? 'on' : ''; b.textContent = on ? 'Saving on' : 'Saving off';
+    $('#hubClass').setAttribute('aria-label', any ? `My class. Saving student data is ${on ? 'on' : 'off'}` : 'My class');
+  },
+  /* on: the six games ask for a name first. Off: they just play, though a name can still be picked in a game */
   on() { const c = this.get(); return c.ask !== false && c.kids.length > 0; },
   log() { try { const L = JSON.parse(store.get('class1_log', '[]')); return Array.isArray(L) ? L : []; } catch (e) { return []; } },
   add(kid, e) { const L = this.log(); L.push({ t: Date.now(), kid, ...(acct.on() ? { id: acct.rid() } : {}), ...e }); this.keep(L); acct.soon(); },
@@ -7508,14 +7520,13 @@ function openClass(tab = 'names', kidId = null) {
   let gate = classPin.on() ? 'lock' : myClass.get().kids.length && !classPin.get() ? 'set' : '', pin = '', first = '', idle = 0, tick = 0;
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
   const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = `<div class="clPlays"><b>Play now</b>${[['pop', 'Pop the Answer'], ['line', 'Number Line Jump'], ['letters', 'Body Letters'], ['reach', 'Reach &amp; Balance'], ['freeze', 'Freeze Dance'], ['copy', 'Copy Me']].map(([id, n]) => `<button class="clPlay" data-game="${id}">${n}</button>`).join('')}</div>`;
-  const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Pick a game, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>
+  const saving = c => { const on = c.ask !== false; return `<div class="clSave${on ? ' on' : ''}"><div><b>Save student data</b><span role="status">${on ? 'On. Six games ask who’s playing, then save their results.' : 'Off. Games start without asking for a name, and nothing is saved to a student.'}</span></div><div class="chips" role="group" aria-label="Save student data"><button class="chip${on ? ' on' : ''}" data-ask="1" aria-pressed="${on}">On</button><button class="chip${on ? '' : ' on'}" data-ask="0" aria-pressed="${!on}">Off</button></div></div>`; };
+  const names = c => `${c.ask === false && c.kids.length ? '' : `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Pick a game, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>`}
       ${c.kids.length ? play : ''}
       <label class="clLab">Add first names or nicknames, one on each line<textarea class="clNew" rows="3" aria-label="Add names" placeholder="Maya&#10;Leo&#10;Sam">${esc(draft)}</textarea></label>
       <div class="qBtns"><button class="chip on clAdd">Add names</button><span class="qMsg clMsg" role="status">${esc(msg)}</span></div>
       ${c.kids.length ? `<div class="clNames">${c.kids.map(k => `<div class="clKid"><input maxlength="24" aria-label="Name" data-id="${k.id}" value="${esc(k.name)}"><button class="qDel" data-del="${k.id}" aria-label="Remove ${esc(k.name)}">${sure === k.id ? 'Remove?' : '×'}</button></div>`).join('')}</div>
       ${sure && sure !== 'all' ? '<p class="qHelp">Tap “Remove?” again to take this name off the list and delete its data.</p>' : ''}
-      <div class="chips clAsk"><span>Ask who’s playing</span><button class="chip${c.ask !== false ? ' on' : ''}" data-ask="1">On</button><button class="chip${c.ask === false ? ' on' : ''}" data-ask="0">Off</button></div>
-      <p class="qHelp">When it’s on, these six games ask for a name before they start. You can always choose “Just play.”</p>
       <div class="chips clAsk"><span>PIN lock</span><button class="chip${classPin.on() ? ' on' : ''}" data-pin="1">On</button><button class="chip${classPin.on() ? '' : ' on'}" data-pin="0">Off</button>${classPin.on() ? '<button class="chip solo" data-pin="new">Change PIN</button>' : ''}</div>
       <p class="qHelp">When it’s on, My class asks for your PIN each time it opens. Games never ask for it.</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
   const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first. Data shows up here after someone plays.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(g => `<span class="clSub"><small>${g.n}</small>${g.skills.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('')}</span>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
@@ -7568,7 +7579,7 @@ function openClass(tab = 'names', kidId = null) {
       <label class="clLab acIn">To delete it, type DELETE<input class="pnWord" autocomplete="off" autocapitalize="characters" maxlength="10"></label><div class="qBtns"><button class="chip solo pnDel">Delete class on this device</button><button class="chip solo pnLock">Back</button></div>`;
   /* locks by itself after three minutes without a touch */
   const bump = () => { clearTimeout(idle); if (!gate && classPin.on()) idle = setTimeout(() => { if (!ed.classList.contains('on')) return; keep(); sure = null; msg = ''; pin = ''; gate = 'lock'; paint(); }, show ? 9e5 : 180000); };
-  const shut = () => { clearTimeout(idle); clearTimeout(tick); ed.classList.remove('on'); ed.innerHTML = ''; };
+  const shut = () => { clearTimeout(idle); clearTimeout(tick); ed.classList.remove('on'); ed.innerHTML = ''; myClass.badge(); };
   const held = () => { clearTimeout(tick); const w = gate === 'lock' ? classPin.wait() : 0; if (w) { msg = `Too many tries. Wait ${w} ${w === 1 ? 'second' : 'seconds'}.`; const m = ed.querySelector('.pnMsg'); if (m) m.textContent = msg; tick = setTimeout(() => { if (!held()) { msg = ''; refresh(); } }, 500); } return w; };
   const press = n => {
     if (held() || pin.length > 3) return; if (n == null) pin = pin.slice(0, -1); else pin += n; msg = '';
@@ -7616,6 +7627,7 @@ function openClass(tab = 'names', kidId = null) {
     }
     ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
       <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Data</button>${ACCT_READY ? `<button class="chip${tab === 'acct' ? ' on' : ''}" data-tab="acct">Account</button>` : ''}</div>
+      ${c.kids.length && tab !== 'acct' && !k ? saving(c) : ''}
       ${tab === 'res' && L.some(e => k ? e.kid === k.id : c.kids.some(x => x.id === e.kid)) ? `<div class="qBtns clRep"><button class="chip on" data-rep="show">${k ? 'See report' : 'See whole class'}</button><button class="chip solo" data-rep="print">${k ? 'Print report' : 'Print all reports'}</button><button class="chip solo" data-rep="csv">Download spreadsheet</button></div><p class="qHelp">${k ? 'Page one is the picture for a meeting. The numbers come after it. ' : 'Two pages or more for each student. Tap a name to see one report or set goals. '}To get a PDF, tap Print and choose “Save as PDF.” Reports show student names, so share them with care.</p>` : ''}
       ${tab === 'acct' ? account(c) : tab === 'names' ? names(c) : k ? one(k, L) : list(c, L)}
       <div class="clFoot"><span>${acct.on() ? 'Names are only on this device. Results are also saved online.' : 'Saved only on this device. Clearing the browser’s data erases it.'}</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? (acct.on() ? 'Tap again to clear names and data here' : 'Tap again to delete everything') : acct.on() ? 'Sign out and clear this device' : 'Delete class and data'}</button>` : ''}</div></div>`;
@@ -7638,7 +7650,7 @@ function openClass(tab = 'names', kidId = null) {
   ed.onclick = e => {
     const b = (e.composedPath()[0].closest ? e.composedPath()[0] : e.target).closest('button'); if (!b) return; if (b.classList.contains('clX')) { keep(); shut(); return; } if (gate) { gateTap(b); return; }
     keep(); const was = sure; sure = null; msg = ''; bump();
-    if (b.classList.contains('clPlay')) { shut(); const G = EXP[b.dataset.game]; open(b.dataset.game); if (!G.choosing) G.pickName('Who’s playing?'); return; }
+    if (b.classList.contains('clPlay')) { shut(); const G = EXP[b.dataset.game]; open(b.dataset.game); if (myClass.on() && !G.choosing) G.pickName('Who’s playing?'); return; }
     const c = myClass.get();
     if (b.dataset.who) { kidId = b.dataset.who; viaGrid = true; paint(); bump(); return; }
     if (b.classList.contains('rpAnon')) { anon = !anon; paint(); bump(); return; }
@@ -7974,6 +7986,7 @@ function close() {
   history.replaceState(null, '', location.pathname + location.search);
 }
 $('#close').onclick = close;
+myClass.badge();
 $('#hubClass').onclick = () => { ac(); openClass(); };
 addEventListener('keydown', e => {
   if ($('#cls').classList.contains('on')) { if (e.key === 'Escape') $('#cls .clX').click(); return; }
