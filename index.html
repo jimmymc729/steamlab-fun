@@ -161,6 +161,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clRow .clSub{align-items:center;width:100%}.clSub small{min-width:76px}.clHd{font-size:20px;color:#ffe08a}
 .clS{font-style:normal;font-size:15px;font-weight:600;padding:5px 12px;border-radius:999px;background:rgba(160,190,255,.16);color:#d6e2ff}.clS em{font-style:normal;opacity:.85}
 .clS.good{background:rgba(70,220,130,.2);color:#a6ffc8}.clS.mid{background:rgba(255,205,90,.2);color:#ffe29a}.clS.low{background:rgba(255,130,90,.22);color:#ffc4ab}
+#cls .rpBox{width:min(900px,100%)}.rpBox .qHead{position:sticky;top:-22px;margin-top:-22px;padding:18px 0 10px;background:#0d1434;z-index:1}.rpBox .qHead{gap:10px}.rpBox .clX{margin-left:auto}.clGoal .chip{min-height:44px}.clGoal>span{min-width:52px}
 .clCard{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,.05);font-size:17px}.clDots{display:flex;gap:5px;flex-wrap:wrap}.clDots u{width:16px;height:16px;border-radius:50%;border:2px solid #ff9d76}.clDots u.y{background:#4fdc8a;border-color:#4fdc8a}
 .clMiss{display:flex;flex-wrap:wrap;gap:6px 14px;color:#d6e2ff}.clNone{padding:20px 0;font-size:18px;color:var(--dim)}
 .acWho{font-size:19px}.acState{font-size:18px;font-weight:600;color:#a6ffc8}.acState.bad{color:#ffd9a0}.acLead{font-size:19px}
@@ -7220,7 +7221,8 @@ const myClass = {
     return e.game === 'letters' ? (e.topic === 'first' ? 'First letters' : 'Making letters') : e.topic;
   },
   /* how a skill is counted, in words */
-  how(s) { const mk = s.all[0].game === 'letters' && s.all[0].topic === 'make'; return s.sub === 'move' ? `Met the goal ${s.ok} of the last ${s.of} tries` : mk ? `Made ${s.ok} of the last ${s.of} letters within ${BL_TIME} seconds` : `${s.ok} of the last ${s.of} right on the first try`; },
+  how(s) { const mk = s.all[0].game === 'letters' && s.all[0].topic === 'make'; return s.sub === 'move' ? `Met the target ${s.ok} of the last ${s.of} tries` : mk ? `Made ${s.ok} of the last ${s.of} letters within ${BL_TIME} seconds` : `${s.ok} of the last ${s.of} right on the first try`; },
+  key(s) { return s.sub + '|' + s.n; },
   missed(e) { const w = e.wrong == null ? '' : ` (${{ line: 'landed on', pop: 'picked', letters: 'made' }[e.game] || 'picked'} ${e.wrong})`; return e.q + w; },
   subjects(L) {
     const S = this.skills(L), known = CL_SUBJECTS.map(x => x[0]);
@@ -7307,35 +7309,115 @@ const acct = {
   async out(wipe) { if (this.busy) await this.busy; await this.api('signout', {}); this.st.in = false; this.put(); if (wipe) this.clear(); },
   /* after the online account is deleted: what's here goes back to being only on this device */
   forgetAll() { clearTimeout(this.timer); this.st = {}; this.put(); const c = myClass.get(); for (const k of c.kids) delete k.sid; myClass.put(c); myClass.keep(myClass.log().map(({ id, up, ...e }) => e)); },
-  names() { return JSON.stringify({ app: 'moveit-names', v: 1, names: this.numbered().map(k => ({ n: k.sid, name: k.name })) }, null, 1); },
+  names() { return JSON.stringify({ app: 'moveit-names', v: 1, names: this.numbered().map(k => ({ n: k.sid, name: k.name, ...(k.goals && k.goals.length ? { goals: k.goals } : {}) })) }, null, 1); },
   numbered() { const c = myClass.get(); let ch = false; for (const k of c.kids) if (!k.sid) { k.sid = this.number(c); ch = true; } if (ch) myClass.put(c); return c.kids; },
   loadNames(s) {
     let o; try { o = JSON.parse(s); } catch (e) {} if (!o || o.app !== 'moveit-names' || !Array.isArray(o.names)) return null;
     const c = myClass.get(); let n = 0;
-    for (const x of o.names.slice(0, 200)) { const name = String(x && x.name || '').replace(/\s+/g, ' ').trim().slice(0, 24); if (!name || !Number.isInteger(x.n) || x.n < 100000 || x.n > 999999) continue; const k = c.kids.find(k => k.sid === x.n); if (k) k.name = name; else c.kids.push({ id: 's' + x.n, sid: x.n, name }); n++; }
+    for (const x of o.names.slice(0, 200)) { const name = String(x && x.name || '').replace(/\s+/g, ' ').trim().slice(0, 24); if (!name || !Number.isInteger(x.n) || x.n < 100000 || x.n > 999999) continue; let k = c.kids.find(k => k.sid === x.n); if (k) k.name = name; else c.kids.push(k = { id: 's' + x.n, sid: x.n, name }); n++;
+      if (Array.isArray(x.goals)) { const G = x.goals.filter(g => g && typeof g.k === 'string' && g.k.length < 120 && [70, 80, 90, 100].includes(g.pct)).slice(0, 40).map(g => ({ k: g.k, pct: g.pct, lv: [1, 2, 3].includes(g.lv) ? g.lv : 0 })); if (G.length) k.goals = G; } }
     myClass.put(c); return n;
   }
 };
 if (ACCT_READY) { addEventListener('online', () => acct.soon(500)); acct.soon(4000); }
 /* reports for goal meetings: a clean page to print (or save as a PDF), and a spreadsheet with every answer. Both are made on this device */
+const f1 = n => n.toFixed(1);
 const dataReport = {
   day: t => new Date(t).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }),
+  css: `*{box-sizing:border-box}.rp{font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;color:#141a2e;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}section{break-after:page}section:last-child{break-after:auto}
+      header{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-bottom:3px solid #257de0;padding-bottom:8px}h1{font-size:28px;line-height:1.15;margin:0;overflow-wrap:anywhere}header p{margin:0;text-align:right;color:#4a5370}
+      .w{display:flex;gap:10px;align-items:flex-end;margin:16px 0 0}.w i{flex:1;border-bottom:1px solid #8a93ad;height:20px}h2{font-size:18px;margin:20px 0 4px}h3{font-size:15px;margin:10px 0 4px}h3 span{font-weight:400;color:#4a5370}.sk{break-inside:avoid;margin:0 0 16px}
+      table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border:1px solid #c9cfdf}th{background:#eef3fb}tr{break-inside:avoid}.t td{font-weight:700}small{color:#4a5370;display:block}.tb{overflow-x:auto}
+      .hero{display:flex;align-items:center;gap:22px;margin:16px 0 6px;break-inside:avoid;flex-wrap:wrap}.hero>b{font-size:76px;line-height:1;letter-spacing:-.03em;font-variant-numeric:tabular-nums}.hero>div{flex:1;min-width:220px}.hero h2{font-size:24px;line-height:1.2;margin:0 0 4px}.hero p{margin:0;font-size:16px;color:#4a5370}
+      .pill{display:inline-block;padding:6px 14px;border-radius:99px;font-weight:700;font-size:15px;background:#e6effb;color:#174f94;white-space:nowrap}.pill.y{background:#dcf5e3;color:#0b6229}
+      .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(290px,100%),1fr));gap:6px 32px}.box{break-inside:avoid;min-width:0}.box h3{font-size:16px;margin:14px 0 2px}.box p{margin:0;color:#4a5370;font-size:13px}svg{display:block;width:100%;height:auto;font:13px system-ui,-apple-system,'Segoe UI',sans-serif;fill:#4a5370}svg .v{font-weight:700;font-size:15px;fill:#141a2e;paint-order:stroke;stroke:#fff;stroke-width:4px;stroke-linejoin:round}svg .n{font-size:14px;fill:#141a2e}
+      .next{break-inside:avoid;margin:16px 0 10px;padding:12px 18px;background:#f1f5fc;border-radius:12px}.next h3{font-size:16px;margin:0 0 4px}.next ul{margin:0;padding-left:20px}.next li{margin:3px 0;font-size:15px}.big{overflow-x:auto}@media screen and (max-width:640px){header{display:block}header p{text-align:left;margin-top:6px}.hero{gap:10px 22px}.big svg{width:560px}.hero>b{font-size:60px}}@media print{@page{margin:14mm}body{margin:0}.tb,.big{overflow:visible}}`,
+  LV: { 1: 'Easy', 2: 'Medium', 3: 'Hard' },
+  /* the score after each day: right answers in the last ten up to then, so every dot stands on the same number of answers and the last dot is the score now */
+  track(a, lv) {
+    const A = (lv ? a.filter(e => e.level === lv) : a).slice().sort((x, y) => x.t - y.t), at = i => A.slice(i - 9, i + 1).filter(e => e.right).length * 10;
+    const cut = f => { const m = new Map(); A.forEach((e, i) => { if (i > 8) m.set(f(new Date(e.t)), i); }); return [...m.values()]; };
+    let I = cut(d => d.toDateString()); if (I.length > 16) I = [I[0], ...cut(d => Math.floor((d.getTime() / 864e5 + 3) / 7)).filter(i => i > I[0])]; if (I.length > 16) I = [I[0], ...cut(d => d.getFullYear() * 12 + d.getMonth()).filter(i => i > I[0])];
+    const P = I.map(i => ({ t: A[i].t, p: at(i), i, lv: A[i].level })), z = P[P.length - 1];
+    return { A, P, now: z ? z.p : null, from: z && z.i - P[0].i >= 10 ? P[0] : null };   // only compared when the two scores share no answers
+  },
+  unit(s) { const e = s.all[0]; return s.sub === 'move' ? n => `Met the target on ${n} of the last 10 tries.` : e.game === 'letters' && e.topic === 'make' ? n => `Made ${n} of the last 10 letters within ${BL_TIME} seconds.` : n => `${n} of the last 10 right on the first try.`; },
+  chart(T, goal, W, H) {
+    const L = T.P.filter((p, i) => p.lv && (!i || p.lv !== T.P[i - 1].lv)), x0 = 46, x1 = W - (goal ? 76 : 30), y0 = L.length > 1 ? 46 : 30, y1 = H - 28, t0 = T.P[0].t, t1 = T.P[T.P.length - 1].t, X = t => x0 + 14 + (t - t0) / (t1 - t0 || 1) * (x1 - x0 - 14), Y = p => y1 - p / 100 * (y1 - y0), d = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), f = n => n.toFixed(1);
+    let lx = -99, o = '';
+    for (const v of [0, 50, 100]) o += `<line x1="${x0}" x2="${x1}" y1="${Y(v)}" y2="${Y(v)}" stroke="${v ? '#e1e5ee' : '#aab2c6'}"/><text x="${x0 - 8}" y="${Y(v) + 4}" text-anchor="end">${v}%</text>`;
+    if (L.length > 1) for (const p of L) { const x = X(p.t); if (p !== L[0]) o += `<line x1="${f(x)}" x2="${f(x)}" y1="18" y2="${y1}" stroke="#aab2c6" stroke-dasharray="1 4" stroke-linecap="round"/>`; if (x - lx > 58) { o += `<text x="${f(x + (p === L[0] ? -8 : 5))}" y="14">${this.LV[p.lv] || ''}</text>`; lx = x; } }
+    if (goal) o += `<line x1="${x0}" x2="${x1 + 10}" y1="${Y(goal)}" y2="${Y(goal)}" stroke="#4a5370" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${x1 + 15}" y="${Y(goal) + 4}">Goal ${goal}%</text>`;
+    o += `<path d="M${T.P.map(p => `${f(X(p.t))} ${f(Y(p.p))}`).join('L')}" fill="none" stroke="#257de0" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>`;
+    T.P.forEach((p, i) => { const e = i === T.P.length - 1, x = f(X(p.t)), y = Y(p.p); o += `<g><title>${d(p.t)}: ${p.p}%</title><circle cx="${x}" cy="${f(y)}" r="14" fill="transparent"/><circle cx="${x}" cy="${f(y)}" r="${e ? 7 : 5}" fill="#257de0" stroke="#fff" stroke-width="2"/></g>`; if (!i || e) o += `<text class="v" x="${x}" y="${f(y - 12)}" text-anchor="middle">${p.p}%</text>`; });
+    let px = X(t0); const end = X(t1); o += `<text x="${f(px)}" y="${H - 6}" text-anchor="middle">${d(t0)}</text><text x="${f(end)}" y="${H - 6}" text-anchor="middle">${d(t1)}</text>`;
+    for (const p of T.P.slice(1, -1)) { const x = X(p.t); if (x - px > 90 && end - x > 90) { o += `<text x="${f(x)}" y="${H - 6}" text-anchor="middle">${d(p.t)}</text>`; px = x; } }
+    return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Score by day, from ${T.P[0].p}% on ${d(t0)} to ${T.now}% on ${d(t1)}${goal ? `, goal ${goal}%` : ''}">${o}</svg>`;
+  },
+  /* first score and latest score for each skill */
+  change(R) {
+    const H = R.length * 39 + 6; return `<div class="box"><h3>Then and now</h3><p>Hollow dot: first score. Solid dot: score now.</p><svg viewBox="0 0 340 ${H}" role="img" aria-label="${R.map(r => `${esc(r.s.n)} ${r.T.from.p}% to ${r.T.now}%`).join(', ')}">${R.map((r, i) => { const y = i * 39 + 28, X = p => 8 + p * 2.2, a = X(r.T.from.p), b = X(r.T.now), w = v => { const c = {}; for (const e of v) if (e.level) c[e.level] = (c[e.level] || 0) + 1; return +Object.keys(c).sort((m, n) => c[n] - c[m])[0]; }, la = w(r.T.A.slice(r.T.from.i - 9, r.T.from.i + 1)), lb = w(r.T.A.slice(-10)), nm = r.s.n.length > 24 ? r.s.n.slice(0, 23) + '…' : r.s.n;
+      return `<text class="n" x="0" y="${y - 12}">${esc(nm)}${la && lb && la !== lb ? `<tspan fill="#4a5370" font-size="12" dx="8">${this.LV[la]} to ${this.LV[lb]}</tspan>` : ''}</text><line x1="8" x2="228" y1="${y}" y2="${y}" stroke="#e1e5ee" stroke-width="2"/><line x1="${a}" x2="${b}" y1="${y}" y2="${y}" stroke="#257de0" stroke-width="3"/><circle cx="${a}" cy="${y}" r="5" fill="#fff" stroke="#257de0" stroke-width="2"/><circle cx="${b}" cy="${y}" r="6" fill="#257de0"/><text class="n" x="340" y="${y + 5}" text-anchor="end">${r.T.from.p}% to ${r.T.now}%</text>`; }).join('')}</svg></div>`;
+  },
+  /* left next to right, on the level used last, so the two sides are always compared on the same task */
+  sides(S) {
+    return S.filter(s => s.sub === 'move').map(s => {
+      const lv = s.all[s.all.length - 1].level, a = s.all.filter(e => e.level === lv), q = ['left', 'right'].map(side => { const x = a.filter(e => e.side === side), v = x.filter(e => e.v != null).slice(-5), r = x.slice(-10); const b = x.filter(e => e.v != null).slice(0, 5), was = x.filter(e => e.v != null).length > 9 ? b.reduce((m, e) => m + e.v, 0) / 5 : null; return { side, v, r, was, avg: v.length ? v.reduce((m, e) => m + e.v, 0) / v.length : 0, ok: r.filter(e => e.right).length }; });
+      if (q.every(x => x.v.length > 2)) { const u = q[0].v[0].u, w = n => u === 's' ? `${+n.toFixed(1)} s` : Math.round(n) + '°'; return { s, lv, max: u === 's' ? RB_GOAL[lv - 1] || 10 : 180, goal: u === 's' ? RB_GOAL[lv - 1] : 0, sub: u === 's' ? 'Average of the last 5 tries, in seconds' : 'Average height of the last 5 reaches, in degrees', v: q.map(x => x.avg), t: q.map(x => w(x.avg)), was: q.map(x => x.was == null || w(x.was) === w(x.avg) ? '' : w(x.was)) }; }
+      return q.every(x => x.r.length > 4) ? { s, lv, max: 1, goal: 0, sub: 'Targets met in the latest tries', v: q.map(x => x.ok / x.r.length), t: q.map(x => `${x.ok} of ${x.r.length}`) } : null;
+    }).filter(Boolean);
+  },
+  sideBox(o) {
+    const X = v => 52 + clamp(v / o.max, 0, 1) * 158, was = o.was || ['', '']; return `<div class="box"><h3>${esc(o.s.n)}: left and right</h3><p>${o.sub}${this.LV[o.lv] ? `. ${this.LV[o.lv]}` : ''}</p><svg viewBox="0 0 340 ${o.goal ? 92 : 74}" role="img" aria-label="${['Left', 'Right'].map((n, i) => `${n} ${o.t[i]}${was[i] ? `, was ${was[i]}` : ''}`).join('. ')}">${o.v.map((v, i) => { const y = 8 + i * 32, x = Math.max(X(v), 56); return `<text class="n" x="0" y="${y + 16}">${i ? 'Right' : 'Left'}</text><path d="M52 ${y}H${f1(x - 4)}q4 0 4 4v14q0 4 -4 4H52Z" fill="#257de0"/><text class="v" x="222" y="${y + 17}">${o.t[i]}${was[i] ? `<tspan font-weight="400" font-size="13" fill="#4a5370" dx="7">was ${was[i]}</tspan>` : ''}</text>`; }).join('')}<line x1="52" x2="52" y1="4" y2="66" stroke="#aab2c6"/>${o.goal ? `<line x1="210" x2="210" y1="2" y2="70" stroke="#4a5370" stroke-width="1.5" stroke-dasharray="6 4"/><text x="210" y="87" text-anchor="middle">Target ${o.goal} s</text>` : ''}</svg></div>`;
+  },
+  /* what the wrong answers have in common, said only when more than half of them share it */
+  pattern(s) {
+    const M = s.all.filter(e => !e.right).slice(-12), N = M.map(e => { const m = /^(\d+) ([+−×÷]) (\d+) = \?$/.exec(e.q || ''), j = /^\d+ \+ \? = (\d+)$/.exec(e.q || '') || /^Hop to (\d+)$/.exec(e.q || ''), w = e.wrong == null || e.wrong === '' ? NaN : +e.wrong; if (Number.isNaN(w)) return null; if (j) return { w, ok: +j[1] }; if (!m) return null; const a = +m[1], b = +m[3]; return { w, op: m[2], ok: { '+': a + b, '−': a - b, '×': a * b, '÷': a / b }[m[2]], flip: m[2] === '−' ? a + b : m[2] === '+' ? Math.abs(a - b) : null }; }).filter(Boolean), most = f => N.length > 2 && N.filter(f).length * 2 > N.length;
+    if (most(x => x.flip != null && x.w === x.flip && Math.abs(x.w - x.ok) > 1)) return N.filter(x => x.op === '−').length * 2 > N.length ? 'Most wrong answers added instead of taking away.' : 'Most wrong answers took away instead of adding.';
+    if (most(x => Math.abs(x.w - x.ok) === 1)) return 'Most wrong answers were only 1 away.';
+    const c = new Map(); if (s.sub !== 'move') for (const e of M) if (e.q && e.q.length < 46) c.set(e.q, (c.get(e.q) || 0) + 1); const t = [...c].filter(x => x[1] > 1).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0].replace(/ = \?$/, '')); return t.length ? `Missed more than once: ${t.join(', ')}.` : '';
+  },
+  next(S, B) {
+    const o = [], low = S.filter(s => s.of > 4 && s.ok / s.of < .8).sort((a, b) => a.ok / a.of - b.ok / b.of).slice(0, 2);
+    for (const s of low) o.push(`<b>Keep working on ${esc(s.n)}.</b> ${s.sub === 'move' ? `Met the target on ${s.ok} of the last ${s.of} tries.` : `${s.ok} of the last ${s.of}.`} ${esc(this.pattern(s))}`);
+    for (const b of B) { const [l, r] = b.v, hi = Math.max(l, r), lo = Math.min(l, r); if (hi && lo / hi < .75) o.push(`<b>${esc(b.s.n)} is lower on the ${l < r ? 'left' : 'right'}.</b> Left ${b.t[0]}, right ${b.t[1]}.`); }
+    for (const s of S) { const z = s.all.slice(-10), lv = z[z.length - 1].level; if (z.length > 9 && lv && lv < 3 && z.every(e => e.level === lv) && s.ok >= 8) o.push(`<b>${esc(s.n)} is going well on ${this.LV[lv]}.</b> ${this.LV[lv + 1]} could be next.`); }
+    return o.slice(0, 4);
+  },
+  goals(k, S) { return (k.goals || []).map(g => ({ g, s: S.find(s => myClass.key(s) === g.k) })).filter(x => x.s).map(x => ({ ...x, T: this.track(x.s.all, x.g.lv) })); },
+  hero(x, main) {
+    const { g, s, T } = x, met = g && T.now >= g.pct, on = g && this.LV[g.lv] && s.all.some(e => e.level) ? ` on ${this.LV[g.lv]}` : '', n = T.now / 10, day = t => this.day(t).replace(/, \d{4}$/, ''), was = T.from ? T.now > T.from.p ? ` Up from ${T.from.p}% on ${day(T.from.t)}.` : T.now < T.from.p ? ` Down from ${T.from.p}% on ${day(T.from.t)}.` : ` The same as on ${day(T.from.t)}.` : '', pill = g ? `<span class="pill${met ? ' y' : ''}">${met ? '✓ Goal met' : `Working toward ${g.pct}%`}</span>` : '', c = T.P.length > 1;
+    if (main) return `<div class="hero"><b>${T.now}%</b><div><h2>${esc(s.n)}${on}</h2><p>${this.unit(s)(n)}${was}</p></div>${pill}</div>${c ? `<div class="big">${this.chart(T, g && g.pct, 700, 212)}</div><small>Each dot is the score for the last 10 ${s.sub === 'move' ? 'tries' : 'answers'} up to that day.</small>` : '<small>The chart starts after another day of playing.</small>'}`;
+    return `<div class="box"><h3>${esc(s.n)}${on}: ${T.now}% ${pill}</h3>${c ? this.chart(T, g.pct, 340, 160) : `<p>${this.unit(s)(n)}</p>`}</div>`;
+  },
+  /* page one: the picture, for a meeting */
+  front(k, l) {
+    const S = myClass.skills(l), G = this.goals(k, S), ready = G.filter(x => x.T.now != null), wait = G.filter(x => x.T.now == null), rest = S.filter(s => !G.some(x => x.s === s)).map(s => ({ s, T: this.track(s.all) })).filter(x => x.T.now != null).sort((a, b) => b.T.A.length - a.T.A.length), main = ready.find(x => x.T.P.length > 1) || ready[0] || rest.find(x => x.T.P.length > 1) || rest[0];
+    const all = S.map(s => ({ s, T: this.track(s.all) })), B = this.sides(S), R = all.filter(x => x.T.from && !B.some(b => b.s === x.s && b.goal)).slice(0, 7), few = all.filter(x => x.T.now == null), N = this.next(S, B), T = l.map(e => e.t), days = myClass.days(l).length;
+    return `<section class="front"><header><h1>${esc(k.name)}</h1><p>Moveit.fun progress report<br>${this.day(Math.min(...T))} to ${this.day(Math.max(...T))}<br>${days} ${days === 1 ? 'day' : 'days'} of practice, ${l.length} ${l.length === 1 ? 'answer' : 'answers'}</p></header>
+      ${main ? this.hero(main, true) : '<div class="hero"><div><h2>Just getting started</h2><p>A skill needs 10 answers before it gets a score here. Every answer so far is on the next page.</p></div></div>'}
+      <div class="two">${ready.filter(x => x !== main).slice(0, 2).map(x => this.hero(x)).join('')}${R.length > 1 || (R.length && R[0].s !== (main && main.s)) ? this.change(R) : ''}${B.slice(0, 3).map(b => this.sideBox(b)).join('')}</div>
+      ${N.length ? `<div class="next"><h3>What’s next</h3><ul>${N.map(x => `<li>${x}</li>`).join('')}</ul></div>` : ''}
+      ${wait.map(x => `<small>Goal for ${esc(x.s.n)}: ${x.g.pct}%${this.LV[x.g.lv] ? ` on ${this.LV[x.g.lv]}` : ''}. It needs 10 answers to count, and has ${x.T.A.length}.</small>`).join('')}${main && few.length ? `<small>Not enough answers for a score yet: ${few.map(x => `${esc(x.s.n)} (${x.T.A.length})`).join(', ')}.</small>` : ''}${this.fine(l)}</section>`;
+  },
+  fine(l) { return `${l.some(e => e.subject === 'move') ? '<small>Seconds and angles are estimates from a camera, not clinical measurements. Balance stops at the target time.</small>' : ''}${l.some(e => e.game === 'letters') ? '<small>In Body Letters, students make letters with their whole body, so this also depends on movement.</small>' : ''}`; },
+  /* after it: the numbers for every day */
+  back(k, l) {
+    const pc = (a, b) => Math.round(a / b * 100) + '%', has = (k.goals || []).length;
+    return `<section><header><h1>${esc(k.name)}</h1><p>The numbers behind the report</p></header>
+      ${has ? '' : '<div class="w"><b>Goal</b><i></i></div><div class="w"><i></i></div>'}
+      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.sub === 'move', lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${myClass.how(s)}</span></h3><div class="tb"><table><tr><th>Date</th><th>Level</th><th>${mv ? 'Target met' : s.n === 'Making letters' ? `Made within ${BL_TIME} seconds` : 'Right on first try'}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => this.LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div></div>`; }).join('')).join('')}
+      <div class="w"><b>Notes</b><i></i></div><div class="w"><i></i></div><div class="w"><i></i></div></section>`;
+  },
   html(kids, L) {
-    const LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' }, pc = (a, b) => Math.round(a / b * 100) + '%', pages = kids.map(k => [k, L.filter(e => e.kid === k.id)]).filter(x => x[1].length);
-    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${kids.length === 1 ? esc(kids[0].name) + ' data report' : 'Class data report'}</title><style>
-      *{box-sizing:border-box}body{font:14px/1.45 system-ui,-apple-system,'Segoe UI',sans-serif;color:#141a2e;margin:0}section{break-after:page}section:last-child{break-after:auto}
-      header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #3b5bdb;padding-bottom:8px}h1{font-size:26px;margin:0}header p{margin:0;text-align:right;color:#4a5370}
-      .w{display:flex;gap:10px;align-items:flex-end;margin:16px 0 0}.w i{flex:1;border-bottom:1px solid #8a93ad;height:20px}h2{font-size:18px;margin:20px 0 4px;color:#2b44a8}.sk{break-inside:avoid;margin:0 0 16px}h3{font-size:15px;margin:10px 0 4px}h3 span{font-weight:400;color:#4a5370}
-      table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border:1px solid #c9cfdf}th{background:#eef1fb;-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}.t td{font-weight:700}small{color:#4a5370}@page{margin:15mm}
-      </style></head><body>${pages.map(([k, l]) => { const T = l.map(e => e.t); return `<section><header><h1>${esc(k.name)}</h1><p>Moveit.fun data report<br>${this.day(Math.min(...T))} to ${this.day(Math.max(...T))}</p></header>
-      <div class="w"><b>Goal</b><i></i></div><div class="w"><i></i></div>
-      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.sub === 'move', lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${myClass.how(s)}</span></h3><table><tr><th>Date</th><th>Level</th><th>${mv ? 'Goal met' : s.n === 'Making letters' ? `Made within ${BL_TIME} seconds` : 'Right on first try'}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div>`; }).join('')).join('')}
-      ${l.some(e => e.subject === 'move') ? '<small>Seconds and angles are estimates from a camera, not clinical measurements. Balance stops at the goal time.</small>' : ''}${l.some(e => e.game === 'letters') ? '<small>In Body Letters, students make letters with their whole body, so this also depends on movement.</small>' : ''}
-      <div class="w"><b>Notes</b><i></i></div><div class="w"><i></i></div><div class="w"><i></i></div></section>`; }).join('')}</body></html>`;
+    const pages = kids.map(k => [k, L.filter(e => e.kid === k.id)]).filter(x => x[1].length);
+    return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${kids.length === 1 ? esc(kids[0].name) + ' progress report' : 'Class progress reports'}</title><style>${this.css}</style></head><body class="rp">${pages.map(([k, l]) => this.front(k, l) + this.back(k, l)).join('')}</body></html>`;
   },
   print(kids, L) {
-    document.querySelector('#repFrame')?.remove(); const f = document.createElement('iframe'); f.id = 'repFrame'; f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
-    const d = f.contentDocument; d.open(); d.write(this.html(kids, L)); d.close(); const was = document.title; document.title = 'Moveit data report';   // no names in the title: the Google tag can read it
+    document.querySelector('#repFrame')?.remove(); const f = document.createElement('iframe'); f.id = 'repFrame'; f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;left:-9999px;top:0;width:710px;height:900px;border:0'; document.body.appendChild(f);
+    const d = f.contentDocument; d.open(); d.write(this.html(kids, L)); d.close();
+    for (const x of d.querySelectorAll('.front')) { const h = x.getBoundingClientRect().height; if (h > 925) x.style.cssText = `zoom:${Math.max(.68, 925 / h).toFixed(3)};width:706px;margin:0 auto`; }   // page one always fits on one sheet
+    const was = document.title; document.title = 'Moveit progress report';   // no names in the title: the Google tag can read it
     setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); document.title = was; setTimeout(() => f.remove(), 60000); }, 150);
   },
   csv(kids, L) {
@@ -7363,7 +7445,7 @@ const classPin = {
   try(n) { const p = this.get(); if (!p || !p.h) return true; if (this.wait()) return false; const ok = p.h === this.mix(p.s, n); p.n = ok ? 0 : (p.n || 0) + 1; delete p.until; if (p.n >= 5) { p.n = 0; p.until = Date.now() + 30000; } this.put(p); return ok; }
 };
 function openClass(tab = 'names', kidId = null) {
-  const ed = $('#cls'); let sure = null, msg = '', draft = '', mail = '', step = 'email', wait = false, stay = false, agree = false;
+  const ed = $('#cls'); let sure = null, show = false, msg = '', draft = '', mail = '', step = 'email', wait = false, stay = false, agree = false;
   let gate = classPin.on() ? 'lock' : myClass.get().kids.length && !classPin.get() ? 'set' : '', pin = '', first = '', idle = 0, tick = 0;
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
   const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = `<div class="clPlays"><b>Play now</b>${[['pop', 'Pop the Answer'], ['line', 'Number Line Jump'], ['letters', 'Body Letters'], ['reach', 'Reach &amp; Balance']].map(([id, n]) => `<button class="clPlay" data-game="${id}">${n}</button>`).join('')}</div>`;
@@ -7379,9 +7461,12 @@ function openClass(tab = 'names', kidId = null) {
       <p class="qHelp">When it’s on, My class asks for your PIN each time it opens. Games never ask for it.</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
   const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first. Data shows up here after someone plays.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(g => `<span class="clSub"><small>${g.n}</small>${g.skills.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('')}</span>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
       <div class="clKey"><i class="clS good">Got it</i><i class="clS mid">Getting there</i><i class="clS low">Needs practice</i><i class="clS new">Just started</i></div>${L.length ? '' : play}<p class="qHelp">Right on the first try, made in time or goals met, out of the last 10. Tap a name to see more.</p>`;
+  const goal = (k, s) => {
+    const key = esc(myClass.key(s)), g = (k.goals || []).find(g => g.k === myClass.key(s)), lv = [1, 2, 3].filter(v => s.all.some(e => e.level === v) || (g && g.lv === v)), T = g && dataReport.track(s.all, g.lv);
+    return `<div class="chips clAsk clGoal"><span>Goal</span>${[0, 70, 80, 90, 100].map(p => `<button class="chip${(g ? g.pct : 0) === p ? ' on' : ''}" data-goal="${key}" data-pct="${p}">${p ? p + '%' : 'None'}</button>`).join('')}</div>${g && lv.length > 1 ? `<div class="chips clAsk clGoal"><span>Count</span>${[0, ...lv].map(v => `<button class="chip${g.lv === v ? ' on' : ''}" data-goal="${key}" data-lv="${v}">${v ? LV[v] : 'Any level'}</button>`).join('')}</div>` : ''}${g ? `<p class="clMiss">${T.now == null ? `A goal needs 10 answers to count. This one has ${T.A.length}.` : T.now >= g.pct ? `<b>Goal met:</b> ${T.now}% in the last 10.` : `Now at ${T.now}% in the last 10.`}</p>` : ''}`; };
   const one = (k, L) => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(g => `<h4 class="clHd">${g.n}</h4>` + g.skills.map(s => {
     const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.sub === 'move' ? [] : s.all.filter(e => !e.right && e.q).slice(-6).reverse(), D = myClass.days(s.all);
-    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${myClass.how(s)}.</p>${s.sub === 'move' ? myClass.sides(s.all).map(x => `<p><b>${x.side === 'left' ? 'Left' : 'Right'}:</b> ${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}</p>`).join('') : ''}${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Needs another look:</b> ${miss.map(e => `<span>${esc(myClass.missed(e))}</span>`).join('')}</p>` : ''}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p>' + play}`; };
+    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${myClass.how(s)}.</p>${s.sub === 'move' ? myClass.sides(s.all).map(x => `<p><b>${x.side === 'left' ? 'Left' : 'Right'}:</b> ${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}</p>`).join('') : ''}${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Needs another look:</b> ${miss.map(e => `<span>${esc(myClass.missed(e))}</span>`).join('')}</p>` : ''}${goal(k, s)}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p>' + play}`; };
   const many = n => `${n} ${n === 1 ? 'answer' : 'answers'}`;
   const account = c => {
     if (acct.on()) { const old = acct.earlier().length, unnamed = c.kids.filter(k => k.name === 'Student ' + k.sid).length; return `<p class="acWho">Signed in as <b>${esc(acct.mask(acct.st.who))}</b></p><p class="acState${acct.bad() ? ' bad' : ''}" role="status">${esc(acct.line())}</p>
@@ -7423,7 +7508,7 @@ function openClass(tab = 'names', kidId = null) {
       <h4 class="clHd">${acct.st.who ? 'Can’t get the email?' : 'Start again'}</h4><p class="qHelp">You can delete the class on this device and start again. ${acct.st.who ? 'Results already saved online stay in your account.' : 'Its names and data can’t be brought back.'}</p>
       <label class="clLab acIn">To delete it, type DELETE<input class="pnWord" autocomplete="off" autocapitalize="characters" maxlength="10"></label><div class="qBtns"><button class="chip solo pnDel">Delete class on this device</button><button class="chip solo pnLock">Back</button></div>`;
   /* locks by itself after three minutes without a touch */
-  const bump = () => { clearTimeout(idle); if (!gate && classPin.on()) idle = setTimeout(() => { if (!ed.classList.contains('on')) return; keep(); sure = null; msg = ''; pin = ''; gate = 'lock'; paint(); }, 180000); };
+  const bump = () => { clearTimeout(idle); if (!gate && classPin.on()) idle = setTimeout(() => { if (!ed.classList.contains('on')) return; keep(); sure = null; msg = ''; pin = ''; gate = 'lock'; paint(); }, show ? 9e5 : 180000); };
   const shut = () => { clearTimeout(idle); clearTimeout(tick); ed.classList.remove('on'); ed.innerHTML = ''; };
   const held = () => { clearTimeout(tick); const w = gate === 'lock' ? classPin.wait() : 0; if (w) { msg = `Too many tries. Wait ${w} ${w === 1 ? 'second' : 'seconds'}.`; const m = ed.querySelector('.pnMsg'); if (m) m.textContent = msg; tick = setTimeout(() => { if (!held()) { msg = ''; refresh(); } }, 500); } return w; };
   const press = n => {
@@ -7458,9 +7543,15 @@ function openClass(tab = 'names', kidId = null) {
   const paint = () => {
     if (gate) { ed.innerHTML = `<div class="qBox pnBox" tabindex="-1" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>${gate === 'forgot' ? forgot() : pad()}</div>`; if (gate !== 'forgot') ed.firstChild.focus({ preventScroll: true }); held(); return; }
     const c = myClass.get(), L = tab === 'res' ? myClass.log() : [], k = kidId && c.kids.find(x => x.id === kidId);
+    if (show && k) {
+      const l = myClass.log().filter(e => e.kid === k.id); if (l.length) {
+        ed.innerHTML = `<div class="qBox rpBox" role="dialog" aria-label="Report"><div class="qHead"><button class="chip solo rpBack">‹ Back</button><button class="chip on" data-rep="print">Print report</button><button class="ib clX" aria-label="Close">${X}</button></div><div class="rpPage"></div></div>`;
+        const r = ed.querySelector('.rpPage').attachShadow({ mode: 'open' }); r.innerHTML = `<style>${dataReport.css}.rp{padding:30px 34px 34px;border-radius:14px;font-size:16px}section+section{margin-top:44px}@media(max-width:640px){.rp{padding:20px 16px}}</style><div class="rp">${dataReport.front(k, l)}${dataReport.back(k, l)}</div>`; return;
+      } show = false;
+    }
     ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
       <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Data</button>${ACCT_READY ? `<button class="chip${tab === 'acct' ? ' on' : ''}" data-tab="acct">Account</button>` : ''}</div>
-      ${tab === 'res' && L.some(e => k ? e.kid === k.id : c.kids.some(x => x.id === e.kid)) ? `<div class="qBtns clRep"><button class="chip on" data-rep="print">${k ? `Print ${esc(k.name)}’s report` : 'Print all reports'}</button><button class="chip solo" data-rep="csv">Download spreadsheet</button></div><p class="qHelp">${k ? '' : 'One page or more for each student. Tap a name for just one. '}To get a PDF, tap Print and choose “Save as PDF.” Reports show student names, so share them with care.</p>` : ''}
+      ${tab === 'res' && L.some(e => k ? e.kid === k.id : c.kids.some(x => x.id === e.kid)) ? `<div class="qBtns clRep">${k ? '<button class="chip on" data-rep="show">See report</button>' : ''}<button class="chip ${k ? 'solo' : 'on'}" data-rep="print">${k ? 'Print report' : 'Print all reports'}</button><button class="chip solo" data-rep="csv">Download spreadsheet</button></div><p class="qHelp">${k ? 'Page one is the picture for a meeting. The numbers come after it. ' : 'Two pages or more for each student. Tap a name to see one report or set goals. '}To get a PDF, tap Print and choose “Save as PDF.” Reports show student names, so share them with care.</p>` : ''}
       ${tab === 'acct' ? account(c) : tab === 'names' ? names(c) : k ? one(k, L) : list(c, L)}
       <div class="clFoot"><span>${acct.on() ? 'Names are only on this device. Results are also saved online.' : 'Saved only on this device. Clearing the browser’s data erases it.'}</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? (acct.on() ? 'Tap again to clear names and data here' : 'Tap again to delete everything') : acct.on() ? 'Sign out and clear this device' : 'Delete class and data'}</button>` : ''}</div></div>`;
   };
@@ -7471,7 +7562,7 @@ function openClass(tab = 'names', kidId = null) {
     const m = ed.querySelector('.acMail'), st = ed.querySelector('.acStay:not(.acOK) input'), ok = ed.querySelector('.acOK input'); if (ok) agree = ok.checked; if (m) mail = m.value.trim().toLowerCase(); if (st) stay = st.checked;
   };
   if (acct.on()) acct.sync().then(refreshList);
-  function refreshList() { if (ed.classList.contains('on') && tab !== 'names' && ed.querySelector('.qBox') && !sure) paint(); }
+  function refreshList() { if (ed.classList.contains('on') && !show && tab !== 'names' && ed.querySelector('.qBox') && !sure) paint(); }
   paint(); ed.classList.add('on');
   ed.oninput = bump; bump();
   ed.onkeydown = e => {
@@ -7484,6 +7575,7 @@ function openClass(tab = 'names', kidId = null) {
     keep(); const was = sure; sure = null; msg = ''; bump();
     if (b.classList.contains('clPlay')) { shut(); const G = EXP[b.dataset.game]; open(b.dataset.game); if (!G.choosing) G.pickName('Who’s playing?'); return; }
     const c = myClass.get();
+    if (b.dataset.rep === 'show' || b.classList.contains('rpBack')) { show = !!b.dataset.rep; paint(); bump(); return; }
     if (b.dataset.rep) { const ks = kidId ? c.kids.filter(k => k.id === kidId) : c.kids, L = myClass.log(); dataReport[b.dataset.rep === 'csv' ? 'save' : 'print'](ks, L); return; }
     if (b.classList.contains('acLoad')) { ed.querySelector('.acFile').click(); return; }
     if (b.classList.contains('acClear') || (b.classList.contains('clWipe') && acct.on())) {
@@ -7495,6 +7587,11 @@ function openClass(tab = 'names', kidId = null) {
     else if (/(^| )ac[A-Z]/.test(b.className)) doAcct(b);
     else if (b.dataset.tab) { tab = b.dataset.tab; kidId = null; }
     else if (b.dataset.kid) kidId = b.dataset.kid;
+    else if (b.dataset.goal) {
+      const k = c.kids.find(x => x.id === kidId), key = b.dataset.goal; if (k) {
+        const G = k.goals || [], g = G.find(x => x.k === key), p = +b.dataset.pct; if (b.dataset.lv) { if (g) g.lv = +b.dataset.lv; } else if (!p) k.goals = G.filter(x => x !== g); else if (g) g.pct = p;
+        else { const s = myClass.skills(myClass.log().filter(e => e.kid === k.id)).find(s => myClass.key(s) === key); k.goals = [...G, { k: key, pct: p, lv: s ? s.all[s.all.length - 1].level || 0 : 0 }]; } myClass.put(c); }
+    }
     else if (b.classList.contains('clBack')) kidId = null;
     else if (b.dataset.ask) { c.ask = b.dataset.ask === '1'; myClass.put(c); }
     else if (b.dataset.pin) { if (b.dataset.pin === '0') { classPin.off(); msg = 'PIN lock is off.'; } else if (b.dataset.pin === 'new' || !classPin.on()) { pin = first = ''; gate = 'set'; } }
