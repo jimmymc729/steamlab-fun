@@ -156,6 +156,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clPlay{align-self:flex-start;display:flex;align-items:baseline;gap:10px;padding:14px 28px;border-radius:999px;font-size:22px;font-weight:700;background:linear-gradient(135deg,#46d9ff,#8a5cff);color:#fff}.clPlay small{font-size:15px;font-weight:500;opacity:.9}.clPlay:active{transform:scale(.97)}
 .clRows{display:flex;flex-direction:column;gap:6px}.clRow{display:grid;grid-template-columns:minmax(110px,190px) 1fr;gap:12px;align-items:center;text-align:left;padding:12px 16px;border-radius:16px;background:rgba(255,255,255,.05);font-size:19px;min-height:56px}.clRow:hover{background:rgba(255,255,255,.1)}
 .clRow b{overflow:hidden;text-overflow:ellipsis}.clRow span,.clKey{display:flex;flex-wrap:wrap;gap:6px}.clRow small{color:var(--dim);font-size:16px}
+.clRow .clSub{align-items:center;width:100%}.clSub small{min-width:76px}.clHd{font-size:20px;color:#ffe08a}
 .clS{font-style:normal;font-size:15px;font-weight:600;padding:5px 12px;border-radius:999px;background:rgba(160,190,255,.16);color:#d6e2ff}.clS em{font-style:normal;opacity:.85}
 .clS.good{background:rgba(70,220,130,.2);color:#a6ffc8}.clS.mid{background:rgba(255,205,90,.2);color:#ffe29a}.clS.low{background:rgba(255,130,90,.22);color:#ffc4ab}
 .clCard{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,.05);font-size:17px}.clDots{display:flex;gap:5px;flex-wrap:wrap}.clDots u{width:16px;height:16px;border-radius:50%;border:2px solid #ff9d76}.clDots u.y{background:#4fdc8a;border-color:#4fdc8a}
@@ -6594,7 +6595,7 @@ EXP.line = {
       const a = Math.min(1, this.pt * 3);
       text(this.who ? `${this.who.name} caught ${this.flies} ${this.flies === 1 ? 'firefly' : 'fireflies'}!` : `${this.flies} ${this.flies === 1 ? 'firefly' : 'fireflies'} caught!`, W / 2, H * .24, H * .1, { color: '#ffe08a', alpha: a, edge });
       text(`${this.firsts} of ${this.tried} right the first time`, W / 2, H * .36, H * .05, { alpha: a, edge });
-      if (this.who && this.tried) text(`✓ Saved to ${this.who.name}’s results in My class`, W / 2, H * .435, H * .036, { weight: 600, color: '#9dffbd', alpha: a, edge });
+      if (this.who && this.tried) text(`✓ Saved for ${this.who.name}`, W / 2, H * .435, H * .036, { weight: 600, color: '#9dffbd', alpha: a, edge });
       if (this.pt > 2) text(this.kids.has('board') ? 'Tap to play again' : 'Both hands up to play again', W / 2, H * .52, H * .045 * (1 + .03 * Math.sin(t * 5) + .2 * clamp(this.again, 0, 1)), { color: '#b9ffcf', edge });
       return;
     }
@@ -6971,8 +6972,11 @@ EXP.letters = {
 };
 
 /* ---------- My class (optional) ----------
-   First names and results, saved only in this browser. Nothing here shows up in a game until a teacher has added names.
+   First names and data, saved only in this browser. Nothing here shows up in a game until a teacher has added names.
    Names are never spoken aloud or sent anywhere (some browser voices work over the internet). */
+/* every answer is filed under a subject, then a skill, so several games can add to the same skill. A subject shows up once it has data.
+   'move' is for the movement goals occupational and physical therapists track */
+const CL_SUBJECTS = [['math', 'Math'], ['read', 'Reading'], ['sci', 'Science'], ['move', 'Movement'], ['my', 'My questions']];
 const myClass = {
   get() { try { const c = JSON.parse(store.get('class1', 'null')); if (c && Array.isArray(c.kids)) return c; } catch (e) {} return { v: 1, ask: true, kids: [] }; },
   put(c) { store.set('class1', JSON.stringify(c)); },
@@ -6982,13 +6986,19 @@ const myClass = {
   /* names typed or pasted: one on each line, or a single line with commas */
   parse(s) { const l = s.split(/[\n\r\t]+/).map(x => x.trim()).filter(Boolean); return (l.length === 1 ? l[0].split(/[,;]/) : l).map(x => x.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean); },
   skill(e) { return e.game === 'line' ? (NL_TOPICS[e.topic] || {}).n || e.topic : e.topic; },
+  subjects(L) {
+    const S = this.skills(L), known = CL_SUBJECTS.map(x => x[0]);
+    return [...CL_SUBJECTS, ['other', 'Other']].map(([id, n]) => ({ n, skills: S.filter(s => id === 'other' ? !known.includes(s.sub) : s.sub === id) })).filter(x => x.skills.length);
+  },
+  /* totals for each day played, newest first */
+  days(L) { const m = new Map(); for (const e of L) { const d = new Date(e.t).toDateString(), x = m.get(d) || { t: e.t, ok: 0, of: 0 }; x.of++; if (e.right) x.ok++; m.set(d, x); } return [...m.values()].sort((a, b) => b.t - a.t); },
   /* one line per skill: the last ten answers decide how it's going */
   skills(L) {
-    const m = new Map(); for (const e of L) { const k = e.game + '|' + e.topic; if (!m.has(k)) m.set(k, []); m.get(k).push(e); }
+    const m = new Map(); for (const e of L) { const k = e.subject + '|' + this.skill(e); if (!m.has(k)) m.set(k, []); m.get(k).push(e); }
     return [...m.values()].map(a => {
       const r = a.slice(-10), ok = r.filter(e => e.right).length, p = ok / r.length;
       const [word, c] = r.length < 5 ? ['Just started', 'new'] : p >= .8 ? ['Got it', 'good'] : p >= .5 ? ['Getting there', 'mid'] : ['Needs practice', 'low'];
-      return { n: this.skill(a[0]), ok, of: r.length, word, c, all: a };
+      return { sub: a[0].subject, n: this.skill(a[0]), ok, of: r.length, word, c, all: a };
     });
   }
 };
@@ -6996,25 +7006,25 @@ function openClass(tab = 'names', kidId = null) {
   const ed = $('#cls'); let sure = null, msg = '', draft = '';
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
   const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Tap Play now, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Results</li></ol>
+  const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Tap Play now, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>
       ${c.kids.length ? '<button class="clPlay">Play now<small>Number Line Jump</small></button>' : ''}
       <label class="clLab">Add first names or nicknames, one on each line<textarea class="clNew" rows="3" aria-label="Add names" placeholder="Maya&#10;Leo&#10;Sam">${esc(draft)}</textarea></label>
       <div class="qBtns"><button class="chip on clAdd">Add names</button><span class="qMsg clMsg" role="status">${esc(msg)}</span></div>
       ${c.kids.length ? `<div class="clNames">${c.kids.map(k => `<div class="clKid"><input maxlength="24" aria-label="Name" data-id="${k.id}" value="${esc(k.name)}"><button class="qDel" data-del="${k.id}" aria-label="Remove ${esc(k.name)}">${sure === k.id ? 'Remove?' : '×'}</button></div>`).join('')}</div>
-      ${sure && sure !== 'all' ? '<p class="qHelp">Tap “Remove?” again to take this name off the list and delete its results.</p>' : ''}
+      ${sure && sure !== 'all' ? '<p class="qHelp">Tap “Remove?” again to take this name off the list and delete its data.</p>' : ''}
       <div class="chips clAsk"><span>Ask who’s playing</span><button class="chip${c.ask !== false ? ' on' : ''}" data-ask="1">On</button><button class="chip${c.ask === false ? ' on' : ''}" data-ask="0">Off</button></div>
       <p class="qHelp">When it’s on, Number Line Jump asks for a name before it starts. You can always choose “Just play.”</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
-  const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first. Results show up here after someone plays.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.skills(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
+  const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first. Data shows up here after someone plays.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(g => `<span class="clSub"><small>${g.n}</small>${g.skills.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('')}</span>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
       <div class="clKey"><i class="clS good">Got it</i><i class="clS mid">Getting there</i><i class="clS low">Needs practice</i><i class="clS new">Just started</i></div>${L.length ? '' : '<button class="clPlay">Play now<small>Number Line Jump</small></button>'}<p class="qHelp">Right on the first try, out of the last 10 questions. Tap a name to see more.</p>`;
-  const one = (k, L) => { const S = myClass.skills(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(s => {
-    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.all.filter(e => !e.right).slice(-6).reverse();
-    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${s.ok} of the last ${s.of} right on the first try. Last played ${day(s.all[s.all.length - 1].t)}.</p><p>${lv}</p>${miss.length ? `<p class="clMiss"><b>Missed:</b> ${miss.map(e => `<span>${esc(e.q)}${e.wrong != null ? ` (landed on ${esc(e.wrong)})` : ''}</span>`).join('')}</p>` : ''}</div>`; }).join('') : '<p class="clNone">No answers yet.</p><button class="clPlay">Play now<small>Number Line Jump</small></button>'}`; };
+  const one = (k, L) => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(g => `<h4 class="clHd">${g.n}</h4>` + g.skills.map(s => {
+    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.all.filter(e => !e.right).slice(-6).reverse(), D = myClass.days(s.all);
+    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${s.ok} of the last ${s.of} right on the first try.</p>${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Missed:</b> ${miss.map(e => `<span>${esc(e.q)}${e.wrong != null ? ` (landed on ${esc(e.wrong)})` : ''}</span>`).join('')}</p>` : ''}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p><button class="clPlay">Play now<small>Number Line Jump</small></button>'}`; };
   const paint = () => {
     const c = myClass.get(), L = tab === 'res' ? myClass.log() : [], k = kidId && c.kids.find(x => x.id === kidId);
     ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
-      <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Results</button></div>
+      <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Data</button></div>
       ${tab === 'names' ? names(c) : k ? one(k, L) : list(c, L)}
-      <div class="clFoot"><span>Saved only on this device. Clearing the browser’s data erases it.</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? 'Tap again to delete everything' : 'Delete class and results'}</button>` : ''}</div></div>`;
+      <div class="clFoot"><span>Saved only on this device. Clearing the browser’s data erases it.</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? 'Tap again to delete everything' : 'Delete class and data'}</button>` : ''}</div></div>`;
   };
   const keep = () => {   // names edited in place
     const c = myClass.get(); let ch = false; const t = ed.querySelector('.clNew'); if (t) draft = t.value;
