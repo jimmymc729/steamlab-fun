@@ -6571,27 +6571,29 @@ EXP.line = {
    b = strokes along the body's joints, s = the same strokes of the real letter in a box 1 wide and 1.3 tall. */
 const blArc = (cx, cy, rx, ry, a0, a1, n = 14) => Array.from({ length: n + 1 }, (_, i) => { const a = (a0 + (a1 - a0) * i / n) * D2R; return [cx + Math.cos(a) * rx, cy + Math.sin(a) * ry]; });
 const BL = {
-  A: { L: [-112, -68], R: [-68, -112], lg: [[117, 115], [63, 65]], b: ['aL kL hL sL eL wL', 'wR eR sR hR kR aR', 'hL hR'], s: [[[0, 1.3], [.5, 0]], [[.5, 0], [1, 1.3]], [[.2, .84], [.8, .84]]] },
-  C: { L: [-72, -10], R: [62, 5], b: ['wL eL sL sR eR wR'], s: [blArc(.55, .65, .52, .65, -48, -312)] },
-  F: { L: [-72, -8], R: [0, 0], b: ['fM hM sL eL wL', 'sR eR wR'], s: [[[.12, 1.3], [.12, 0], [.9, 0]], [[.12, .6], [.76, .6]]] },
-  I: { L: [-95, -93], R: [-85, -87], b: ['wM sM fM'], s: [[[.5, 0], [.5, 1.3]]] },
+  A: { L: [-86, -56], R: [-94, -124], alt: [[-122, -22], [-72, -72]], lg: [[110, 108], [70, 72]], meet: true, b: ['aL kL hL sL eL wL', 'wR eR sR hR kR aR', 'hL hR'], s: [[[0, 1.3], [.5, 0]], [[.5, 0], [1, 1.3]], [[.2, .84], [.8, .84]]] },
+  C: { L: [-72, -10], R: [62, 5], alt: [[-98, -30, 45, 30]], b: ['wL eL sL sR eR wR'], s: [blArc(.55, .65, .52, .65, -48, -312)] },
+  F: { L: [-72, -8], R: [0, 0], alt: [[-95, -30, 0, 0]], b: ['fM hM sL eL wL', 'sR eR wR'], s: [[[.12, 1.3], [.12, 0], [.9, 0]], [[.12, .6], [.76, .6]]] },
+  I: { L: [-95, -93], R: [-85, -87], alt: [[-74, -74]], feet: true, b: ['wM sM fM'], s: [[[.5, 0], [.5, 1.3]]] },
   K: { L: [100, 95], R: [-48, -48], lg: [[95, 92], [52, 55]], b: ['sL hL aL', 'wR eR sR hM kR aR'], s: [[[.1, 0], [.1, 1.3]], [[.88, 0], [.14, .68], [.92, 1.3]]] },
   L: { L: [-92, -90], R: [0, 0], b: ['wL eL sL sR eR wR'], s: [[[.15, 0], [.15, 1.3], [.88, 1.3]]] },
-  M: { L: [-135, 45], R: [-45, 135], b: ['hL sL eL wL wR eR sR hR'], s: [[[.04, 1.3], [.04, 0], [.5, .78], [.96, 0], [.96, 1.3]]] },
-  O: { L: [-150, -35], R: [-30, -145], b: ['sM sL eL wL wR eR sR sM'], s: [blArc(.5, .65, .52, .65, 90, 450, 22)] },
-  P: { L: [100, 95], R: [-35, -155], b: ['fM hM sM nO', 'nO wR eR sR sM'], s: [[[.14, 1.3], [.14, 0]], [[.14, 0], [.5, 0], ...blArc(.52, .36, .36, .36, -90, 90, 8), [.14, .72]]] },
-  R: { L: [100, 95], R: [-35, -155], lg: [[95, 92], [52, 55]], b: ['aL hL sL nO', 'nO wR eR sR sM', 'hM kR aR'], s: [[[.14, 1.3], [.14, 0]], [[.14, 0], [.5, 0], ...blArc(.52, .35, .36, .35, -90, 90, 8), [.14, .7]], [[.45, .7], [.92, 1.3]]] },
+  M: { L: [-135, 45], R: [-45, 135], alt: [[-165, 12], [178, -18]], b: ['hL sL eL wL wR eR sR hR'], s: [[[.04, 1.3], [.04, 0], [.5, .78], [.96, 0], [.96, 1.3]]] },
+  O: { L: [-150, -35], R: [-30, -145], alt: [[-125, -45]], b: ['sM sL eL wL wR eR sR sM'], s: [blArc(.5, .65, .52, .65, 90, 450, 22)] },
+  P: { L: [100, 95], R: [-35, -155], alt: [[100, 95, -5, -135]], feet: true, b: ['fM hM sM nO', 'nO wR eR sR sM'], s: [[[.14, 1.3], [.14, 0]], [[.14, 0], [.5, 0], ...blArc(.52, .36, .36, .36, -90, 90, 8), [.14, .72]]] },
+  R: { L: [100, 95], R: [-35, -155], alt: [[100, 95, -5, -135]], lg: [[95, 92], [52, 55]], b: ['aL hL sL nO', 'nO wR eR sR sM', 'hM kR aR'], s: [[[.14, 1.3], [.14, 0]], [[.14, 0], [.5, 0], ...blArc(.52, .35, .36, .35, -90, 90, 8), [.14, .7]], [[.45, .7], [.92, 1.3]]] },
   T: { L: [180, 180], R: [0, 0], b: ['wL eL sL sR eR wR', 'sM hM fM'], s: [[[0, 0], [1, 0]], [[.5, 0], [.5, 1.3]]] },
-  U: { L: [180, -90], R: [0, -90], b: ['wL eL sL sR eR wR'], s: [[[.06, 0], ...blArc(.5, .86, .44, .44, 180, 0, 12), [.94, 0]]] },
+  U: { L: [180, -90], R: [0, -90], alt: [[-135, -85]], b: ['wL eL sL sR eR wR'], s: [[[.06, 0], ...blArc(.5, .86, .44, .44, 180, 0, 12), [.94, 0]]] },
   W: { L: [130, -112], R: [50, -68], b: ['wL eL sL sR eR wR'], s: [[[-.08, 0], [.22, 1.3], [.5, .35], [.78, 1.3], [1.08, 0]]] },
   X: { L: [-132, -132], R: [-48, -48], lg: [[120, 120], [60, 60]], b: ['wL eL sL hR kR aR', 'wR eR sR hL kL aL'], s: [[[.04, 0], [.96, 1.3]], [[.96, 0], [.04, 1.3]]] },
-  Y: { L: [-132, -132], R: [-48, -48], b: ['wL eL sL sM', 'wR eR sR sM', 'sM hM fM'], s: [[[.02, 0], [.5, .62]], [[.98, 0], [.5, .62]], [[.5, .62], [.5, 1.3]]] }
+  Y: { L: [-132, -132], R: [-48, -48], feet: true, b: ['wL eL sL sM', 'wR eR sR sM', 'sM hM fM'], s: [[[.02, 0], [.5, .62]], [[.98, 0], [.5, .62]], [[.5, .62], [.5, 1.3]]] }
 };
 const BL_HUES = [190, 320, 48, 135, 270, 24, 210, 350];
 Object.entries(BL).forEach(([k, d], i) => {
   d.vec = cmVec(d); const m = a => 180 - a; const lg = d.lg || CM_STAND_LEGS;
   d.flip = [m(d.R[0]), m(d.R[1]), m(d.L[0]), m(d.L[1]), m(lg[1][0]), m(lg[1][1]), m(lg[0][0]), m(lg[0][1])];
   d.lop = cmDiff(d.vec[0], d.flip[0]) > 40 || cmDiff(d.vec[2], d.flip[2]) > 40;   // looks different backwards
+  // every accepted way, forwards and backwards (two numbers = the same on both sides)
+  d.ways = [d.vec, ...(d.alt || []).map(w => w.length === 2 ? [...w, m(w[0]), m(w[1])] : w)]; d.back = d.ways.map(w => [m(w[2]), m(w[3]), m(w[0]), m(w[1])]);
   d.hue = BL_HUES[i % BL_HUES.length];
 });
 const BL_EASY = 'ITYXLUOW'.split('');
@@ -6599,13 +6601,28 @@ const BL_FOR = { A: ['🍎|apple', '🐜|ant'], C: ['🐱|cat', '🐮|cow', '�
   O: ['🐙|octopus', '🦉|owl'], P: ['🐷|pig', '🍕|pizza', '🐼|panda'], R: ['🐰|rabbit', '🤖|robot', '🌈|rainbow'], T: ['🐯|tiger', '🐢|turtle', '🌮|taco'], U: ['☂️|umbrella'], W: ['🍉|watermelon', '🐺|wolf'], X: ['🩻|x-ray'], Y: ['🪀|yo-yo'] };
 const BL_WORDS = [null, ['🐱|cat', '🚗|car', '🥤|cup', '🐮|cow', '🦉|owl', '🦊|fox', '🗺️|map', '🧢|cap', '🐀|rat'], ['🥛|milk', '🚕|taxi', '🪨|rock', '👏|clap', '🧥|coat', '🦶|foot', '🪱|worm', '🥝|kiwi', '🔒|lock'], ['🚚|truck', '⏰|clock', '🐨|koala', '🌷|tulip']];
 const BL_HOLD = 1;
-/* how well a child matches a letter: 0..1, and nothing at all if one arm is clearly somewhere else */
-function blMatch(m, vec, legs) {
-  let bad = false; for (let i = 0; i < 4; i++) if (m.a[i] != null && cmDiff(m.a[i], vec[i]) > 52) bad = true;
-  // legs: at least halfway out when the letter needs it, and together when it doesn't (that is what tells X from Y, and R from P)
-  if (m.legs) for (const i of [0, 2]) { const st = i ? 85 : 95, dir = i ? -1 : 1, want = (vec[4 + i] - st) * dir, got = (m.legs[i] - st) * dir; if (want > 12 ? got < want * .5 : got > (legs ? 16 : 20)) bad = true; }
-  const s = cmScore(m, vec, false); return bad ? Math.min(s, .5) : s;
+/* how well a child's arms match one way of making a letter: 0..1, and never a match if one part is clearly somewhere else */
+function blArms(a, w, loose) {
+  let s = 0, bad = false; for (let i = 0; i < 4; i++) {
+    if (loose && i % 2 && a[i] == null && a[i - 1] != null) { s += .2; continue; }   // hand out of the picture: go by the upper arm
+    const d = a[i] == null ? 99 : cmDiff(a[i], w[i]); if (a[i] != null && d > 52) bad = true; s += clamp((58 - d) / 33, 0, 1) / 4; }
+  return bad ? Math.min(s, .5) : s;
 }
+/* legs: a bit apart when the letter needs it, not wide when that would make it another letter (X or Y, R or P).
+   0 = fine, 1 = needs a leg out, -1 = too wide */
+function blLegs(m, c, back) {
+  if (!m.legs) return 0; const d = BL[c], out = [m.legs[0] - 95, 85 - m.legs[2]], v = back ? d.flip : d.vec;
+  if (d.lg) { const need = [v[4] - 95 > 8, 85 - v[6] > 8]; if (need[0] && need[1]) return out[0] + out[1] > 5 ? 0 : 1; return out[need[0] ? 0 : 1] > 9 ? 0 : 1; }
+  return d.feet && (out[0] > 21 || out[1] > 21) ? -1 : 0;
+}
+function blShape(m, c, p, back) {
+  const d = BL[c]; let s = Math.max(...(back ? d.back : d.ways).map(w => blArms(m.a, w, EXP.letters.mode !== 'sound')));
+  // A: hands together above the head counts however the elbows bend
+  if (d.meet && p) { const P = p.pts, l = P[15], r = P[16]; if (l.v > .3 && r.v > .3 && Math.max(l.y, r.y) < P[0].y - p.sc * .12 && Math.hypot(l.x - r.x, l.y - r.y) < p.sc * .75) s = Math.max(s, .9); }
+  return s;
+}
+const blMatch = (m, c, p, back) => { const s = blShape(m, c, p, back); return blLegs(m, c, back) ? Math.min(s, .5) : s; };
+const blAlike = (a, b) => Math.max(...BL[a].ways.flatMap(x => BL[b].ways.map(y => blArms(x, y))));
 function blAlong(pts, n = 22) {   // evenly spaced points along a path, so any shape can turn into any other
   const d = [0]; for (let i = 1; i < pts.length; i++) d.push(d[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
   const L = d[d.length - 1] || 1, out = []; let j = 1;
@@ -6653,14 +6670,14 @@ EXP.letters = {
       const c = this.fresh(this.mode === 'make' ? (this.lv === 1 ? BL_EASY : all) : all.filter(k => k !== 'X' && k !== 'I')), [e, w] = pick(BL_FOR[c]).split('|'); this.Q = { e, w, L: [c], i: 0 };
       if (this.mode === 'sound') {
         // the other choices need shapes that can't be mistaken for each other
-        const ch = [c]; for (const k of shuffle(all)) if (ch.length < this.lv + 1 && !(c === 'C' && k === 'K') && !(c === 'K' && k === 'C') && ch.every(o => cmScore({ a: BL[o].vec.slice(0, 4), legs: null }, BL[k].vec, false) < .62)) ch.push(k);
+        const ch = [c]; for (const k of shuffle(all)) if (ch.length < this.lv + 1 && !(c === 'C' && k === 'K') && !(c === 'K' && k === 'C') && ch.every(o => blAlike(o, k) < .66)) ch.push(k);
         this.Q.ch = shuffle(ch).map(k => ({ c: k, out: false })); this.speak(`What letter does ${w} start with?`);
       } else this.speak(`${c}. ${w}`);
     }
     this.ask();
   },
   ask() { this.phase = 'ask'; this.qT = 0; this.firstT = null; this.kids.forEach(k => this.clear(k)); },
-  clear(k) { k.hold = 0; k.done = false; k.s = 0; k.flipT = 0; k.c = null; k.miss = 0; k.said = null; },
+  clear(k) { k.hold = 0; k.done = false; k.s = 0; k.flipT = 0; k.c = null; k.miss = 0; k.said = null; k.legT = 0; },
   get letter() { return this.Q && this.Q.L[this.Q.i]; },
   players() { return people.filter(p => !p.touch && !p.lost && p.pts && p.pts[11].v > .3 && p.pts[12].v > .3); },
   made_(k, c) {
@@ -6678,20 +6695,21 @@ EXP.letters = {
     const ks = [...this.kids.values()].filter(k => k.gone < .5);
     for (let i = this.fly.length - 1; i >= 0; i--) { const f = this.fly[i], was = f.t; f.t += dt; if (f.home && was < 1.25 && f.t >= 1.25) { const s = this.slot(this.Q ? this.Q.i : 0); sfx.chime(880); ring(s.x, s.y, BL[f.c].hue, H * .02, H * .11, .4, H * .007); burst(s.x, s.y, BL[f.c].hue, 16, H * .35, H * .011, .6, H * .3, 25); if (this.Q) this.Q.lit = this.Q.i; } if (f.t > 1.3) this.fly.splice(i, 1); }
     if (this.phase === 'ready') { const a = Math.ceil(this.pt); this.pt -= dt; if (Math.ceil(this.pt) !== a && this.pt > 0 && this.pt < 3) sfx.tick(); if (this.pt <= 0) { sfx.go(); this.next(); } return; }
-    if (this.phase === 'end') { this.pt += dt; if (this.pt > 2) for (const k of ks) { k.hold = blMatch(k.m, BL.Y.vec) > .7 ? k.hold + dt : Math.max(0, k.hold - dt * 2); if (k.hold > BL_HOLD) { sfx.go(); this.newGame(); return; } } return; }
+    if (this.phase === 'end') { this.pt += dt; if (this.pt > 2) for (const k of ks) { k.hold = blShape(k.m, 'Y') > .7 ? k.hold + dt : Math.max(0, k.hold - dt * 2); if (k.hold > BL_HOLD) { sfx.go(); this.newGame(); return; } } return; }
     if (this.phase === 'word') { this.pt += dt; if (this.pt > (this.mode === 'spell' ? 2.4 : 1.5)) this.next(); return; }
     this.qT += dt; const c = this.letter;
     if (this.phase === 'ask' && this.qT > .7) for (const k of ks) {
       if (k.done) continue;
       let hit = null, s = 0;
       if (this.mode === 'sound') {
-        const R = this.Q.ch.filter(o => !o.out).map(o => ({ o, s: blMatch(k.m, BL[o.c].vec, BL[o.c].lg) })).sort((a, b) => b.s - a.s);
+        const R = this.Q.ch.filter(o => !o.out).map(o => ({ o, s: blMatch(k.m, o.c, k.p) })).sort((a, b) => b.s - a.s);
         if (R[0].s > .7 && (!R[1] || R[0].s - R[1].s > .08)) hit = R[0].o.c; s = R[0].s;
-      } else { s = blMatch(k.m, BL[c].vec, BL[c].lg); if (s > .7) hit = c; }
+      } else { s = blMatch(k.m, c, k.p); if (s > .7) hit = c; }
       k.s += (s - k.s) * Math.min(1, dt * 10);
       if (hit && hit === k.c) k.hold += dt; else if (hit) { k.c = hit; k.hold = 0; } else { k.hold = Math.max(0, k.hold - dt * 2.5); if (!k.hold) k.c = null; }
       // made it backwards: say so kindly
-      k.flipT = !hit && this.mode !== 'sound' && BL[c].lop && blMatch(k.m, BL[c].flip, BL[c].lg) > .7 ? k.flipT + dt : Math.max(0, k.flipT - dt * 2);
+      k.flipT = !hit && this.mode !== 'sound' && BL[c].lop && blMatch(k.m, c, k.p, true) > .7 ? k.flipT + dt : Math.max(0, k.flipT - dt * 2);
+      const legs = !hit && this.mode !== 'sound' && k.flipT < .3 && blShape(k.m, c, k.p) > .7 ? blLegs(k.m, c) : 0; k.legT = legs ? (k.legT || 0) + dt : 0; k.leg = legs;
       if (k.hold >= BL_HOLD) {
         if (k.c === this.Q.L[this.Q.i]) { this.made_(k, k.c); this.asked++; if (!k.miss) this.firsts++; this.log(k); }
         else { k.miss++; k.said = k.c; k.hold = 0; this.Q.ch.find(o => o.c === k.c).out = true; tone(220, .16, { type: 'sine', vol: .12, to: 165 }); tone(165, .2, { type: 'sine', vol: .1, at: .12 });
@@ -6721,7 +6739,8 @@ EXP.letters = {
       if (this.mode !== 'sound') { const G = BL[c].vec.slice(); if (!BL[c].lg && k.m.legs) k.m.legs.forEach((v, i) => G[4 + i] = v); cmGuide(o, p.sc, G, .7 * (1 - clamp(k.hold * 2, 0, 1)), BL[c].hue); }
       const L = k.c; if (L && k.hold > .05) { const q = clamp(k.hold / BL_HOLD, 0, 1); blNeon(blBody(L, p), BL[L].hue, p.sc * (.1 + .16 * q), .35 + .65 * q, q);
         g.strokeStyle = '#ffffff'; g.lineWidth = H * .011; g.lineCap = 'round'; g.beginPath(); g.arc(o.x, o.y - p.sc * .8, p.sc * .62, -Math.PI / 2, -Math.PI / 2 + TAU * q); g.stroke(); }
-      if (k.flipT > .7) text('Flip it! Use your other side', clamp(o.x, W * .22, W * .78), o.y - p.sc * 2.1, H * .04, { color: '#ffe08a', edge });
+      if (k.legT > .6) text(k.leg < 0 ? 'Feet closer together' : BL[c].lg[0][0] > 100 ? 'Now feet apart!' : 'Now one leg out!', clamp(o.x, W * .22, W * .78), Math.min(H * .84, o.y + p.sc * 3.1), H * .045, { color: '#ffe08a', edge });
+      if (k.flipT > .7) text('Flip it! Use your other side', clamp(o.x, W * .22, W * .78), Math.max(H * .35, o.y - p.sc * 2.1), H * .04, { color: '#ffe08a', edge });
     }
     if (this.phase === 'ready') {
       text({ make: 'Make letters', sound: 'First letters', spell: 'Spell words' }[this.mode], W / 2, H * .24, H * .085, { edge }); text(String(clamp(Math.ceil(this.pt), 1, 3)), W / 2, H * .42, H * .14, { alpha: .55 + .45 * (this.pt % 1), edge });
