@@ -1849,19 +1849,26 @@ EXP.copy = {
   title: 'Copy Me',
   mode: store.get('cm_mode', 'class'), set: store.get('cm_set', 'silly'), speed: store.get('cm_speed', 'medium'), round: store.get('cm_round', '10'),
   music: store.get('cm_music', 'pop'), call: store.get('cm_call', 'on'),
-  start() { this.best = +store.get('cm_best', '0') || 0; this.kids = new Map(); this.newGame(); this.controls(); },
-  stop() { Music.stop(); },
+  start() { this.best = +store.get('cm_best', '0') || 0; this.mode = store.get('cm_mode', 'class'); soloStart(this); this.newGame(); this.controls(); if (myClass.on() && this.mode === 'class') this.pickName('Who’s copying?'); },
+  stop() { soloStop(this); Music.stop(); },
+  /* with a name picked it's always “Copy the coach”, so every student gets the same task */
+  pickName(title) { Music.stop(); soloPick(this, title, k => { this.mode = k ? 'class' : store.get('cm_mode', 'class'); }); }, only: (...a) => EXP.line.only.apply(EXP.copy, a),
+  len() { return +this.round || (this.who ? 10 : 0); },
+  log(k, right) {
+    if (!this.who || (!right && !(k.vis > this.poseT * .7))) return;
+    const n = this.pose.name; myClass.add(this.who.id, { game: 'copy', subject: 'move', topic: 'Copying poses', level: { slow: 1, medium: 2, fast: 3 }[this.speed], q: n.length === 1 ? 'Letter ' + n : n, right, wrong: null, sec: +this.poseT.toFixed(1), mode: 'camera' }); this.saved = 2;
+  },
   newGame() {
     Music.stop();
     this.phase = 'ready'; this.pt = 3.5; this.score = 0; this.shown = 0; this.n = 0; this.pose = null; this.deck = []; this.lastBar = -1;
-    this.sync = 0; this.lead = 0; this.leadT = 0;
+    this.sync = 0; this.lead = 0; this.leadT = 0; this.saved = 0;
     this.coach = cmVec({ L: [100, 95], R: [80, 85] });
-    for (const k of this.kids.values()) { k.done = false; k.hold = 0; }
+    for (const k of this.kids.values()) { k.done = false; k.hold = 0; k.vis = 0; }
   },
   controls() {
     const list = [
       { label: 'Play', opts: [['class', 'Copy the coach'], ['dance', 'Dance along'], ['partners', 'Partners']], val: this.mode,
-        set: v => { this.mode = v; store.set('cm_mode', v); this.newGame(); this.controls(); } }
+        set: v => { if (v !== 'class') this.who = null; this.mode = v; store.set('cm_mode', v); this.newGame(); this.controls(); } }
     ];
     if (this.mode !== 'partners') list.push(
       { label: 'Poses', opts: [['silly', 'Silly'], ['hero', 'Superhero'], ['animals', 'Animals'], ['yoga', 'Yoga'], ['letters', 'Letters'], ['mix', 'Mix']], val: this.set,
@@ -1878,10 +1885,11 @@ EXP.copy = {
     if (this.mode !== 'partners') list.push(
       { label: 'Say the poses', opts: [['on', 'On'], ['off', 'Off']], val: this.call, set: v => { this.call = v; store.set('cm_call', v); } });
     list.push({ button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } });
+    if (myClass.on()) list.push({ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') });
     setControls(list);
   },
   song() { return this.music === 'off' ? (this.mode === 'dance' ? 'pop' : null) : this.music; },
-  players() { return people.filter(p => !p.touch && !p.lost && p.pts).sort((a, b) => a.cx - b.cx); },
+  players() { return people.filter(p => !p.touch && !p.lost && p.pts && (!this.who || p.id === this.lock)).sort((a, b) => a.cx - b.cx); },
   kid(p) {
     let k = this.kids.get(p.id);
     if (!k) { k = { done: false, hold: 0, score: 0, sm: 0, flash: 0, seen: 0 }; this.kids.set(p.id, k); }
@@ -1896,7 +1904,7 @@ EXP.copy = {
     }
     this.pose = this.deck.shift(); this.vec = cmVec(this.pose); this.n++;
     this.poseT = 0; this.dur = this.mode === 'dance' ? 99 : CM_SPEED[this.speed]; this.allT = 0;
-    for (const k of this.kids.values()) { k.done = false; k.hold = 0; }
+    for (const k of this.kids.values()) { k.done = false; k.hold = 0; k.vis = 0; }
     if (this.call === 'on') say(this.pose.name.replace('!', ''), { rate: 1.1 });
     tone(660, .1, { type: 'triangle', vol: .08 }); tone(990, .14, { type: 'triangle', vol: .06, at: .06 });
   },
@@ -1906,7 +1914,7 @@ EXP.copy = {
     for (let i = 0; i < 7; i++) burst(W * (.1 + i * .13), H * .2, i * 50, 18, H * .6, H * .016, 1.5, H * .8, 30);
   },
   matched(p, k) {
-    k.done = true; k.flash = .7; this.score++;
+    k.done = true; k.flash = .7; this.score++; this.log(k, true);
     const done = this.players().filter(q => this.kid(q).done).length;
     const f = 523 * 2 ** ([0, 4, 7, 12, 16, 19, 24][Math.min(6, done - 1)] / 12);
     tone(f, .18, { type: 'triangle', vol: .13 }); tone(f * 1.5, .25, { type: 'sine', vol: .07, at: .06 });
@@ -1916,7 +1924,9 @@ EXP.copy = {
     floats.push({ t: 'Got it!', x: p.cx, y: y - p.sc * 1.9, hue: 135, size: H * .05, life: 1, max: 1, light: 72, edge: 'rgba(10,30,20,.7)' });
   },
   update(dt, t) {
-    const kids = this.players(), len = +this.round;
+    if (this.choosing) return; this.saved = Math.max(0, this.saved - dt);
+    if (this.who) this.only(people.filter(p => !p.touch && !p.lost && p.pts), dt);
+    const kids = this.players(), len = this.len();
     for (const p of kids) { const k = this.kid(p); k.seen = t; k.m = cmMeasure(p); k.flash = Math.max(0, k.flash - dt); }
     for (const [id, k] of this.kids) if (t - k.seen > 3) this.kids.delete(id);
     // the coach moves smoothly to each new pose
@@ -1932,11 +1942,11 @@ EXP.copy = {
       if (this.pt <= 0) { this.phase = 'play'; sfx.go(); const s = this.song(); if (s) Music.start(s); this.lastBar = -1; this.nextPose(); }
       return;
     }
-    if (this.phase === 'end') { this.pt += dt; return; }
+    if (this.phase === 'end') { this.pt += dt; if (this.who && this.pt > 10) this.pickName('Who’s next?'); return; }
     this.poseT += dt;
     // judge each child against the pose as it stands (after the coach has mostly arrived)
     for (const p of kids) {
-      const k = this.kid(p);
+      const k = this.kid(p); k.vis = (k.vis || 0) + dt;
       k.score = cmScore(k.m, this.vec, !!this.pose.lg);
       k.sm += (k.score - k.sm) * Math.min(1, dt * 10);
       if (k.done || this.poseT < .45) continue;
@@ -1957,6 +1967,7 @@ EXP.copy = {
       if (this.poseT >= this.dur) next = true;
     }
     if (next) {
+      if (this.who) { const k = this.kids.get(this.lock); if (k && !k.done) this.log(k, false); }
       if (len && this.n >= len) this.finish();
       else this.nextPose();
     }
@@ -1982,7 +1993,9 @@ EXP.copy = {
   },
   draw(t) {
     const kids = this.players(), beat = Music.playing ? Math.pow(1 - (Music.beat() % 1), 3) : 0;
+    if (this.choosing) { for (const p of people) if (!p.touch) drawBody(p, .5, p.hue); return; }
     if (this.mode === 'partners') return this.drawPartners(t, kids);
+    if (this.who) { for (const p of people) if (!p.touch && p.id !== this.lock) drawBody(p, .3, p.hue); whoTag(this, W * .06, H * .355); }
     // each child: their own figure (orange to green as they get closer) and a guide of the pose on them
     for (const p of kids) {
       const k = this.kid(p), sh = { x: (p.pts[11].x + p.pts[12].x) / 2, y: (p.pts[11].y + p.pts[12].y) / 2 };
@@ -2018,7 +2031,7 @@ EXP.copy = {
     if (this.phase !== 'end') {
       text(String(Math.round(this.shown)), W * .06, H * .2, H * .08, { align: 'left' });
       text('shapes copied', W * .06, H * .255, H * .026, { weight: 500, color: '#d6e2ff', align: 'left' });
-      if (+this.round && this.phase === 'play') text(`Pose ${this.n} of ${this.round}`, W * .06, H * .3, H * .026, { weight: 600, color: '#ffe08a', align: 'left' });
+      if (this.len() && this.phase === 'play') text(`Pose ${this.n} of ${this.len()}`, W * .06, H * .3, H * .026, { weight: 600, color: '#ffe08a', align: 'left' });
     }
     if (this.phase === 'ready') {
       const n = Math.ceil(this.pt);
@@ -3708,10 +3721,19 @@ EXP.freeze = {
   check: FZ_CHECK[store.get('fz_check', 'mid')] ? store.get('fz_check', 'mid') : 'mid',
   song: store.get('fz_song', 'pop'), danceLen: FZ_DANCE[store.get('fz_dance', 'mid')] ? store.get('fz_dance', 'mid') : 'mid',
   speed: store.get('fz_speed', '1'), vol: store.get('fz_vol', 'mid'),
-  start() {
-    this.phase = 'ready'; this.pt = 0; this.dur = 2.6; this.round = 0; this.judge = new Map(); this.result = null; this.resT = 0;
-    this.lastBeat = -1; this.songT = 0; this.playing = null;
-    Music.pos = {}; this.applyMusic(); this.controls();
+  start() { soloStart(this); this.newGame(); this.controls(); if (myClass.on()) this.pickName('Who’s dancing?'); },
+  newGame() {
+    Music.stop(); this.phase = 'ready'; this.pt = 0; this.dur = 2.6; this.round = 0; this.judge = new Map(); this.result = null; this.resT = 0;
+    this.lastBeat = -1; this.songT = 0; this.playing = null; this.danced = 0; this.kept = []; this.saved = 0; bg.ice = 0;
+    Music.pos = {}; this.applyMusic();
+  },
+  pickName(title) { Music.stop(); soloPick(this, title); }, only: (...a) => EXP.line.only.apply(EXP.freeze, a),
+  /* one student: a freeze counts only if they danced first and the camera saw nearly all of it. Five freezes make a turn */
+  log(j) {
+    const seen = j && j.seen > this.dur * .8;
+    if (!seen || this.danced < 1) { this.result = seen ? 'Dance first, then freeze!' : 'Stand where the camera can see you'; return; }
+    myClass.add(this.who.id, { game: 'freeze', subject: 'move', topic: 'Holding still', level: { easy: 1, mid: 2, strict: 3 }[this.check], q: `Freeze for ${this.dur} seconds`, right: !j.caught, wrong: null, sec: +this.dur.toFixed(1), mode: 'camera', v: +(j.caught ? j.at : this.dur).toFixed(1), u: 's' });
+    this.saved = 2; this.kept.push(!j.caught); this.result = j.caught ? 'So close! Try again' : 'Frozen solid!';
   },
   applyMusic() {
     Music.speed = +this.speed || 1;
@@ -3739,14 +3761,15 @@ EXP.freeze = {
         set: v => { this.vol = v; store.set('fz_vol', v); this.applyMusic(); } },
       { label: 'Music stops after', opts: [['short', 'Short dances'], ['mid', 'Normal'], ['long', 'Long dances']], val: this.danceLen,
         set: v => { this.danceLen = v; store.set('fz_dance', v); } },
-      { button: 'Restart', on: () => { Music.stop(); this.start(); } }
+      { button: 'Restart', on: () => { this.newGame(); } },
+      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : [])
     ]);
   },
-  stop() { Music.stop(); bg.ice = 0; bg.targetHue = 0; },
+  stop() { soloStop(this); Music.stop(); bg.ice = 0; bg.targetHue = 0; },
   setPhase(ph) {
     this.phase = ph; this.pt = 0;
     if (ph === 'dance') {
-      const [lo, hi] = FZ_DANCE[this.danceLen] || FZ_DANCE.mid;
+      this.danced = 0; const [lo, hi] = FZ_DANCE[this.danceLen] || FZ_DANCE.mid;
       const was = this.playing; this.playing = this.pickSong();
       this.dur = rand(lo, hi); this.applyMusic(); Music.start(this.playing); sfx.go();
       if (this.playing !== was) this.songT = 2.4;
@@ -3758,19 +3781,23 @@ EXP.freeze = {
     }
   },
   update(dt, t) {
+    if (this.choosing) return;
+    const crew = this.who ? this.only(people.filter(p => !p.touch && !p.lost && p.pts), dt) : people; this.saved = Math.max(0, this.saved - dt);
+    if (this.who && this.phase === 'dance') for (const p of crew) if (p.motion > (FZ_CHECK[this.check] || FZ_CHECK.mid).limit) this.danced += dt;
+    if (this.phase === 'end' && this.pt > 9) return this.pickName('Who’s next?');
     this.pt += dt; this.resT -= dt; this.songT -= dt;
     if (this.phase === 'ready' && this.pt > this.dur) this.setPhase('dance');
     else if (this.phase === 'dance' && this.pt > this.dur) this.setPhase('freeze');
     else if (this.phase === 'freeze') {
       const C = FZ_CHECK[this.check] || FZ_CHECK.mid, grace = C.grace;
-      for (const p of people) {
+      for (const p of crew) {
         if (p.touch || p.lost) continue;
         let j = this.judge.get(p.id);
         if (!j) { j = { acc: 0, caught: false, seen: 0 }; this.judge.set(p.id, j); }
         j.seen += dt;
         if (this.pt > grace) {
           if (p.motion > C.limit) j.acc += dt; else j.acc = Math.max(0, j.acc - dt * .3);
-          if (j.acc > C.hold && !j.caught) { j.caught = true; sfx.tick(); burst(p.cx, p.cy, 30, 14, H * .3, H * .014, .5); }
+          if (j.acc > C.hold && !j.caught) { j.caught = true; j.at = this.pt; sfx.tick(); burst(p.cx, p.cy, 30, 14, H * .3, H * .014, .5); }
         }
       }
       if (this.pt > this.dur) {
@@ -3781,7 +3808,9 @@ EXP.freeze = {
           this.resT = 2.6;
           if (ok === js.length) { sfx.chime(880); for (let i = 0; i < 5; i++) burst(rand(W * .2, W * .8), rand(H * .2, H * .6), 195, 30, H * .5, H * .016, 1, H * .3, 20); }
         }
-        this.setPhase('dance');
+        if (this.who) { this.log(this.judge.get(this.lock)); this.resT = 2.6; }
+        if (this.who && (this.kept.length > 4 || this.round > 7)) { this.setPhase('end'); sfx.fanfare(); for (let i = 0; i < 7; i++) burst(W * (.1 + i * .13), H * .2, i * 50, 18, H * .6, H * .016, 1.5, H * .8, 30); }
+        else this.setPhase('dance');
       }
     }
     // visuals in time with the music
@@ -3802,6 +3831,7 @@ EXP.freeze = {
   draw(t) {
     const fr = this.phase === 'freeze';
     for (const p of people) {
+      if (this.who && p.id !== this.lock && !p.touch) { drawBody(p, .3, p.hue); continue; }
       if (fr && !p.touch) {
         const j = this.judge.get(p.id);
         if (j && j.caught) {
@@ -3820,6 +3850,8 @@ EXP.freeze = {
       } else drawBody(p, .75, p.hue);
       drawHands(p, 1, fr ? 196 : p.hue);
     }
+    if (this.choosing) return;
+    if (this.who) whoTag(this, W * .03, H * .83);
     if (fr) {
       g.globalCompositeOperation = 'source-over';
       g.globalAlpha = .12 * bg.ice; g.fillStyle = '#9fe8ff'; g.fillRect(0, 0, W, H); g.globalAlpha = 1;
@@ -3829,6 +3861,9 @@ EXP.freeze = {
       g.fillStyle = 'rgba(255,255,255,.12)'; roundRect(W / 2 - bw / 2, H * .27, bw, H * .014, H * .007); g.fill();
       g.fillStyle = '#9fe8ff'; roundRect(W / 2 - bw / 2, H * .27, bw * f, H * .014, H * .007); g.fill();
       if (this.pt < 1.1) text('Hold still…', W / 2, H * .33, H * .035, { weight: 500, color: '#cfefff' });
+    } else if (this.phase === 'end') {
+      const n = this.kept.filter(Boolean).length; text(n ? 'Great freezing!' : 'Good try!', W / 2, H * .34, H * .09, { color: '#ffe08a', edge: 'rgba(10,20,50,.7)' });
+      if (this.kept.length) text(`Held still ${n} of ${this.kept.length} times`, W / 2, H * .47, H * .06, { color: '#ffffff', edge: 'rgba(10,20,50,.7)' });
     } else if (this.phase === 'ready') {
       text('Get ready to dance!', W / 2, H * .45, H * .09);
       text('When the music stops, FREEZE.', W / 2, H * .56, H * .04, { weight: 500, color: '#c8d6ff' });
@@ -3838,10 +3873,10 @@ EXP.freeze = {
       if (this.songT > 0 && MUSIC_STYLES[this.playing])
         text('♪ ' + MUSIC_STYLES[this.playing].name, W / 2, H * .26, H * .038, { weight: 500, alpha: Math.min(1, this.songT * 1.5), color: '#d9e4ff' });
     }
-    if (this.resT > 0 && this.result) {
+    if (this.resT > 0 && this.result && this.phase !== 'end') {
       text(this.result, W / 2, H * .8, H * .06, { alpha: Math.min(1, this.resT), color: '#e8fbff' });
     }
-    if (this.round) text(`Round ${this.round}`, W - 40, H - 40, H * .028, { align: 'right', weight: 500, color: '#9fb0d8' });
+    if (this.round && this.phase !== 'end') text(this.who ? `Freeze ${Math.min(5, this.kept.length + (fr ? 1 : 0)) || 1} of 5` : `Round ${this.round}`, W - 40, H - 40, H * .028, { align: 'right', weight: 500, color: '#9fb0d8' });
   }
 };
 function roundRect(x, y, w, h, r) { g.beginPath(); g.roundRect ? g.roundRect(x, y, Math.max(0, w), h, r) : g.rect(x, y, w, h); }
@@ -7221,7 +7256,7 @@ const myClass = {
     return e.game === 'letters' ? (e.topic === 'first' ? 'First letters' : 'Making letters') : e.topic;
   },
   /* how a skill is counted, in words */
-  how(s) { const mk = s.all[0].game === 'letters' && s.all[0].topic === 'make'; return s.sub === 'move' ? `Met the target ${s.ok} of the last ${s.of} tries` : mk ? `Made ${s.ok} of the last ${s.of} letters within ${BL_TIME} seconds` : `${s.ok} of the last ${s.of} right on the first try`; },
+  how(s) { const e = s.all[0], mk = e.game === 'letters' && e.topic === 'make'; return e.game === 'freeze' ? `Held still in ${s.ok} of the last ${s.of} freezes` : e.game === 'copy' ? `Matched ${s.ok} of the last ${s.of} poses in time` : s.sub === 'move' ? `Met the target ${s.ok} of the last ${s.of} tries` : mk ? `Made ${s.ok} of the last ${s.of} letters within ${BL_TIME} seconds` : `${s.ok} of the last ${s.of} right on the first try`; },
   key(s) { return s.sub + '|' + s.n; },
   missed(e) { const w = e.wrong == null ? '' : ` (${{ line: 'landed on', pop: 'picked', letters: 'made' }[e.game] || 'picked'} ${e.wrong})`; return e.q + w; },
   subjects(L) {
@@ -7341,7 +7376,7 @@ const dataReport = {
     const P = I.map(i => ({ t: A[i].t, p: at(i), i, lv: A[i].level })), z = P[P.length - 1];
     return { A, P, now: z ? z.p : null, from: z && z.i - P[0].i >= 10 ? P[0] : null };   // only compared when the two scores share no answers
   },
-  unit(s) { const e = s.all[0]; return s.sub === 'move' ? n => `Met the target on ${n} of the last 10 tries.` : e.game === 'letters' && e.topic === 'make' ? n => `Made ${n} of the last 10 letters within ${BL_TIME} seconds.` : n => `${n} of the last 10 right on the first try.`; },
+  unit(s) { return n => myClass.how({ ...s, ok: n, of: 10 }) + '.'; },
   chart(T, goal, W, H) {
     const L = T.P.filter((p, i) => p.lv && (!i || p.lv !== T.P[i - 1].lv)), x0 = 46, x1 = W - (goal ? 76 : 30), y0 = L.length > 1 ? 46 : 30, y1 = H - 28, t0 = T.P[0].t, t1 = T.P[T.P.length - 1].t, X = t => x0 + 14 + (t - t0) / (t1 - t0 || 1) * (x1 - x0 - 14), Y = p => y1 - p / 100 * (y1 - y0), d = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), f = n => n.toFixed(1);
     let lx = -99, o = '';
@@ -7375,11 +7410,11 @@ const dataReport = {
     const M = s.all.filter(e => !e.right).slice(-12), N = M.map(e => { const m = /^(\d+) ([+−×÷]) (\d+) = \?$/.exec(e.q || ''), j = /^\d+ \+ \? = (\d+)$/.exec(e.q || '') || /^Hop to (\d+)$/.exec(e.q || ''), w = e.wrong == null || e.wrong === '' ? NaN : +e.wrong; if (Number.isNaN(w)) return null; if (j) return { w, ok: +j[1] }; if (!m) return null; const a = +m[1], b = +m[3]; return { w, op: m[2], ok: { '+': a + b, '−': a - b, '×': a * b, '÷': a / b }[m[2]], flip: m[2] === '−' ? a + b : m[2] === '+' ? Math.abs(a - b) : null }; }).filter(Boolean), most = f => N.length > 2 && N.filter(f).length * 2 > N.length;
     if (most(x => x.flip != null && x.w === x.flip && Math.abs(x.w - x.ok) > 1)) return N.filter(x => x.op === '−').length * 2 > N.length ? 'Most wrong answers added instead of taking away.' : 'Most wrong answers took away instead of adding.';
     if (most(x => Math.abs(x.w - x.ok) === 1)) return 'Most wrong answers were only 1 away.';
-    const c = new Map(); if (s.sub !== 'move') for (const e of M) if (e.q && e.q.length < 46) c.set(e.q, (c.get(e.q) || 0) + 1); const t = [...c].filter(x => x[1] > 1).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0].replace(/ = \?$/, '')); return t.length ? `Missed more than once: ${t.join(', ')}.` : '';
+    const c = new Map(); if (s.sub !== 'move' || s.all[0].game === 'copy') for (const e of M) if (e.q && e.q.length < 46) c.set(e.q, (c.get(e.q) || 0) + 1); const t = [...c].filter(x => x[1] > 1).sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0].replace(/ = \?$/, '')); return t.length ? `Missed more than once: ${t.join(', ')}.` : '';
   },
   next(S, B) {
     const o = [], low = S.filter(s => s.of > 4 && s.ok / s.of < .8).sort((a, b) => a.ok / a.of - b.ok / b.of).slice(0, 2);
-    for (const s of low) o.push(`<b>Keep working on ${esc(s.n)}.</b> ${s.sub === 'move' ? `Met the target on ${s.ok} of the last ${s.of} tries.` : `${s.ok} of the last ${s.of}.`} ${esc(this.pattern(s))}`);
+    for (const s of low) o.push(`<b>Keep working on ${esc(s.n)}.</b> ${s.sub === 'move' ? myClass.how(s) + '.' : `${s.ok} of the last ${s.of}.`} ${esc(this.pattern(s))}`);
     for (const b of B) { const [l, r] = b.v, hi = Math.max(l, r), lo = Math.min(l, r); if (hi && lo / hi < .75) o.push(`<b>${esc(b.s.n)} is lower on the ${l < r ? 'left' : 'right'}.</b> Left ${b.t[0]}, right ${b.t[1]}.`); }
     for (const s of S) { const z = s.all.slice(-10), lv = z[z.length - 1].level; if (z.length > 9 && lv && lv < 3 && z.every(e => e.level === lv) && s.ok >= 8) o.push(`<b>${esc(s.n)} is going well on ${this.LV[lv]}.</b> ${this.LV[lv + 1]} could be next.`); }
     return o.slice(0, 4);
@@ -7387,7 +7422,7 @@ const dataReport = {
   goals(k, S) { return (k.goals || []).map(g => ({ g, s: S.find(s => myClass.key(s) === g.k) })).filter(x => x.s).map(x => ({ ...x, T: this.track(x.s.all, x.g.lv) })); },
   hero(x, main) {
     const { g, s, T } = x, met = g && T.now >= g.pct, on = g && this.LV[g.lv] && s.all.some(e => e.level) ? ` on ${this.LV[g.lv]}` : '', n = T.now / 10, day = t => this.day(t).replace(/, \d{4}$/, ''), was = T.from ? T.now > T.from.p ? ` Up from ${T.from.p}% on ${day(T.from.t)}.` : T.now < T.from.p ? ` Down from ${T.from.p}% on ${day(T.from.t)}.` : ` The same as on ${day(T.from.t)}.` : '', pill = g ? `<span class="pill${met ? ' y' : ''}">${met ? '✓ Goal met' : `Working toward ${g.pct}%`}</span>` : '', c = T.P.length > 1;
-    if (main) return `<div class="hero"><b>${T.now}%</b><div><h2>${esc(s.n)}${on}</h2><p>${this.unit(s)(n)}${was}</p></div>${pill}</div>${c ? `<div class="big">${this.chart(T, g && g.pct, 700, 212)}</div><small>Each dot is the score for the last 10 ${s.sub === 'move' ? 'tries' : 'answers'} up to that day.</small>` : '<small>The chart starts after another day of playing.</small>'}`;
+    if (main) return `<div class="hero"><b>${T.now}%</b><div><h2>${esc(s.n)}${on}</h2><p>${this.unit(s)(n)}${was}</p></div>${pill}</div>${c ? `<div class="big">${this.chart(T, g && g.pct, 700, 212)}</div><small>Each dot is the score for the last 10 ${{ freeze: 'freezes', copy: 'poses' }[s.all[0].game] || (s.sub === 'move' ? 'tries' : 'answers')} up to that day.</small>` : '<small>The chart starts after another day of playing.</small>'}`;
     return `<div class="box"><h3>${esc(s.n)}${on}: ${T.now}% ${pill}</h3>${c ? this.chart(T, g.pct, 340, 160) : `<p>${this.unit(s)(n)}</p>`}</div>`;
   },
   /* page one: the picture, for a meeting */
@@ -7400,13 +7435,13 @@ const dataReport = {
       ${N.length ? `<div class="next"><h3>What’s next</h3><ul>${N.map(x => `<li>${x}</li>`).join('')}</ul></div>` : ''}
       ${wait.map(x => `<small>Goal for ${esc(x.s.n)}: ${x.g.pct}%${this.LV[x.g.lv] ? ` on ${this.LV[x.g.lv]}` : ''}. It needs 10 answers to count, and has ${x.T.A.length}.</small>`).join('')}${main && few.length ? `<small>Not enough answers for a score yet: ${few.map(x => `${esc(x.s.n)} (${x.T.A.length})`).join(', ')}.</small>` : ''}${this.fine(l)}</section>`;
   },
-  fine(l) { return `${l.some(e => e.subject === 'move') ? '<small>Seconds and angles are estimates from a camera, not clinical measurements. Balance stops at the target time.</small>' : ''}${l.some(e => e.game === 'letters') ? '<small>In Body Letters, students make letters with their whole body, so this also depends on movement.</small>' : ''}`; },
+  fine(l) { return `${l.some(e => e.game === 'freeze' || e.game === 'copy') ? '<small>The camera judges holding still and copying poses, so lighting, loose clothing and where the student stands can change a score.</small>' : ''}${l.some(e => e.game === 'reach') ? '<small>Seconds and angles are estimates from a camera, not clinical measurements. Balance stops at the target time.</small>' : ''}${l.some(e => e.game === 'letters') ? '<small>In Body Letters, students make letters with their whole body, so this also depends on movement.</small>' : ''}`; },
   /* after it: the numbers for every day */
   back(k, l) {
     const pc = (a, b) => Math.round(a / b * 100) + '%', has = (k.goals || []).length;
     return `<section><header><h1>${esc(k.name)}</h1><p>The numbers behind the report</p></header>
       ${has ? '' : '<div class="w"><b>Goal</b><i></i></div><div class="w"><i></i></div>'}
-      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.sub === 'move', lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${myClass.how(s)}</span></h3><div class="tb"><table><tr><th>Date</th><th>Level</th><th>${mv ? 'Target met' : s.n === 'Making letters' ? `Made within ${BL_TIME} seconds` : 'Right on first try'}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => this.LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div></div>`; }).join('')).join('')}
+      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.all.some(e => e.side), lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${myClass.how(s)}</span></h3><div class="tb"><table><tr><th>Date</th><th>Level</th><th>${{ freeze: 'Held still', copy: 'Poses matched' }[s.all[0].game] || (mv ? 'Target met' : s.n === 'Making letters' ? `Made within ${BL_TIME} seconds` : 'Right on first try')}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => this.LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div></div>`; }).join('')).join('')}
       <div class="w"><b>Notes</b><i></i></div><div class="w"><i></i></div><div class="w"><i></i></div></section>`;
   },
   /* the whole class on one page: a row for each student, a column for each skill */
@@ -7472,7 +7507,7 @@ function openClass(tab = 'names', kidId = null) {
   const ed = $('#cls'); let sure = null, show = false, anon = false, viaGrid = false, msg = '', draft = '', mail = '', step = 'email', wait = false, stay = false, agree = false;
   let gate = classPin.on() ? 'lock' : myClass.get().kids.length && !classPin.get() ? 'set' : '', pin = '', first = '', idle = 0, tick = 0;
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
-  const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = `<div class="clPlays"><b>Play now</b>${[['pop', 'Pop the Answer'], ['line', 'Number Line Jump'], ['letters', 'Body Letters'], ['reach', 'Reach &amp; Balance']].map(([id, n]) => `<button class="clPlay" data-game="${id}">${n}</button>`).join('')}</div>`;
+  const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = `<div class="clPlays"><b>Play now</b>${[['pop', 'Pop the Answer'], ['line', 'Number Line Jump'], ['letters', 'Body Letters'], ['reach', 'Reach &amp; Balance'], ['freeze', 'Freeze Dance'], ['copy', 'Copy Me']].map(([id, n]) => `<button class="clPlay" data-game="${id}">${n}</button>`).join('')}</div>`;
   const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Pick a game, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>
       ${c.kids.length ? play : ''}
       <label class="clLab">Add first names or nicknames, one on each line<textarea class="clNew" rows="3" aria-label="Add names" placeholder="Maya&#10;Leo&#10;Sam">${esc(draft)}</textarea></label>
@@ -7480,7 +7515,7 @@ function openClass(tab = 'names', kidId = null) {
       ${c.kids.length ? `<div class="clNames">${c.kids.map(k => `<div class="clKid"><input maxlength="24" aria-label="Name" data-id="${k.id}" value="${esc(k.name)}"><button class="qDel" data-del="${k.id}" aria-label="Remove ${esc(k.name)}">${sure === k.id ? 'Remove?' : '×'}</button></div>`).join('')}</div>
       ${sure && sure !== 'all' ? '<p class="qHelp">Tap “Remove?” again to take this name off the list and delete its data.</p>' : ''}
       <div class="chips clAsk"><span>Ask who’s playing</span><button class="chip${c.ask !== false ? ' on' : ''}" data-ask="1">On</button><button class="chip${c.ask === false ? ' on' : ''}" data-ask="0">Off</button></div>
-      <p class="qHelp">When it’s on, these four games ask for a name before they start. You can always choose “Just play.”</p>
+      <p class="qHelp">When it’s on, these six games ask for a name before they start. You can always choose “Just play.”</p>
       <div class="chips clAsk"><span>PIN lock</span><button class="chip${classPin.on() ? ' on' : ''}" data-pin="1">On</button><button class="chip${classPin.on() ? '' : ' on'}" data-pin="0">Off</button>${classPin.on() ? '<button class="chip solo" data-pin="new">Change PIN</button>' : ''}</div>
       <p class="qHelp">When it’s on, My class asks for your PIN each time it opens. Games never ask for it.</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
   const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first. Data shows up here after someone plays.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(g => `<span class="clSub"><small>${g.n}</small>${g.skills.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('')}</span>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
@@ -7489,7 +7524,7 @@ function openClass(tab = 'names', kidId = null) {
     const key = esc(myClass.key(s)), g = (k.goals || []).find(g => g.k === myClass.key(s)), lv = [1, 2, 3].filter(v => s.all.some(e => e.level === v) || (g && g.lv === v)), T = g && dataReport.track(s.all, g.lv);
     return `<div class="chips clAsk clGoal"><span>Goal</span>${[0, 70, 80, 90, 100].map(p => `<button class="chip${(g ? g.pct : 0) === p ? ' on' : ''}" data-goal="${key}" data-pct="${p}">${p ? p + '%' : 'None'}</button>`).join('')}</div>${g && lv.length > 1 ? `<div class="chips clAsk clGoal"><span>Count</span>${[0, ...lv].map(v => `<button class="chip${g.lv === v ? ' on' : ''}" data-goal="${key}" data-lv="${v}">${v ? LV[v] : 'Any level'}</button>`).join('')}</div>` : ''}${g ? `<p class="clMiss">${T.now == null ? `A goal needs 10 answers to count. This one has ${T.A.length}.` : T.now >= g.pct ? `<b>Goal met:</b> ${T.now}% in the last 10.` : `Now at ${T.now}% in the last 10.`}</p>` : ''}`; };
   const one = (k, L) => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(g => `<h4 class="clHd">${g.n}</h4>` + g.skills.map(s => {
-    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.sub === 'move' ? [] : s.all.filter(e => !e.right && e.q).slice(-6).reverse(), D = myClass.days(s.all);
+    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.sub === 'move' && s.all[0].game !== 'copy' ? [] : s.all.filter(e => !e.right && e.q).slice(-6).reverse(), D = myClass.days(s.all);
     return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${myClass.how(s)}.</p>${s.sub === 'move' ? myClass.sides(s.all).map(x => `<p><b>${x.side === 'left' ? 'Left' : 'Right'}:</b> ${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}</p>`).join('') : ''}${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Needs another look:</b> ${miss.map(e => `<span>${esc(myClass.missed(e))}</span>`).join('')}</p>` : ''}${goal(k, s)}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p>' + play}`; };
   const many = n => `${n} ${n === 1 ? 'answer' : 'answers'}`;
   const account = c => {
@@ -7640,10 +7675,14 @@ function openClass(tab = 'names', kidId = null) {
   ed.onchange = e => { if (e.target.matches('.acFile')) { const f = e.target.files[0]; if (f) f.text().then(t => { const n = acct.loadNames(t); msg = n == null ? 'That isn’t a Moveit names file.' : `Loaded ${n} ${n === 1 ? 'name' : 'names'}.`; refresh(); }); return; } keep(); };
 }
 /* before a game: tap your name, or just play */
-function askWho(title, done) {
+/* Freeze Dance and Copy Me are mostly for a whole group. With a name picked, they follow and score just that student */
+function soloStart(G) { G.kids = new Map(); G.who = null; G.lock = null; G.choosing = false; G.saved = 0; }
+function soloStop(G) { G.choosing = false; G.who = null; shutWho(); }
+function soloPick(G, title, then) { G.choosing = true; askWho(title, k => { if (then) then(k); G.choosing = false; G.who = k; G.lock = null; G.kids = new Map(); G.newGame(); G.controls(); }, 'Whole class, just play'); }
+function askWho(title, done, just = 'Just play') {
   const el = $('#who'), c = myClass.get();
   el.innerHTML = `<div class="qBox" role="dialog" aria-label="${title}"><div class="qHead"><h2>${title}</h2><button class="ib whX" aria-label="Back to activities"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-    <div class="whGrid">${c.kids.map(k => `<button data-id="${k.id}">${esc(k.name)}</button>`).join('')}</div><div class="whFoot"><button class="chip solo whJust">Just play</button></div></div>`;
+    <div class="whGrid">${c.kids.map(k => `<button data-id="${k.id}">${esc(k.name)}</button>`).join('')}</div><div class="whFoot"><button class="chip solo whJust">${just}</button></div></div>`;
   el.classList.add('on');
   el.onclick = e => { const b = e.target.closest('button'); if (!b) return; shutWho(); ac(); if (b.classList.contains('whX')) return close(); sfx.chime(740); done(b.dataset.id ? c.kids.find(k => k.id === b.dataset.id) : null); };
 }
