@@ -155,7 +155,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clAsk{align-self:flex-start}
 .clHow{list-style:none;display:flex;flex-wrap:wrap;gap:8px}.clHow li{flex:1 1 200px;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:16px;background:rgba(255,255,255,.05);font-size:17px;font-weight:600;color:#cfdcff}.clHow b{flex:none;width:32px;height:32px;border-radius:50%;display:grid;place-items:center;background:rgba(160,190,255,.2);color:#fff}
 .clHow .now{background:rgba(255,216,74,.14);color:#ffe9a6}.clHow .now b{background:#ffd84a;color:#0c1336}.clHow .ok b{background:#4fdc8a;color:#0c1336}
-.clPlay{align-self:flex-start;display:flex;align-items:baseline;gap:10px;padding:14px 28px;border-radius:999px;font-size:22px;font-weight:700;background:linear-gradient(135deg,#46d9ff,#8a5cff);color:#fff}.clPlay small{font-size:15px;font-weight:500;opacity:.9}.clPlay:active{transform:scale(.97)}
+.clPlays{display:flex;flex-wrap:wrap;align-items:center;gap:10px}.clPlays>b{font-size:20px;margin-right:4px}.clPlay{padding:12px 22px;border-radius:999px;font-size:19px;font-weight:700;background:linear-gradient(135deg,#46d9ff,#8a5cff);color:#fff}.clPlay:active{transform:scale(.97)}
 .clRows{display:flex;flex-direction:column;gap:6px}.clRow{display:grid;grid-template-columns:minmax(110px,190px) 1fr;gap:12px;align-items:center;text-align:left;padding:12px 16px;border-radius:16px;background:rgba(255,255,255,.05);font-size:19px;min-height:56px}.clRow:hover{background:rgba(255,255,255,.1)}
 .clRow b{overflow:hidden;text-overflow:ellipsis}.clRow span,.clKey{display:flex;flex-wrap:wrap;gap:6px}.clRow small{color:var(--dim);font-size:16px}
 .clRow .clSub{align-items:center;width:100%}.clSub small{min-width:76px}.clHd{font-size:20px;color:#ffe08a}
@@ -6224,11 +6224,16 @@ function openQuestionEditor(id, onDone) {
 const PA_HOLD = { quick: .6, mid: 1.1, long: 1.7 };   // seconds a hand stays in a bubble before it pops
 const PA_HUES = [196, 268, 320, 160, 40, 226];
 const PA_SIDE = { L: { hue: 196, n: 'Blue team' }, R: { hue: 28, n: 'Orange team' } };
+/* the name on screen while a student's answers are being saved */
+function whoTag(G, x, y) { const on = G.saved > 0; text(on ? `✓ Saved for ${G.who.name}` : `Playing as ${G.who.name}`, x, y, H * .03, { weight: 600, color: on ? '#9dffbd' : '#ffffff', align: 'left', edge: 'rgba(10,20,50,.75)' }); }
 EXP.pop = {
   title: 'Pop the Answer',
   subj: store.get('pa_subj', 'math'), topic: store.get('pa_topic', 'add'), level: store.get('pa_level', 'auto'), play: store.get('pa_play', 'all'), round: store.get('pa_round', '10'), read: store.get('pa_read', 'on'), hold: PA_HOLD[store.get('pa_hold', 'mid')] ? store.get('pa_hold', 'mid') : 'mid', setId: store.get('pa_set', ''),
-  start() { this.lv = 1; this.paused = false; this.newGame(); this.controls(); },
-  stop() { $('#qEd').classList.remove('on'); $('#qEd').innerHTML = ''; this.paused = false; },
+  start() { this.lv = 1; this.paused = false; this.kids = new Map(); this.who = null; this.lock = null; this.choosing = false; this.newGame(); this.controls(); if (myClass.on() && this.play !== 'teams') this.pickName('Who’s playing?'); },
+  stop() { $('#qEd').classList.remove('on'); $('#qEd').innerHTML = ''; this.paused = false; this.choosing = false; this.who = null; shutWho(); },
+  /* results are for one student at a time, so picking a name leaves team play */
+  pickName(title) { this.play = 'all'; EXP.line.pickName.call(this, title); },
+  only: (...a) => EXP.line.only.apply(EXP.pop, a),
   resize() { if (this.b) this.place(); },
   mySet() { const s = mySets.all(); return s.find(x => x.id === this.setId) || s[0]; },
   newGame() {
@@ -6252,10 +6257,11 @@ EXP.pop = {
       L.push({ label: 'Topic', opts: Object.entries(TOPICS).filter(([, T]) => T.s === this.subj).map(([k, T]) => [k, T.n]), val: this.topic, set: v => { this.topic = v; store.set('pa_topic', v); this.newGame(); } });
       L.push({ label: 'Level', opts: [['auto', 'Adjusts itself'], ['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('pa_level', v); this.newGame(); } });
     }
-    L.push({ label: 'Play', opts: [['all', 'Together'], ['teams', 'Two teams']], val: this.play, set: v => { this.play = v; store.set('pa_play', v); this.newGame(); } },
+    L.push({ label: 'Play', opts: [['all', 'Together'], ['teams', 'Two teams']], val: this.play, set: v => { this.play = v; store.set('pa_play', v); if (v === 'teams') this.who = null; this.newGame(); this.controls(); toggleOpts(true); } },
       { label: 'Round', opts: [['10', '10 questions'], ['20', '20 questions'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('pa_round', v); this.newGame(); } },
       { label: 'Hold to pop', opts: [['quick', 'Short'], ['mid', 'Normal'], ['long', 'Long']], val: this.hold, set: v => { this.hold = v; store.set('pa_hold', v); } },
       { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('pa_read', v); } },
+      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
       { button: '✏️ My questions', on: () => this.edit() }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } });
     setControls(L);
   },
@@ -6284,7 +6290,7 @@ EXP.pop = {
   },
   // bubbles sit about shoulder to head height for whoever is playing, so small or far-away children can reach
   reachY() {
-    const k = people.filter(p => !p.touch && !p.lost && p.pts); if (!k.length) return .52;
+    const k = people.filter(p => !p.touch && !p.lost && p.pts && (!this.who || p.id === this.lock)); if (!k.length) return .52;
     return clamp(k.reduce((a, p) => a + p.cy - p.sc * .35, 0) / k.length / H, .46, .62);
   },
   place() {
@@ -6317,7 +6323,8 @@ EXP.pop = {
     if (this.streak >= 3) { sfx.gold(); for (let i = 0; i < 3; i++) burst(W * (.25 + i * .25), H * .3, 40 + i * 20, 16, H * .5, H * .014, 1, H * .5, 30); }
     for (const o of this.b) if (o.st === 'up') { o.st = 'off'; o.vy = -H * .05; }
     if (Q.missed && !Q.again && this.subj !== 'my') this.redo.push({ Q: { ...Q, missed: false, pickedWrong: undefined }, at: this.n + 2 });
-    learnLog({ game: 'pop', subject: this.subj, topic: this.subj === 'my' ? 'set:' + ((this.mySet() || {}).name || '') : this.topic, level: this.subj === 'my' ? null : this.lv, q: Q.q, right: first, wrong: Q.pickedWrong || null, sec: +this.qT.toFixed(1), mode: this.play });
+    const e = { game: 'pop', subject: this.subj, topic: this.subj === 'my' ? 'set:' + ((this.mySet() || {}).name || '') : this.topic, level: this.subj === 'my' ? null : this.lv, q: Q.q, right: first, wrong: Q.pickedWrong || null, sec: +this.qT.toFixed(1), mode: this.play };
+    learnLog(e); if (this.who && !Q.again) { myClass.add(this.who.id, e); this.saved = 2; }   // a missed question that comes back is practice, so it isn't counted twice
     if (this.level === 'auto' && this.subj !== 'my') {
       if (first) { this.goodRun++; this.badRun = 0; if (this.goodRun >= 4 && this.lv < 3) { this.lv++; this.goodRun = 0; this.levelUp = 1.8; } }
       else { this.badRun++; this.goodRun = 0; if (this.badRun >= 2 && this.lv > 1) { this.lv--; this.badRun = 0; } }
@@ -6343,10 +6350,12 @@ EXP.pop = {
     return o.hold >= need;
   },
   update(dt, t) {
-    if (this.paused) return;
-    const hands = allHands(), len = +this.round; this.shown += (this.score - this.shown) * Math.min(1, dt * 10); this.levelUp = Math.max(0, (this.levelUp || 0) - dt);
+    if (this.paused || this.choosing) return;
+    this.saved = Math.max(0, (this.saved || 0) - dt);
+    let hands = allHands(); if (this.who) { const me = this.only(people.filter(p => !p.touch && !p.lost && p.pts), dt); hands = hands.filter(h => h.p.touch || me.includes(h.p)); }
+    const len = +this.round; this.shown += (this.score - this.shown) * Math.min(1, dt * 10); this.levelUp = Math.max(0, (this.levelUp || 0) - dt);
     if (this.phase === 'ready') { const a = Math.ceil(this.pt); this.pt -= dt; if (Math.ceil(this.pt) !== a && this.pt > 0) sfx.tick(); if (this.pt <= 0) { sfx.go(); this.next(); } return; }
-    if (this.phase === 'end') { this.pt += dt; if (this.dwell(this.again, W * .84, H * .52, H * .11, hands, this.pt > 1.5, .8, dt)) { sfx.pop(1.4); burst(W * .84, H * .52, 135, 40, H * .7, H * .018, .9, H * .5, 30); this.newGame(); } return; }
+    if (this.phase === 'end') { this.pt += dt; if (this.dwell(this.again, W * .84, H * .52, H * .11, hands, this.pt > 1.5, .8, dt)) { sfx.pop(1.4); burst(W * .84, H * .52, 135, 40, H * .7, H * .018, .9, H * .5, 30); this.newGame(); } else if (this.who && this.pt > 12 && !this.again.hold) this.pickName('Who’s next?'); return; }
     if (this.phase === 'party') { this.party(dt, t, hands); return; }
     this.qT += dt;
     const ready = this.phase === 'ask' && this.qT > 1.4;
@@ -6433,6 +6442,7 @@ EXP.pop = {
     if (won && !Q.q.includes('= ?')) text(a, W / 2, cy + bh / 2 + H * .05, H * .052, { color: '#8dffb0', edge });
     else if (Q.ok.length > 1) { const left = this.b.filter(b => b.ok && b.st === 'up' && b.side !== 'R').length; if (!teams) text(`${left} to find`, W / 2, cy + bh / 2 + H * .035, H * .03, { weight: 600, color: '#ffe08a', edge }); }
     if (this.levelUp > 0) text('Level up!', W / 2, H * .9, H * .06, { color: '#ffe08a', alpha: Math.min(1, this.levelUp * 2), edge });
+    if (this.who) whoTag(this, H * .02, H * .83);
     // scores
     if (teams) for (const s of ['L', 'R']) { const x = s === 'L' ? W * .08 : W * .92; text(String(this.team[s]), x, H * .2, H * .12, { color: `hsl(${PA_SIDE[s].hue},100%,74%)`, edge }); text(PA_SIDE[s].n, x, H * .285, H * .027, { weight: 600, edge }); }
     else { text(String(Math.round(this.shown)), W * .06, H * .2, H * .08, { align: 'left' }); text('right', W * .06, H * .255, H * .026, { weight: 500, color: '#d6e2ff', align: 'left' }); if (this.streak >= 2) text(`🔥 ${this.streak}`, W * .94, H * .2, H * .06, { align: 'right' }); }
@@ -6444,7 +6454,7 @@ EXP.pop = {
       const w = this.team.L === this.team.R ? null : this.team.L > this.team.R ? 'L' : 'R';
       text(w ? `${PA_SIDE[w].n} wins!` : 'It’s a tie!', W / 2, H * .22, H * .1, { color: w ? `hsl(${PA_SIDE[w].hue},100%,74%)` : '#ffe08a', alpha: a, edge }); text(`${this.team.L} to ${this.team.R}`, W / 2, H * .34, H * .08, { alpha: a, edge });
     } else {
-      text('Great thinking!', W / 2, H * .2, H * .09, { color: '#ffe08a', alpha: a, edge });
+      text(this.who ? `Great thinking, ${this.who.name}!` : 'Great thinking!', W / 2, H * .2, H * (this.who ? .075 : .09), { color: '#ffe08a', alpha: a, edge });
       text(`${this.firsts} of ${this.n} right the first time`, W / 2, H * .31, H * .055, { alpha: a, edge });
       text(`Best streak ${this.bestStreak}${this.bonus ? `   Party bubbles ${this.bonus}` : ''}`, W / 2, H * .385, H * .034, { weight: 600, color: '#d6e2ff', alpha: a, edge });
     }
@@ -6872,10 +6882,13 @@ function blNeon(strokes, hue, w, a = 1, white = 1) {
   g.globalCompositeOperation = 'source-over'; g.strokeStyle = `hsla(${hue},100%,66%,${a})`; g.lineWidth = w; g.stroke();
   if (white) { g.strokeStyle = `hsla(${hue},100%,94%,${a * white})`; g.lineWidth = w * .42; g.stroke(); }
 }
+const BL_TIME = 20;
 EXP.letters = {
   title: 'Body Letters',
   mode: store.get('bl_mode', 'spell'), level: store.get('bl_level', 'auto'), round: store.get('bl_round', 'mid'), read: store.get('bl_read', 'on'),
-  start() { this.kids = new Map(); this.newGame(); this.controls(); },
+  start() { this.kids = new Map(); this.who = null; this.lock = null; this.choosing = false; this.newGame(); this.controls(); if (myClass.on()) this.pickName('Who’s playing?'); },
+  stop() { this.choosing = false; this.who = null; shutWho(); },
+  pickName: (...a) => EXP.line.pickName.apply(EXP.letters, a), only: (...a) => EXP.line.only.apply(EXP.letters, a),
   newGame() { this.phase = 'ready'; this.pt = 4; this.Q = null; this.n = 0; this.made = 0; this.firsts = 0; this.asked = 0; this.recent = []; this.good = 0; this.bad = 0; this.lv = this.level === 'auto' ? 1 : +this.level; this.fly = []; this.kids.forEach(k => this.clear(k)); },
   controls() {
     setControls([
@@ -6883,7 +6896,8 @@ EXP.letters = {
       { label: 'Level', opts: [['auto', 'Adjusts itself'], ['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('bl_level', v); this.newGame(); } },
       { label: 'Round', opts: [['short', 'Short'], ['mid', 'Normal'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('bl_round', v); this.newGame(); } },
       { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('bl_read', v); } },
-      { button: 'Skip', on: () => { if (this.phase === 'ask') { this.next(); } } }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
+      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
+      { button: 'Skip', on: () => { if (this.phase === 'ask') { if (this.who && this.qT > 5) for (const k of this.kids.values()) if (!k.done && k.gone < .5) this.log(k, false); this.next(); } } }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
     ]);
   },
   get len() { return this.round === '0' ? 0 : this.mode === 'spell' ? (this.round === 'short' ? 3 : 5) : this.round === 'short' ? 6 : 12; },
@@ -6914,17 +6928,22 @@ EXP.letters = {
     const o = k.p; burst(o.cx, o.cy - o.sc * .6, BL[c].hue, 34, H * .6, H * .016, .9, H * .4, 30); ring(o.cx, o.cy - o.sc * .6, BL[c].hue, o.sc * .5, o.sc * 2.6, .5, H * .01);
     if (first && this.mode !== 'sound') this.speak(c);
   },
-  log(k) { learnLog({ game: 'letters', subject: 'read', topic: { make: 'letters', sound: 'first letters', spell: 'spelling' }[this.mode], level: this.lv, q: this.mode === 'sound' ? this.Q.w : this.letter, right: !k.miss, wrong: k.said || null, sec: +this.qT.toFixed(1), mode: this.mode }); },
+  /* choosing a first letter counts as right on the first try. Making a letter that's shown counts when it's held within BL_TIME seconds. A letter that's skipped after a try doesn't count */
+  log(k, ok = true) {
+    const snd = this.mode === 'sound', e = { game: 'letters', subject: 'read', topic: snd ? 'first' : 'make', level: this.lv, q: snd ? this.Q.w : this.letter, right: ok && !k.miss && (snd || this.qT <= BL_TIME), wrong: k.said || null, sec: +this.qT.toFixed(1), mode: this.mode };
+    learnLog(e); if (this.who) { myClass.add(this.who.id, e); this.saved = 2; }
+  },
   update(dt, t) {
-    const seen = new Set();
-    for (const p of this.players()) { let k = this.kids.get(p.id); if (!k) { k = {}; this.clear(k); this.kids.set(p.id, k); } k.p = p; k.gone = 0; k.m = cmMeasure(p); seen.add(p.id); }
-    for (const [id, k] of this.kids) if (!seen.has(id)) { k.gone += dt; k.hold = 0; if (k.gone > 3) this.kids.delete(id); }
+    if (this.choosing) return; this.saved = Math.max(0, (this.saved || 0) - dt);
+    const seen = new Set(); let ps = this.players(); if (this.who) ps = this.only(ps, dt);
+    for (const p of ps) { let k = this.kids.get(p.id); if (!k) { k = {}; this.clear(k); this.kids.set(p.id, k); } k.p = p; k.gone = 0; k.m = cmMeasure(p); seen.add(p.id); }
+    for (const [id, k] of this.kids) if (!seen.has(id)) { k.gone += dt; k.hold = 0; if (k.gone > (this.who ? 8 : 3)) this.kids.delete(id); }
     const ks = [...this.kids.values()].filter(k => k.gone < .5);
     for (let i = this.fly.length - 1; i >= 0; i--) { const f = this.fly[i], was = f.t; f.t += dt; if (f.home && was < 1.25 && f.t >= 1.25) { const s = this.slot(this.Q ? this.Q.i : 0); sfx.chime(880); ring(s.x, s.y, BL[f.c].hue, H * .02, H * .11, .4, H * .007); burst(s.x, s.y, BL[f.c].hue, 16, H * .35, H * .011, .6, H * .3, 25); if (this.Q) this.Q.lit = this.Q.i; } if (f.t > 1.3) this.fly.splice(i, 1); }
     if (this.phase === 'ready') { const a = Math.ceil(this.pt); this.pt -= dt; if (Math.ceil(this.pt) !== a && this.pt > 0 && this.pt < 3) sfx.tick(); if (this.pt <= 0) { sfx.go(); this.next(); } return; }
-    if (this.phase === 'end') { this.pt += dt; if (this.pt > 2) for (const k of ks) { k.hold = blShape(k.m, 'Y') > .7 ? k.hold + dt : Math.max(0, k.hold - dt * 2); if (k.hold > BL_HOLD) { sfx.go(); this.newGame(); return; } } return; }
+    if (this.phase === 'end') { this.pt += dt; if (this.pt > 2) for (const k of ks) { k.hold = blShape(k.m, 'Y') > .7 ? k.hold + dt : Math.max(0, k.hold - dt * 2); if (k.hold > BL_HOLD) { sfx.go(); this.newGame(); return; } } if (this.who && this.pt > 12 && !ks.some(k => k.hold > 0)) this.pickName('Who’s next?'); return; }
     if (this.phase === 'word') { this.pt += dt; if (this.pt > (this.mode === 'spell' ? 2.4 : 1.5)) this.next(); return; }
-    this.qT += dt; const c = this.letter;
+    if (ks.length || !this.who) this.qT += dt; const c = this.letter;   // with a name picked, the clock waits while the student is out of view
     if (this.phase === 'ask' && this.mode !== 'sound' && !this.tipped && this.qT > 5 && this.firstT == null && ks.length) { this.tipped = true; this.speak(BL_TIP[c]); }
     if (this.phase === 'ask' && this.qT > .7) for (const k of ks) {
       if (k.done) continue;
@@ -6985,7 +7004,7 @@ EXP.letters = {
       text(this.mode === 'sound' ? 'Make the letter the word starts with. Hold it still!' : 'Copy the shape with your whole body. Hold it still!', W / 2, H * .9 - H * .05, H * .038, { weight: 600, edge }); return;
     }
     if (this.phase === 'end') {
-      const a = Math.min(1, this.pt * 3); text(`${this.made} ${this.made === 1 ? 'letter' : 'letters'} made!`, W / 2, H * .22, H * .1, { color: '#ffe08a', alpha: a, edge });
+      const a = Math.min(1, this.pt * 3); text(this.who ? `${this.who.name} made ${this.made} ${this.made === 1 ? 'letter' : 'letters'}!` : `${this.made} ${this.made === 1 ? 'letter' : 'letters'} made!`, W / 2, H * .22, H * (this.who ? .08 : .1), { color: '#ffe08a', alpha: a, edge });
       if (this.mode === 'sound') text(`${this.firsts} of ${this.asked} right the first time`, W / 2, H * .325, H * .048, { alpha: a, edge });
       if (this.pt > 2) { this.card(W * .12, H * .55, H * .3, H * .36, BL.Y.hue); this.mini('Y', W * .12, H * .55, H * .36); text('Make a Y for yes', W * .12, H * .79, H * .036, { weight: 600, edge }); text('to play again', W * .12, H * .835, H * .03, { weight: 600, color: '#d6e2ff', edge });
         for (const k of ks) if (k.hold > .05) blNeon(blBody('Y', k.p), BL.Y.hue, k.p.sc * .2, clamp(k.hold, 0, 1)); }
@@ -7021,6 +7040,7 @@ EXP.letters = {
     const none = !ks.length && this.phase === 'ask';
     if (none) text(camOK ? 'Stand where the camera can see you' : 'This one needs the camera', W / 2, H * .55, H * .045, { weight: 600, edge });
     if (this.len) text(`${this.n} of ${this.len}`, W * .05, H * .2, H * .03, { weight: 600, color: '#ffe08a', align: 'left' });
+    if (this.who) whoTag(this, W * .05, H * .245);
   }
 };
 
@@ -7194,7 +7214,14 @@ const myClass = {
   keep(L) { if (L.length > 8000) L = L.slice(-8000); store.set('class1_log', JSON.stringify(L)); },
   /* names typed or pasted: one on each line, or a single line with commas */
   parse(s) { const l = s.split(/[\n\r\t]+/).map(x => x.trim()).filter(Boolean); return (l.length === 1 ? l[0].split(/[,;]/) : l).map(x => x.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean); },
-  skill(e) { return e.game === 'line' ? (NL_TOPICS[e.topic] || {}).n || e.topic : e.topic; },
+  skill(e) {
+    if (e.game === 'line') return (NL_TOPICS[e.topic] || {}).n || e.topic;
+    if (e.game === 'pop') return e.subject === 'my' ? String(e.topic || '').replace(/^(set:|my$)/, '') || 'My questions' : (TOPICS[e.topic] || {}).n || e.topic;
+    return e.game === 'letters' ? (e.topic === 'first' ? 'First letters' : 'Making letters') : e.topic;
+  },
+  /* how a skill is counted, in words */
+  how(s) { const mk = s.all[0].game === 'letters' && s.all[0].topic === 'make'; return s.sub === 'move' ? `Met the goal ${s.ok} of the last ${s.of} tries` : mk ? `Made ${s.ok} of the last ${s.of} letters within ${BL_TIME} seconds` : `${s.ok} of the last ${s.of} right on the first try`; },
+  missed(e) { const w = e.wrong == null ? '' : ` (${{ line: 'landed on', pop: 'picked', letters: 'made' }[e.game] || 'picked'} ${e.wrong})`; return e.q + w; },
   subjects(L) {
     const S = this.skills(L), known = CL_SUBJECTS.map(x => x[0]);
     return [...CL_SUBJECTS, ['other', 'Other']].map(([id, n]) => ({ n, skills: S.filter(s => id === 'other' ? !known.includes(s.sub) : s.sub === id) })).filter(x => x.skills.length);
@@ -7251,7 +7278,7 @@ const acct = {
     while (this.st.forget && this.st.forget.length) { await this.api('forget', { student: this.st.forget[0] }); this.st.forget.shift(); this.put(); }
     for (let W; (W = this.waiting().slice(0, 200)).length;) {
       const c = myClass.get(); let ch = false; for (const k of c.kids) if (!k.sid) { k.sid = this.number(c); ch = true; } if (ch) myClass.put(c);
-      const sid = new Map(c.kids.map(k => [k.id, k.sid])), rows = W.filter(e => sid.has(e.kid)).map(e => ({ id: e.id, student: sid.get(e.kid), t: e.t, game: e.game, topic: e.topic, level: e.level, q: e.q, ok: !!e.right, wrong: e.wrong, sec: e.sec, mode: e.mode, side: e.side, v: e.v, u: e.u }));
+      const sid = new Map(c.kids.map(k => [k.id, k.sid])), rows = W.filter(e => sid.has(e.kid)).map(e => ({ id: e.id, student: sid.get(e.kid), t: e.t, game: e.game, ...(e.subject === 'my' ? { topic: 'my', q: null, wrong: null } : { topic: e.topic, q: e.q, wrong: e.wrong }), level: e.level, ok: !!e.right, sec: e.sec, mode: e.mode, side: e.side, v: e.v, u: e.u }));
       await this.api('save', { rows });
       const done = new Set(W.map(e => e.id)), L = myClass.log(); for (const e of L) if (done.has(e.id)) e.up = 1; myClass.keep(L);
     }
@@ -7302,8 +7329,8 @@ const dataReport = {
       table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border:1px solid #c9cfdf}th{background:#eef1fb;-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}.t td{font-weight:700}small{color:#4a5370}@page{margin:15mm}
       </style></head><body>${pages.map(([k, l]) => { const T = l.map(e => e.t); return `<section><header><h1>${esc(k.name)}</h1><p>MoveIt.fun data report<br>${this.day(Math.min(...T))} to ${this.day(Math.max(...T))}</p></header>
       <div class="w"><b>Goal</b><i></i></div><div class="w"><i></i></div>
-      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.sub === 'move', lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${mv ? `Met the goal ${s.ok} of the last ${s.of} tries` : `${s.ok} of the last ${s.of} right on the first try`}</span></h3><table><tr><th>Date</th><th>Level</th><th>${mv ? 'Goal met' : 'Right on first try'}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div>`; }).join('')).join('')}
-      ${l.some(e => e.subject === 'move') ? '<small>Seconds and angles are estimates from a camera, not clinical measurements. Balance stops at the goal time.</small>' : ''}
+      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.sub === 'move', lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${myClass.how(s)}</span></h3><table><tr><th>Date</th><th>Level</th><th>${mv ? 'Goal met' : s.n === 'Making letters' ? `Made within ${BL_TIME} seconds` : 'Right on first try'}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div>`; }).join('')).join('')}
+      ${l.some(e => e.subject === 'move') ? '<small>Seconds and angles are estimates from a camera, not clinical measurements. Balance stops at the goal time.</small>' : ''}${l.some(e => e.game === 'letters') ? '<small>In Body Letters, students make letters with their whole body, so this also depends on movement.</small>' : ''}
       <div class="w"><b>Notes</b><i></i></div><div class="w"><i></i></div><div class="w"><i></i></div></section>`; }).join('')}</body></html>`;
   },
   print(kids, L) {
@@ -7339,22 +7366,22 @@ function openClass(tab = 'names', kidId = null) {
   const ed = $('#cls'); let sure = null, msg = '', draft = '', mail = '', step = 'email', wait = false, stay = false, agree = false;
   let gate = classPin.on() ? 'lock' : myClass.get().kids.length && !classPin.get() ? 'set' : '', pin = '', first = '', idle = 0, tick = 0;
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
-  const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = '<div class="qBtns"><button class="clPlay" data-game="line">Play now<small>Number Line Jump</small></button><button class="clPlay" data-game="reach">Play now<small>Reach &amp; Balance</small></button></div>';
-  const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Tap Play now, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>
+  const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = `<div class="clPlays"><b>Play now</b>${[['pop', 'Pop the Answer'], ['line', 'Number Line Jump'], ['letters', 'Body Letters'], ['reach', 'Reach &amp; Balance']].map(([id, n]) => `<button class="clPlay" data-game="${id}">${n}</button>`).join('')}</div>`;
+  const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Pick a game, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>
       ${c.kids.length ? play : ''}
       <label class="clLab">Add first names or nicknames, one on each line<textarea class="clNew" rows="3" aria-label="Add names" placeholder="Maya&#10;Leo&#10;Sam">${esc(draft)}</textarea></label>
       <div class="qBtns"><button class="chip on clAdd">Add names</button><span class="qMsg clMsg" role="status">${esc(msg)}</span></div>
       ${c.kids.length ? `<div class="clNames">${c.kids.map(k => `<div class="clKid"><input maxlength="24" aria-label="Name" data-id="${k.id}" value="${esc(k.name)}"><button class="qDel" data-del="${k.id}" aria-label="Remove ${esc(k.name)}">${sure === k.id ? 'Remove?' : '×'}</button></div>`).join('')}</div>
       ${sure && sure !== 'all' ? '<p class="qHelp">Tap “Remove?” again to take this name off the list and delete its data.</p>' : ''}
       <div class="chips clAsk"><span>Ask who’s playing</span><button class="chip${c.ask !== false ? ' on' : ''}" data-ask="1">On</button><button class="chip${c.ask === false ? ' on' : ''}" data-ask="0">Off</button></div>
-      <p class="qHelp">When it’s on, Number Line Jump and Reach &amp; Balance ask for a name before they start. You can always choose “Just play.”</p>
+      <p class="qHelp">When it’s on, these four games ask for a name before they start. You can always choose “Just play.”</p>
       <div class="chips clAsk"><span>PIN lock</span><button class="chip${classPin.on() ? ' on' : ''}" data-pin="1">On</button><button class="chip${classPin.on() ? '' : ' on'}" data-pin="0">Off</button>${classPin.on() ? '<button class="chip solo" data-pin="new">Change PIN</button>' : ''}</div>
       <p class="qHelp">When it’s on, My class asks for your PIN each time it opens. Games never ask for it.</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
   const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first. Data shows up here after someone plays.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(g => `<span class="clSub"><small>${g.n}</small>${g.skills.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('')}</span>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
-      <div class="clKey"><i class="clS good">Got it</i><i class="clS mid">Getting there</i><i class="clS low">Needs practice</i><i class="clS new">Just started</i></div>${L.length ? '' : play}<p class="qHelp">Right on the first try, or goals met, out of the last 10. Tap a name to see more.</p>`;
+      <div class="clKey"><i class="clS good">Got it</i><i class="clS mid">Getting there</i><i class="clS low">Needs practice</i><i class="clS new">Just started</i></div>${L.length ? '' : play}<p class="qHelp">Right on the first try, made in time or goals met, out of the last 10. Tap a name to see more.</p>`;
   const one = (k, L) => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(g => `<h4 class="clHd">${g.n}</h4>` + g.skills.map(s => {
-    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.sub === 'move' ? [] : s.all.filter(e => !e.right).slice(-6).reverse(), D = myClass.days(s.all);
-    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${s.sub === 'move' ? `Met the goal ${s.ok} of the last ${s.of} tries.` : `${s.ok} of the last ${s.of} right on the first try.`}</p>${s.sub === 'move' ? myClass.sides(s.all).map(x => `<p><b>${x.side === 'left' ? 'Left' : 'Right'}:</b> ${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}</p>`).join('') : ''}${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Missed:</b> ${miss.map(e => `<span>${esc(e.q)}${e.wrong != null ? ` (landed on ${esc(e.wrong)})` : ''}</span>`).join('')}</p>` : ''}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p>' + play}`; };
+    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.sub === 'move' ? [] : s.all.filter(e => !e.right && e.q).slice(-6).reverse(), D = myClass.days(s.all);
+    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${myClass.how(s)}.</p>${s.sub === 'move' ? myClass.sides(s.all).map(x => `<p><b>${x.side === 'left' ? 'Left' : 'Right'}:</b> ${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}</p>`).join('') : ''}${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Needs another look:</b> ${miss.map(e => `<span>${esc(myClass.missed(e))}</span>`).join('')}</p>` : ''}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p>' + play}`; };
   const many = n => `${n} ${n === 1 ? 'answer' : 'answers'}`;
   const account = c => {
     if (acct.on()) { const old = acct.earlier().length, unnamed = c.kids.filter(k => k.name === 'Student ' + k.sid).length; return `<p class="acWho">Signed in as <b>${esc(acct.mask(acct.st.who))}</b></p><p class="acState${acct.bad() ? ' bad' : ''}" role="status">${esc(acct.line())}</p>
