@@ -127,9 +127,13 @@ const FIRST_WORDS = new Set('ant apple car cat cow fish fox frog ice kangaroo ke
 const num = (v, lo, hi) => v == null || v === '' || !Number.isFinite(+v) ? null : Math.min(hi, Math.max(lo, +v));
 const studentNo = v => Number.isInteger(v) && v >= 100000 && v <= 999999 ? v : null;
 const ours = v => { const x = String(v ?? ''); return x && x.length <= 60 && !/\d{6}/.test(x) && /^[\p{L}\p{N}\p{Extended_Pictographic}\uFE0F ,.?’+−×÷=]+$/u.test(x) && (x.match(/\p{L}+/gu) || []).every(w => /^[a-z]$/i.test(w) || POP_WORDS.has(w.toLowerCase())) ? x : null; };
+// the pose names in Copy Me. A new pose has to be added here too
+const COPY_POSES = new Set(["Airplane", "Bear claws", "Bird wings", "Bunny ears", "Crab claws", "Eagle wings", "Flamingo", "Flex!", "Giraffe", "Goddess", "Hands on your head", "Hands up!", "Hero landing", "Letter A", "Letter I", "Letter K", "Letter L", "Letter O", "Letter T", "Letter X", "Letter Y", "Lightning bolt", "Mountain", "Muscles", "Octopus", "Penguin", "Power pose", "Robot", "Shoot a beam", "Side bend", "Star", "Super punch!", "Teapot", "Touchdown", "Tree", "Up, up and away!", "Victory", "Warrior", "Wave hello"]);
 const GAMES = {   // for each game: what the skill, question and wrong answer may be
   line: { subject: () => 'math', topic: t => LINE_TOPICS.includes(t), q: q => LINE_Q.test(q) ? q : null, wrong: w => /^-?\d{1,4}$/.test(w) ? w : null },
   reach: { subject: () => 'move', topic: t => MOVE_TOPICS.includes(t), q: q => /^(left|right) (hand|foot, \d{1,2} seconds)$/.test(q) ? q : null, wrong: () => null },
+  freeze: { subject: () => 'move', topic: t => t === 'Holding still', q: q => /^Freeze for \d seconds$/.test(q) ? q : null, wrong: () => null },
+  copy: { subject: () => 'move', topic: t => t === 'Copying poses', q: q => COPY_POSES.has(q) ? q : null, wrong: () => null },
   // a teacher's own questions: only that one was answered, never its words
   pop: { subject: t => POP_TOPICS[t], topic: t => Object.hasOwn(POP_TOPICS, t), q: (q, t) => t === 'my' ? null : ours(q), wrong: (w, t) => t === 'my' ? null : ours(w) },
   letters: { subject: () => 'read', topic: t => t === 'make' || t === 'first', q: (q, t) => (t === 'first' ? FIRST_WORDS.has(q) : /^[A-Z]$/.test(q)) ? q : null, wrong: w => /^[A-Z]$/.test(w) ? w : null }
@@ -137,13 +141,13 @@ const GAMES = {   // for each game: what the skill, question and wrong answer ma
 const MODES = ['touch', 'jump', 'camera', 'make', 'sound', 'spell'];
 function clean(r, now) {
   if (!r || typeof r !== 'object') return null;
-  const G = Object.hasOwn(GAMES, r.game) ? GAMES[r.game] : null, student = studentNo(r.student), id = String(r.id || ''), t = num(r.t, 0, now + DAY), topic = String(r.topic || ''), reach = r.game === 'reach';
+  const G = Object.hasOwn(GAMES, r.game) ? GAMES[r.game] : null, student = studentNo(r.student), id = String(r.id || ''), t = num(r.t, 0, now + DAY), topic = String(r.topic || ''), reach = r.game === 'reach', timed = reach || r.game === 'freeze';
   if (!G || student == null || !/^[a-z0-9]{12,40}$/.test(id) || !t || t < now - KEEP || !G.topic(topic)) return null;
   return {
     id, student, t: Math.round(t), game: r.game, subject: G.subject(topic), topic, level: num(r.level, 1, 3), ok: r.ok ? 1 : 0, side: reach && (r.side === 'left' || r.side === 'right') ? r.side : null,
     q: G.q(String(r.q ?? ''), topic), wrong: G.wrong(String(r.wrong ?? ''), topic),
     sec: num(r.sec, 0, 3600), mode: MODES.includes(r.mode) ? r.mode : null,
-    v: reach ? num(r.v, 0, 360) : null, u: reach && r.v != null && (r.u === 's' || r.u === '°') ? r.u : null
+    v: timed ? num(r.v, 0, 360) : null, u: timed && r.v != null && (r.u === 's' || r.u === '°') ? r.u : null
   };
 }
 const LINE_Q = /^(Hop to \d{1,3}|Count by \d{1,2}s to \d{1,3}|\d{1,3} [+−] [\d?]{1,3} = [\d?]{1,3})$/;
