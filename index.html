@@ -161,7 +161,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clRow .clSub{align-items:center;width:100%}.clSub small{min-width:76px}.clHd{font-size:20px;color:#ffe08a}
 .clS{font-style:normal;font-size:15px;font-weight:600;padding:5px 12px;border-radius:999px;background:rgba(160,190,255,.16);color:#d6e2ff}.clS em{font-style:normal;opacity:.85}
 .clS.good{background:rgba(70,220,130,.2);color:#a6ffc8}.clS.mid{background:rgba(255,205,90,.2);color:#ffe29a}.clS.low{background:rgba(255,130,90,.22);color:#ffc4ab}
-#cls .rpBox{width:min(900px,100%)}.rpBox .qHead{position:sticky;top:-22px;margin-top:-22px;padding:18px 0 10px;background:#0d1434;z-index:1}.rpBox .qHead{gap:10px}.rpBox .clX{margin-left:auto}.clGoal .chip{min-height:44px}.clGoal>span{min-width:52px}
+#cls .rpBox{width:min(900px,100%)}#cls .rpWide{width:min(1240px,100%)}.rpBox .qHead{position:sticky;top:-22px;margin-top:-22px;padding:18px 0 10px;background:#0d1434;z-index:1}.rpBox .qHead{gap:10px}.rpBox .clX{margin-left:auto;flex:none}.rpBox .chip{white-space:nowrap}@media(max-width:520px){.rpBox .qHead{gap:6px}.rpBox .chip{padding:10px 12px;font-size:15px}}.clGoal .chip{min-height:44px}.clGoal>span{min-width:52px}
 .clCard{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,.05);font-size:17px}.clDots{display:flex;gap:5px;flex-wrap:wrap}.clDots u{width:16px;height:16px;border-radius:50%;border:2px solid #ff9d76}.clDots u.y{background:#4fdc8a;border-color:#4fdc8a}
 .clMiss{display:flex;flex-wrap:wrap;gap:6px 14px;color:#d6e2ff}.clNone{padding:20px 0;font-size:18px;color:var(--dim)}
 .acWho{font-size:19px}.acState{font-size:18px;font-weight:600;color:#a6ffc8}.acState.bad{color:#ffd9a0}.acLead{font-size:19px}
@@ -7409,14 +7409,38 @@ const dataReport = {
       ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.sub === 'move', lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${myClass.how(s)}</span></h3><div class="tb"><table><tr><th>Date</th><th>Level</th><th>${mv ? 'Target met' : s.n === 'Making letters' ? `Made within ${BL_TIME} seconds` : 'Right on first try'}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => this.LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div></div>`; }).join('')).join('')}
       <div class="w"><b>Notes</b><i></i></div><div class="w"><i></i></div><div class="w"><i></i></div></section>`;
   },
+  /* the whole class on one page: a row for each student, a column for each skill */
+  gridCss: `.gr{border-collapse:separate;border-spacing:3px;table-layout:fixed;margin:10px 0 4px}.gr th,.gr td{border:0;background:none;padding:5px 4px;text-align:center;font-size:13px;line-height:1.2;vertical-align:bottom;overflow-wrap:break-word}.gr .sb{font-size:15px;border-bottom:3px solid #257de0;padding-bottom:3px}.gr .nm{text-align:left;width:132px;vertical-align:middle;position:sticky;left:0;background:#fff}.gr .nm button{all:unset;display:block;width:100%;box-sizing:border-box;padding:7px 0;font-weight:700;cursor:pointer;color:#174f94;text-decoration:underline;text-underline-offset:3px}.gr .nm button:focus-visible{outline:2px solid #257de0}
+      .gr td{vertical-align:middle;border-radius:7px;font-weight:700;font-size:15px;height:32px}.gr td small{font-weight:400;font-size:12px}.gr .good,.ky .good{background:#bfe8cc}.gr .mid,.ky .mid{background:#ffe39a}.gr .low,.ky .low{background:#ffbd9f}.gr .new,.ky .new{background:#e9edf4}.gr .tot td,.gr .tot th{font-weight:400;font-size:13px;color:#4a5370}
+      .ky{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;color:#4a5370}.ky i{display:inline-block;width:16px;height:16px;border-radius:4px;vertical-align:-3px;margin-right:6px}.hero.cls>b{font-size:60px;white-space:nowrap}.wide{overflow-x:auto}@media screen and (max-width:640px){.hero.cls>b{font-size:46px}.wide .gr .nm{width:88px}}
+      .pr .wide{overflow:visible}.pr .gr{min-width:0!important}.pr .gr .nm{width:110px;position:static}.pr .gr .nm button{color:inherit;text-decoration:none;padding:2px 0}.pr .gr td{height:26px;padding:3px}.pr .gr td small{font-size:11px}.pr .gr th{font-size:12px;hyphens:auto}.pr .gr .sb{font-size:14px}`,
+  grid(kids, L, anon) {
+    const K = kids.map((k, i) => ({ id: k.id, n: anon ? `Student ${i + 1}` : k.name, l: L.filter(e => e.kid === k.id) })).map(k => ({ ...k, S: new Map(myClass.skills(k.l).map(s => [myClass.key(s), s])) })), on = K.filter(k => k.l.length), off = K.filter(k => !k.l.length), all = on.flatMap(k => k.l), T = all.reduce((m, e) => [Math.min(m[0], e.t), Math.max(m[1], e.t)], [Infinity, -Infinity]);
+    const cols = myClass.subjects(all).flatMap(g => g.skills.map(s => ({ g: g.n, n: s.n, k: myClass.key(s) }))), parts = []; for (let i = 0; i < cols.length; i += 12) parts.push(cols.slice(i, i + 12));
+    let up = 0, same = 0, down = 0; for (const k of on) for (const s of k.S.values()) { const t = this.track(s.all); if (t.from) t.now > t.from.p ? up++ : t.now < t.from.p ? down++ : same++; }
+    const seen = up + same + down, few = n => n === 1 ? 'answer' : 'answers', list = a => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' and ' + a[a.length - 1];
+    const cell = s => !s ? '<td></td>' : s.c === 'new' ? `<td class="new"><small>${s.of} ${few(s.of)}</small></td>` : `<td class="${s.c}" title="${s.ok} of the last ${s.of}">${Math.round(s.ok / s.of * 100)}%</td>`;
+    const table = C => { const H = []; for (const c of C) { const h = H[H.length - 1]; if (h && h.g === c.g) h.n++; else H.push({ g: c.g, n: 1 }); }
+      return `<div class="wide"><table class="gr" style="width:${Math.min(100, 16 + C.length * 12)}%;min-width:${110 + C.length * 78}px"><thead><tr><th class="nm"></th>${H.map(h => `<th class="sb" colspan="${h.n}">${h.g}</th>`).join('')}</tr><tr><th class="nm"></th>${C.map(c => `<th>${esc(c.n)}</th>`).join('')}</tr></thead><tbody>${on.map(k => `<tr><th class="nm" scope="row"><button data-who="${k.id}">${esc(k.n)}</button></th>${C.map(c => cell(k.S.get(c.k))).join('')}</tr>`).join('')}
+        <tr class="tot"><th class="nm">Got it</th>${C.map(c => { const a = on.map(k => k.S.get(c.k)).filter(s => s && s.c !== 'new'); return `<td>${a.length ? `${a.filter(s => s.c === 'good').length} of ${a.length}` : ''}</td>`; }).join('')}</tr></tbody></table></div>`; };
+    const G = cols.map(c => ({ c, w: on.filter(k => (k.S.get(c.k) || {}).c === 'low').map(k => k.n) })).filter(x => x.w.length > 1).sort((a, b) => b.w.length - a.w.length).slice(0, 5);
+    return `<section class="front"><header><h1>Class progress</h1><p>Moveit.fun<br>${this.day(T[0])} to ${this.day(T[1])}<br>${on.length} ${on.length === 1 ? 'student' : 'students'}, ${all.length.toLocaleString()} ${few(all.length)}</p></header>
+      ${seen > 4 ? `<div class="hero cls"><b>${up} of ${seen}</b><div><h2>skill scores have gone up</h2><p>First 10 answers compared with the latest 10, for each student and skill.${same ? ` ${same} stayed the same.` : ''}${down ? ` ${down} went down.` : ''}</p></div></div>` : ''}
+      ${parts.map(table).join('')}
+      <div class="ky"><span><i class="good"></i>Got it, 80% or more</span><span><i class="mid"></i>Getting there, 50% to 79%</span><span><i class="low"></i>Needs practice, under 50%</span><span><i class="new"></i>Fewer than 5 answers</span></div>
+      ${G.length ? `<div class="next"><h3>Small groups that could help</h3><ul>${G.map(x => `<li><b>${esc(x.c.n)}:</b> ${esc(list(x.w))}</li>`).join('')}</ul></div>` : ''}
+      <small>Scores come from each student’s last 10 answers. Levels can differ between students.${off.length ? ` No answers yet: ${esc(list(off.map(k => k.n)))}.` : ''}</small>${this.fine(all)}</section>`;
+  },
   html(kids, L) {
     const pages = kids.map(k => [k, L.filter(e => e.kid === k.id)]).filter(x => x[1].length);
     return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${kids.length === 1 ? esc(kids[0].name) + ' progress report' : 'Class progress reports'}</title><style>${this.css}</style></head><body class="rp">${pages.map(([k, l]) => this.front(k, l) + this.back(k, l)).join('')}</body></html>`;
   },
-  print(kids, L) {
-    document.querySelector('#repFrame')?.remove(); const f = document.createElement('iframe'); f.id = 'repFrame'; f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;left:-9999px;top:0;width:710px;height:900px;border:0'; document.body.appendChild(f);
-    const d = f.contentDocument; d.open(); d.write(this.html(kids, L)); d.close();
-    for (const x of d.querySelectorAll('.front')) { const h = x.getBoundingClientRect().height; if (h > 925) x.style.cssText = `zoom:${Math.max(.68, 925 / h).toFixed(3)};width:706px;margin:0 auto`; }   // page one always fits on one sheet
+  /* upright, unless there are too many skills to fit across */
+  printGrid(kids, L, anon) { const ids = new Set(kids.map(k => k.id)), wide = myClass.skills(L.filter(e => ids.has(e.kid))).length > 9; this.print(kids, L, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Class progress</title><style>${this.css}${this.gridCss}${wide ? '@page{size:landscape}' : ''}</style></head><body class="rp pr">${this.grid(kids, L, anon)}</body></html>`, wide ? 945 : 710, wide ? 680 : 925); },
+  print(kids, L, page, w = 710, m = 925) {
+    document.querySelector('#repFrame')?.remove(); const f = document.createElement('iframe'); f.id = 'repFrame'; f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;left:-9999px;top:0;height:900px;border:0'; f.style.width = w + 'px'; document.body.appendChild(f);
+    const d = f.contentDocument; d.open(); d.write(page || this.html(kids, L)); d.close();
+    for (const x of d.querySelectorAll('.front')) { const h = x.getBoundingClientRect().height; if (h > m && (!page || m / h > .68)) { const z = Math.max(.68, m / h); x.style.cssText = `zoom:${z.toFixed(3)};width:${Math.floor((w - 4) / (page ? z : 1))}px;margin:0 auto`; } }   // page one always fits on one sheet. A big class can run to two
     const was = document.title; document.title = 'Moveit progress report';   // no names in the title: the Google tag can read it
     setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); document.title = was; setTimeout(() => f.remove(), 60000); }, 150);
   },
@@ -7445,7 +7469,7 @@ const classPin = {
   try(n) { const p = this.get(); if (!p || !p.h) return true; if (this.wait()) return false; const ok = p.h === this.mix(p.s, n); p.n = ok ? 0 : (p.n || 0) + 1; delete p.until; if (p.n >= 5) { p.n = 0; p.until = Date.now() + 30000; } this.put(p); return ok; }
 };
 function openClass(tab = 'names', kidId = null) {
-  const ed = $('#cls'); let sure = null, show = false, msg = '', draft = '', mail = '', step = 'email', wait = false, stay = false, agree = false;
+  const ed = $('#cls'); let sure = null, show = false, anon = false, viaGrid = false, msg = '', draft = '', mail = '', step = 'email', wait = false, stay = false, agree = false;
   let gate = classPin.on() ? 'lock' : myClass.get().kids.length && !classPin.get() ? 'set' : '', pin = '', first = '', idle = 0, tick = 0;
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
   const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = `<div class="clPlays"><b>Play now</b>${[['pop', 'Pop the Answer'], ['line', 'Number Line Jump'], ['letters', 'Body Letters'], ['reach', 'Reach &amp; Balance']].map(([id, n]) => `<button class="clPlay" data-game="${id}">${n}</button>`).join('')}</div>`;
@@ -7543,6 +7567,12 @@ function openClass(tab = 'names', kidId = null) {
   const paint = () => {
     if (gate) { ed.innerHTML = `<div class="qBox pnBox" tabindex="-1" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>${gate === 'forgot' ? forgot() : pad()}</div>`; if (gate !== 'forgot') ed.firstChild.focus({ preventScroll: true }); held(); return; }
     const c = myClass.get(), L = tab === 'res' ? myClass.log() : [], k = kidId && c.kids.find(x => x.id === kidId);
+    if (show && !k) {
+      const l = myClass.log(), ids = new Set(c.kids.map(x => x.id)), mine = l.filter(e => ids.has(e.kid)); if (mine.length) {
+        ed.innerHTML = `<div class="qBox rpBox rpWide" role="dialog" aria-label="Class progress"><div class="qHead"><button class="chip solo rpBack">‹ Back</button><button class="chip on" data-rep="print">Print</button><button class="chip solo rpAnon">${anon ? 'Show names' : 'Hide names'}</button><button class="ib clX" aria-label="Close">${X}</button></div><div class="rpPage"></div></div>`;
+        const r = ed.querySelector('.rpPage').attachShadow({ mode: 'open' }); r.innerHTML = `<style>${dataReport.css}${dataReport.gridCss}.rp{padding:26px 30px;border-radius:14px;font-size:16px}@media(max-width:640px){.rp{padding:18px 14px}}</style><div class="rp">${dataReport.grid(c.kids, mine, anon)}</div>`; return;
+      } show = false;
+    }
     if (show && k) {
       const l = myClass.log().filter(e => e.kid === k.id); if (l.length) {
         ed.innerHTML = `<div class="qBox rpBox" role="dialog" aria-label="Report"><div class="qHead"><button class="chip solo rpBack">‹ Back</button><button class="chip on" data-rep="print">Print report</button><button class="ib clX" aria-label="Close">${X}</button></div><div class="rpPage"></div></div>`;
@@ -7551,7 +7581,7 @@ function openClass(tab = 'names', kidId = null) {
     }
     ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
       <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Data</button>${ACCT_READY ? `<button class="chip${tab === 'acct' ? ' on' : ''}" data-tab="acct">Account</button>` : ''}</div>
-      ${tab === 'res' && L.some(e => k ? e.kid === k.id : c.kids.some(x => x.id === e.kid)) ? `<div class="qBtns clRep">${k ? '<button class="chip on" data-rep="show">See report</button>' : ''}<button class="chip ${k ? 'solo' : 'on'}" data-rep="print">${k ? 'Print report' : 'Print all reports'}</button><button class="chip solo" data-rep="csv">Download spreadsheet</button></div><p class="qHelp">${k ? 'Page one is the picture for a meeting. The numbers come after it. ' : 'Two pages or more for each student. Tap a name to see one report or set goals. '}To get a PDF, tap Print and choose “Save as PDF.” Reports show student names, so share them with care.</p>` : ''}
+      ${tab === 'res' && L.some(e => k ? e.kid === k.id : c.kids.some(x => x.id === e.kid)) ? `<div class="qBtns clRep"><button class="chip on" data-rep="show">${k ? 'See report' : 'See whole class'}</button><button class="chip solo" data-rep="print">${k ? 'Print report' : 'Print all reports'}</button><button class="chip solo" data-rep="csv">Download spreadsheet</button></div><p class="qHelp">${k ? 'Page one is the picture for a meeting. The numbers come after it. ' : 'Two pages or more for each student. Tap a name to see one report or set goals. '}To get a PDF, tap Print and choose “Save as PDF.” Reports show student names, so share them with care.</p>` : ''}
       ${tab === 'acct' ? account(c) : tab === 'names' ? names(c) : k ? one(k, L) : list(c, L)}
       <div class="clFoot"><span>${acct.on() ? 'Names are only on this device. Results are also saved online.' : 'Saved only on this device. Clearing the browser’s data erases it.'}</span>${c.kids.length && tab === 'names' ? `<button class="chip clWipe">${sure === 'all' ? (acct.on() ? 'Tap again to clear names and data here' : 'Tap again to delete everything') : acct.on() ? 'Sign out and clear this device' : 'Delete class and data'}</button>` : ''}</div></div>`;
   };
@@ -7571,11 +7601,14 @@ function openClass(tab = 'names', kidId = null) {
     if (e.key === 'Enter' && e.target.matches('.acMail,.acCode')) ed.querySelector('.acSend,.acIn2')?.click();
   };
   ed.onclick = e => {
-    const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('clX')) { keep(); shut(); return; } if (gate) { gateTap(b); return; }
+    const b = (e.composedPath()[0].closest ? e.composedPath()[0] : e.target).closest('button'); if (!b) return; if (b.classList.contains('clX')) { keep(); shut(); return; } if (gate) { gateTap(b); return; }
     keep(); const was = sure; sure = null; msg = ''; bump();
     if (b.classList.contains('clPlay')) { shut(); const G = EXP[b.dataset.game]; open(b.dataset.game); if (!G.choosing) G.pickName('Who’s playing?'); return; }
     const c = myClass.get();
-    if (b.dataset.rep === 'show' || b.classList.contains('rpBack')) { show = !!b.dataset.rep; paint(); bump(); return; }
+    if (b.dataset.who) { kidId = b.dataset.who; viaGrid = true; paint(); bump(); return; }
+    if (b.classList.contains('rpAnon')) { anon = !anon; paint(); bump(); return; }
+    if (b.dataset.rep === 'show' || b.classList.contains('rpBack')) { if (!b.dataset.rep && viaGrid) kidId = null; else { show = !!b.dataset.rep; if (!show) anon = false; } viaGrid = false; paint(); bump(); return; }
+    if (b.dataset.rep === 'print' && show && !kidId) { dataReport.printGrid(c.kids, myClass.log(), anon); return; }
     if (b.dataset.rep) { const ks = kidId ? c.kids.filter(k => k.id === kidId) : c.kids, L = myClass.log(); dataReport[b.dataset.rep === 'csv' ? 'save' : 'print'](ks, L); return; }
     if (b.classList.contains('acLoad')) { ed.querySelector('.acFile').click(); return; }
     if (b.classList.contains('acClear') || (b.classList.contains('clWipe') && acct.on())) {
