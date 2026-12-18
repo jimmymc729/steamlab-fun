@@ -6434,7 +6434,7 @@ EXP.line = {
     for (const k of this.kids.values()) this.resetFrog(k);
     if (this.read === 'on') say(q.say || q.q, { rate: .92 }); sfx.whoosh();
   },
-  resetFrog(k) { k.n = this.Q.s; k.vis = k.n; k.queue = []; k.hop = null; k.hops = 0; k.arcs = []; k.up = 0; k.done = false; k.miss = 0; k.said = null; k.sq = 1; k.walk = null; k.idle = 0; },
+  resetFrog(k) { k.n = this.Q.s; k.vis = k.n; k.queue = []; k.hop = null; k.hops = 0; k.arcs = []; k.up = 0; k.done = false; k.miss = 0; k.said = null; k.sq = 1; k.walk = null; k.idle = 0; k.bk = 0; },
   addFrog(id, hue) { const k = { id, hue, gone: 0, air: false, lastHop: -9, slow: 0, sizeT: 0 }; if (this.Q) this.resetFrog(k); this.kids.set(id, k); return k; },
   /* one real jump = shoulders and hips rising together. Lifting the arms raises only the shoulders, so it never counts */
   track(dt, t) {
@@ -6453,6 +6453,11 @@ EXP.line = {
       else if (k.air) { k.airT += dt; if (dev > -.08) k.air = false; else if (k.airT > .9) { k.air = false; k.sh = sh; if (hp != null) k.hp = hp; } }   // walked closer, not a jump
       const l = p.pts[15], r = p.pts[16], hands = l.y < sh - p.sc * .55 && r.y < sh - p.sc * .55;
       k.up = hands && !k.air && t - k.lastHop > .5 ? k.up + dt : Math.max(0, k.up - dt * 3); if (!hands) k.held = false;
+      // one arm held out to the side the frog came from = hop back one (the other arm stays down)
+      const bd = this.Q ? -this.Q.dir : -1, mx = (a.x + b.x) / 2, out = w => w.v > .3 && (w.x - mx) * bd > p.sc * 1.4 && Math.abs(w.y - sh) < p.sc * .7, low = w => w.v <= .3 || w.y > sh + p.sc * .75;
+      const point = (out(l) && low(r)) || (out(r) && low(l)), can = this.phase === 'ask' && !k.done && k.hops > 0 && !k.hop && !k.queue.length && !(k.back > 0);
+      k.bk = point && can && !k.air && t - k.lastHop > .5 ? k.bk + dt : Math.max(0, (k.bk || 0) - dt * 3);
+      if (k.bk > .8) this.hopBack(k);
     }
     const anyone = [...this.kids.values()].some(k => k.p && k.id !== 'board');
     for (const [id, k] of this.kids) if (id !== 'board' && !seen.has(id)) { k.gone += dt; k.up = 0; if (k.gone > 3) this.kids.delete(id); }
@@ -6462,6 +6467,10 @@ EXP.line = {
     if (this.phase !== 'ask' || k.done || k.walk || this.qT < .6) return;
     const Q = this.Q, to = k.n + Q.dir; if (to < Q.lo || to > Q.lo + 10) return;
     k.n = to; k.queue.push(to); k.idle = 0;
+  },
+  hopBack(k) {
+    k.bk = 0; k.n = k.vis - this.Q.dir; k.hop = { a: k.vis, b: k.n, t: 0, back: true }; k.arcs.pop(); k.hops--; k.idle = 0;
+    tone(330 * 2 ** (NL_NOTES[Math.min(10, k.hops)] / 12), .22, { type: 'triangle', vol: .12, to: 250 });
   },
   check(k) {
     if (k.done || k.hops === 0) return;
@@ -6492,7 +6501,7 @@ EXP.line = {
       if (!k.hop && k.queue.length) { const to = k.queue.shift(); k.hop = { a: k.vis, b: to, t: 0 }; k.hops++; tone(330 * 2 ** (NL_NOTES[Math.min(10, k.hops - 1)] / 12), .2, { type: 'triangle', vol: .13 }); }
       if (k.hop) {
         k.hop.t += dt / (k.queue.length ? .17 : .3);
-        if (k.hop.t >= 1) { k.vis = k.hop.b; k.arcs.push([k.hop.a, k.hop.b]); k.hop = null; k.sq = 0; Q.shown.add(k.vis); const x = this.px(k.vis - Q.lo); ring(x, this.py + H * .012, 190, H * .02, H * .07, .4, H * .004); burst(x, this.py, 195, 6, H * .2, H * .008, .35, H * .5, 20); }
+        if (k.hop.t >= 1) { k.vis = k.hop.b; if (!k.hop.back) k.arcs.push([k.hop.a, k.hop.b]); k.hop = null; k.sq = 0; Q.shown.add(k.vis); const x = this.px(k.vis - Q.lo); ring(x, this.py + H * .012, 190, H * .02, H * .07, .4, H * .004); burst(x, this.py, 195, 6, H * .2, H * .008, .35, H * .5, 20); }
       }
       if (k.walk && !k.hop && !k.queue.length) { k.walk = null; this.check(k); }
       if (this.phase === 'ask' && k.id !== 'board' && k.up > .8 && !k.held && !k.hop && !k.queue.length) { k.held = true; this.check(k); }
@@ -6557,7 +6566,8 @@ EXP.line = {
     }
     if (this.phase === 'ready') {
       text(NL_TOPICS[this.topic].n, W / 2, H * .24, H * .085, { edge }); text(String(clamp(Math.ceil(this.pt), 1, 3)), W / 2, H * .4, H * .13, { alpha: .55 + .45 * (this.pt % 1), edge });
-      text(this.kids.has('board') ? 'Tap a lily pad and your frog hops there.' : 'Jump to hop. Put both hands up when you get to the answer.', W / 2, H * .53, H * .038, { weight: 600, edge }); return;
+      text(this.kids.has('board') ? 'Tap a lily pad and your frog hops there.' : 'Jump to hop. Put both hands up when you get to the answer.', W / 2, H * .53, H * .038, { weight: 600, edge });
+      if (!this.kids.has('board')) text('Too far? Hold one arm out to the side to hop back.', W / 2, H * .585, H * .032, { weight: 600, color: '#ffe08a', edge }); return;
     }
     const won = this.phase === 'won', line = won ? Q.done : Q.q, f = EXP.pop.fit(line, W * .6, H * .13, H * .1), pop = smEase(Math.min(1, this.qT / .35)), bh = H * .165, cy = H * .205;
     g.font = `700 ${f.size}px ${FONT}`; const bw = Math.max(H * .4, Math.max(...f.lines.map(l => g.measureText(l).width)) + H * .09);
@@ -6567,6 +6577,7 @@ EXP.line = {
     const wait = ks.some(k => k.id !== 'board' && !k.done && k.hops > 0 && k.idle > 1.6 && !(k.back > 0)), none = this.qT > 5 && ks.every(k => k.hops === 0);
     if (this.levelUp > 0) text('Level up!', W / 2, H * .35, H * .06, { color: '#ffe08a', alpha: Math.min(1, this.levelUp * 2), edge });
     else if (!won && (wait || none)) text(wait ? 'Are you there? Both hands up!' : this.kids.has('board') ? 'Tap the lily pad with the answer' : `Start at ${Q.s * Q.step}. Jump to hop ${Q.dir > 0 ? 'forward' : 'back'}!`, W / 2, H * .335, H * .038, { weight: 600, color: '#ffe08a', edge });
+    if (wait && !won && !(this.levelUp > 0)) text(Q.dir > 0 ? '← Too far? Hold this arm out to hop back' : 'Too far? Hold this arm out to hop back →', W / 2, H * .385, H * .032, { weight: 600, edge });
     g.globalCompositeOperation = 'lighter'; dot(52, W * .065, H * .2, H * .04, .9); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
     text(String(this.flies), W * .09, H * .2, H * .07, { align: 'left', edge }); if (+this.round) text(`${this.n} of ${this.round}`, W * .05, H * .275, H * .026, { weight: 600, color: '#ffe08a', align: 'left' });
   },
@@ -6585,6 +6596,12 @@ EXP.line = {
     const f = this.frogAt(k, ks), land = k.hop ? 0 : Math.sin(Math.min(1, k.sq) * Math.PI) * .2, happy = k.done ? Math.abs(Math.sin(t * 7 + j)) * H * .02 : 0, st = k.hop ? .1 : 0, breathe = .015 * Math.sin(t * 2.6 + j);
     const w = f.s * (1 + land - st), h = f.s * (1 - land + st + breathe); g.globalAlpha = k.gone > .6 ? .45 : 1;
     g.drawImage(frogSprite(k.hue), f.x - w / 2, f.y - h * .93 - happy, w, h); g.globalAlpha = 1;
+    if (k.bk > .08 && !k.done && this.Q) {   // an arrow back to the pad before fills up while the arm is held out
+      const d = -this.Q.dir, q = clamp(k.bk / .8, 0, 1), x0 = f.x, x1 = x0 + d * W * .085, y = f.y - h * .95, at = u => [lerp(x0, x1, u), y - Math.sin(Math.PI * u) * H * .07 + u * h * .6];
+      const line = (to, col, w2) => { g.strokeStyle = col; g.lineWidth = w2; g.lineCap = g.lineJoin = 'round'; g.beginPath(); for (let i = 0; i <= 16; i++) g.lineTo(...at(to * i / 16)); g.stroke(); };
+      line(1, 'rgba(10,20,50,.6)', H * .02); line(1, 'rgba(255,224,138,.35)', H * .011); line(q, '#ffe08a', H * .011);
+      const [ax, ay] = at(1), z = H * .022; g.fillStyle = q > .95 ? '#fff6cf' : '#ffe08a'; g.beginPath(); g.moveTo(ax + d * z * .3, ay + z * 1.1); g.lineTo(ax - z, ay - z * .4); g.lineTo(ax + z, ay - z * .4); g.closePath(); g.fill();
+    }
     if (k.up > .08 && !k.done && k.hops > 0 && !(k.back > 0)) { g.strokeStyle = '#ffffff'; g.lineCap = 'round'; g.lineWidth = H * .01; g.beginPath(); g.arc(f.x, f.y - h * .48, f.s * .66, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(k.up / .8, 0, 1)); g.stroke(); }
   }
 };
