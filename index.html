@@ -163,7 +163,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clS.good{background:rgba(70,220,130,.2);color:#a6ffc8}.clS.mid{background:rgba(255,205,90,.2);color:#ffe29a}.clS.low{background:rgba(255,130,90,.22);color:#ffc4ab}
 .clCard{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,.05);font-size:17px}.clDots{display:flex;gap:5px;flex-wrap:wrap}.clDots u{width:16px;height:16px;border-radius:50%;border:2px solid #ff9d76}.clDots u.y{background:#4fdc8a;border-color:#4fdc8a}
 .clMiss{display:flex;flex-wrap:wrap;gap:6px 14px;color:#d6e2ff}.clNone{padding:20px 0;font-size:18px;color:var(--dim)}
-.acWho{font-size:19px}.acState{font-size:18px;font-weight:600;color:#a6ffc8}.acLead{font-size:19px}.acList{padding-left:22px;font-size:17px;line-height:1.7;color:#d6e2ff}.acIn{max-width:420px}.acStay{display:flex;align-items:center;gap:10px;font-size:17px;min-height:44px}#cls .qHelp a{color:#9cc4ff}.acOK{max-width:620px;line-height:1.35}#cls .acStay input{width:24px;height:24px;flex:none}#cls .acCode{font-size:30px;letter-spacing:8px;max-width:230px}.chip:disabled{opacity:.6}
+.acWho{font-size:19px}.acState{font-size:18px;font-weight:600;color:#a6ffc8}.acLead{font-size:19px}.acSteps{padding-left:24px;margin:8px 0 12px;font-size:17px;line-height:1.6;color:#d6e2ff}.acList{padding-left:22px;font-size:17px;line-height:1.7;color:#d6e2ff}.acIn{max-width:420px}.acStay{display:flex;align-items:center;gap:10px;font-size:17px;min-height:44px}#cls .qHelp a{color:#9cc4ff}.acOK{max-width:620px;line-height:1.35}#cls .acStay input{width:24px;height:24px;flex:none}#cls .acCode{font-size:30px;letter-spacing:8px;max-width:230px}.chip:disabled{opacity:.6}
 .clFoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:15px;color:var(--dim)}
 .whGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.whGrid button{min-height:72px;padding:8px 12px;border-radius:20px;font-size:25px;font-weight:700;background:linear-gradient(160deg,rgba(70,110,230,.5),rgba(80,50,170,.5));border:1px solid rgba(160,200,255,.35);overflow-wrap:anywhere}.whGrid button:active{transform:scale(.96)}
 .whFoot{display:flex;justify-content:center;position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;padding:12px 0 18px}.whFoot .chip{font-size:20px;padding:14px 30px}
@@ -7336,13 +7336,14 @@ function openClass(tab = 'names', kidId = null) {
   const many = n => `${n} ${n === 1 ? 'answer' : 'answers'}`;
   const account = c => {
     if (acct.on()) { const old = acct.earlier().length, unnamed = c.kids.filter(k => k.name === 'Student ' + k.sid).length; return `<p class="acWho">Signed in as <b>${esc(acct.mask(acct.st.who))}</b></p><p class="acState" role="status">${esc(acct.line())}</p>
-      ${unnamed ? `<p class="qHelp">${unnamed === 1 ? '1 student has' : `${unnamed} students have`} no name on this device yet. Load your name list, or type the names in the Names tab.</p>` : ''}
+      ${unnamed ? `<p class="qHelp">${unnamed === 1 ? '1 student has' : `${unnamed} students have`} no name on this device yet. Load your names file below, or type the names in the Names tab.</p>` : ''}
       ${old ? `<div class="qBtns"><button class="chip on acOld">Save ${many(old)} from before you signed in</button></div>` : ''}
-      <h4 class="clHd">Name list</h4><p class="qHelp">Names stay on this device. To see them on another one, save the list as a file and load it there. Keep the file somewhere safe.</p>
-      <div class="qBtns">${c.kids.length ? '<button class="chip solo acSave">Save name list</button>' : ''}<button class="chip solo acLoad">Load name list</button><input type="file" class="acFile" accept=".json,application/json" aria-label="Name list file" hidden></div>
+      <h4 class="clHd">Use your class on another device</h4><p class="qHelp">To protect students, only numbers are saved online. Another device shows “Student 123456” until you give it the names. Only using this device? You can skip this, or save a file as a backup.</p>
+      <ol class="acSteps"><li>Here, save the names to a file.</li><li>Move the file to the other device, such as on a USB stick.</li><li>Sign in there and load the file.</li></ol>
+      <div class="qBtns">${c.kids.length ? '<button class="chip solo acSave">Save names to a file</button>' : ''}<button class="chip solo acLoad">Load names from a file</button><input type="file" class="acFile" accept=".json,application/json" aria-label="Names file" hidden></div>
       <span class="qMsg clMsg" role="status">${esc(msg)}</span>
       <h4 class="clHd">Finished?</h4><div class="qBtns"><button class="chip solo acOut">Sign out</button><button class="chip solo acClear">${sure === 'clear' ? 'Tap again to clear names and data here' : 'Sign out and clear this device'}</button></div>
-      <p class="qHelp">${sure === 'clear' ? 'Names are only on this device, so save your name list first. Results stay online.' : 'On a shared board, clear the device so nobody else sees your class.'}</p>
+      <p class="qHelp">${sure === 'clear' ? 'Names are only on this device, so save them to a file first. Results stay online.' : 'On a shared board, clear the device so nobody else sees your class.'}</p>
       <div class="qBtns"><button class="chip solo acGone">${sure === 'gone' ? 'Tap again to delete it for good' : 'Delete my account'}</button></div>${sure === 'gone' ? '<p class="qHelp">This erases your email and every result online. It can’t be undone. The class on this device stays until you delete it.</p>' : ''}`; }
     return `<p class="acLead">Sign in to save results online and open them on another device. It’s optional, and only for teachers.</p>
       <ul class="acList"><li>Saved online: your email, student numbers and their results</li><li>Never sent: student names and the camera picture</li><li>Results are erased after about 13 months</li></ul>
@@ -7359,7 +7360,7 @@ function openClass(tab = 'names', kidId = null) {
     if (b.classList.contains('acBack')) { step = 'email'; return; }
     if (b.classList.contains('acIn2')) { const code = ed.querySelector('.acCode').value; return run(async () => { await acct.api('signin', { email: mail, code, stay }); acct.begin(mail); step = 'email'; mail = ''; await acct.sync(); }); }
     if (b.classList.contains('acOld')) { const L = myClass.log(), kids = new Set(myClass.get().kids.map(k => k.id)); for (const e of L) if (!e.id && kids.has(e.kid)) e.id = acct.rid(); myClass.keep(L); return run(() => acct.sync()); }
-    if (b.classList.contains('acSave')) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([acct.names()], { type: 'application/json' })); a.download = 'moveit-name-list.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); msg = 'Name list saved to your downloads.'; return; }
+    if (b.classList.contains('acSave')) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([acct.names()], { type: 'application/json' })); a.download = 'MoveIt class names.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); msg = 'Saved to your downloads. You don’t need to open the file. It has student names in it, so keep it private.'; return; }
     if (b.classList.contains('acOut')) return run(() => acct.out(false));
   };
   const paint = () => {
@@ -7407,7 +7408,7 @@ function openClass(tab = 'names', kidId = null) {
     else if (b.classList.contains('clWipe')) { if (was === 'all') { for (const k of ['class1', 'class1_log']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} if (acct.st.who) { acct.st = {}; acct.put(); } } else sure = 'all'; }
     const box = ed.querySelector('.qBox'), y = box ? box.scrollTop : 0; paint(); ed.querySelector('.qBox').scrollTop = b.dataset.tab || b.dataset.kid ? 0 : y;
   };
-  ed.onchange = e => { if (e.target.matches('.acFile')) { const f = e.target.files[0]; if (f) f.text().then(t => { const n = acct.loadNames(t); msg = n == null ? 'That isn’t a MoveIt name list.' : `Loaded ${n} ${n === 1 ? 'name' : 'names'}.`; refresh(); }); return; } keep(); };
+  ed.onchange = e => { if (e.target.matches('.acFile')) { const f = e.target.files[0]; if (f) f.text().then(t => { const n = acct.loadNames(t); msg = n == null ? 'That isn’t a MoveIt names file.' : `Loaded ${n} ${n === 1 ? 'name' : 'names'}.`; refresh(); }); return; } keep(); };
 }
 /* before a game: tap your name, or just play */
 function askWho(title, done) {
