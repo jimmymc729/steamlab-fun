@@ -183,6 +183,9 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 @media (max-width:1000px){#hubSave{font-size:0;gap:0;padding:0;border:0}}
 @media (max-width:700px){#hub .bar{padding:14px;gap:8px}#hub .logo{font-size:20px;gap:8px}#hub .logo img{width:32px;height:32px}#hub .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hubClass span,#status span{display:none}#hubClass{position:relative}#hubSave{position:absolute;top:1px;right:1px;font-size:0;padding:0;margin:0;border:0}#hubSave::before{width:12px;height:12px;box-shadow:0 0 0 3px #141b45}#hub .pill{padding:12px}.clRow{grid-template-columns:1fr}}
 @media (max-width:1100px){#title{display:none}}
+/* the message may shrink, the buttons never do, so the way out is always on screen */
+#hud .bar .ib{flex:none;white-space:nowrap}#hud .pill{min-width:0}#hud .pill b{flex:none}
+@media (max-width:700px){#hud .bar{padding:12px;gap:6px}#hud .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hud #camBtn{font-size:0;gap:0}#hud .bar #close{width:50px;height:50px}#close svg{width:28px;height:28px}#hud .pill{padding:7px 12px;gap:8px;border-radius:20px;font-size:14px;line-height:1.2}#camPop{left:12px!important;right:12px!important;max-height:calc(100vh - 100px);overflow-y:auto}#camPop .chips{flex-wrap:wrap;border-radius:22px}#camPop .chips span{width:100%;padding-top:4px}#camPop .chip{white-space:nowrap;padding:10px 14px}}@media (max-width:350px){#hud .bar{padding:10px 8px;gap:4px}#hud .pill{font-size:12px;padding:6px 8px;gap:6px}}
 #title{position:fixed;left:28px;top:22px;font-size:30px;font-weight:700;pointer-events:none;text-shadow:0 2px 16px rgba(0,0,0,.5)}
 </style>
 </head>
@@ -8439,7 +8442,7 @@ function paintStatus() {
   const n = people.filter(p => !p.touch && !p.lost).length;
   let cls = '', msg;
   if (!camTried) msg = 'Starting the camera…';
-  else if (!camOK) { cls = 'off'; msg = `${camMsg}. Touch the screen to play`; }
+  else if (!camOK) { cls = 'off'; msg = `${camMsg}. Touch ${W > 700 ? 'the screen ' : ''}to play`; }
   else if (poseState === 'loading') msg = 'Loading body tracking…';
   else if (poseState === 'failed') { cls = 'off'; msg = 'Body tracking needs internet'; }
   else { cls = 'ok'; msg = n ? `${n} ${n === 1 ? 'player' : 'players'} seen` : 'Camera on. Step into view'; }
