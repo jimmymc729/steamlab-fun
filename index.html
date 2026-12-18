@@ -68,7 +68,12 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .grid{margin-top:clamp(26px,4vh,56px);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:clamp(14px,1.6vw,28px);
   width:min(1500px,100%)}
 @media (max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-.card{position:relative;border-radius:28px;padding:18px 18px 22px;text-align:left;background:linear-gradient(160deg,rgba(28,38,88,.72),rgba(12,16,42,.72));
+.cats{margin-top:clamp(16px,2.6vh,30px);display:flex;flex-wrap:wrap;justify-content:center;gap:8px;padding:7px;border-radius:34px;background:var(--glass);border:1px solid var(--line);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px)}
+.cats .chip{min-height:52px;padding:10px 24px;font-size:clamp(17px,1.3vw,22px)}
+.cats .chip:focus-visible{outline:3px solid #8fd8ff;outline-offset:2px}
+.cats + .grid{margin-top:clamp(16px,2.6vh,30px)}
+.card[hidden]{display:none}
+.card{position:relative;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;border-radius:28px;padding:18px 18px 22px;text-align:left;background:linear-gradient(160deg,rgba(28,38,88,.72),rgba(12,16,42,.72));
   border:1px solid var(--line);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
   transition:transform .2s cubic-bezier(.2,.9,.3,1.3),box-shadow .2s,border-color .2s;overflow:hidden}
 .card:hover,.card:focus-visible{transform:translateY(-6px) scale(1.02);border-color:rgba(150,210,255,.5);
@@ -119,6 +124,29 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .chip:hover{background:rgba(255,255,255,.08)}
 .chip.on{background:linear-gradient(135deg,#46d9ff,#8a5cff);color:#fff;box-shadow:0 0 16px rgba(110,170,255,.55)}
 .chip.solo{background:var(--glass);border:1px solid var(--line)}
+#qEd{position:fixed;inset:0;z-index:20;display:none;place-items:center;background:rgba(4,6,22,.72);padding:16px}
+#qEd.on{display:grid}
+.qBox{width:min(1180px,100%);max-height:calc(100vh - 32px);overflow:auto;padding:22px 24px;border-radius:28px;background:#0d1434;border:1px solid var(--line);box-shadow:0 24px 80px rgba(0,0,0,.6);display:flex;flex-direction:column;gap:14px}
+.qHead{display:flex;align-items:center;justify-content:space-between}
+.qHead h2{font-size:30px;font-weight:700}
+.qSets,.qBtns,.qFoot{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.qSets .chip:not(.on){background:rgba(255,255,255,.06)}
+.qLab{display:flex;align-items:center;gap:12px;font-weight:600;font-size:17px}
+.qHelp{font-size:15px;color:var(--dim)}
+.qRows{display:flex;flex-direction:column;gap:8px}
+.qRow{display:grid;grid-template-columns:2.4fr 1.2fr 1fr 1fr 1fr 44px;gap:8px}
+#qEd input,#qEd textarea{font:500 17px var(--font);color:#fff;background:rgba(255,255,255,.07);border:1px solid rgba(170,200,255,.28);border-radius:12px;padding:11px 13px;min-width:0;width:100%;-webkit-user-select:text;user-select:text}
+#qEd input:focus,#qEd textarea:focus{outline:2px solid #5ee7ff;border-color:transparent}
+#qEd ::placeholder{color:#8292bd}
+#qEd .qa{border-color:rgba(120,255,170,.55);background:rgba(80,255,150,.09)}
+#qEd .qName{max-width:360px}
+.qDel{font-size:26px;color:#b9c7ee;border-radius:12px}
+.qDel:hover{background:rgba(255,255,255,.08)}
+.qPasteBox{display:none;flex-direction:column;gap:8px;align-items:flex-start}
+.qPasteBox.on{display:flex}
+.qFoot{position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;border-top:1px solid var(--line);padding:14px 0 18px}
+.qMsg{flex:1;text-align:center;color:#ffe08a;font-weight:600;font-size:17px;min-height:22px}
+@media (max-width:820px){.qRow{grid-template-columns:1fr 1fr;padding-bottom:10px;border-bottom:1px solid var(--line)}.qRow .qq{grid-column:1/-1}}
 @media (max-width:1100px){#title{display:none}}
 #title{position:fixed;left:28px;top:22px;font-size:30px;font-weight:700;pointer-events:none;text-shadow:0 2px 16px rgba(0,0,0,.5)}
 </style>
@@ -138,6 +166,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
   </div>
   <h1>Move your body to play</h1>
   <p class="sub">Stand back so the camera can see you, then pick an activity.</p>
+  <div class="cats" id="cats" role="group" aria-label="Categories"></div>
   <div class="grid" id="grid"></div>
   <div class="hint">Touch the screen to play too. Most activities also work by touching the board.<br>The camera picture stays on this device. Nothing is recorded or uploaded.<br><a href="https://steamlab.games/">More free classroom games at steamlab.games</a></div>
 </div>
@@ -158,6 +187,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 </div>
 <div id="camPop"></div>
 <div id="optPop"></div>
+<div id="qEd"></div>
 
 <script type="module">
 /* =========================================================
@@ -958,8 +988,10 @@ cv.addEventListener('pointermove', e => {
   if (tp) { tp.x = e.clientX; tp.y = e.clientY; }
   else if (e.pointerType === 'mouse') touches.set(e.pointerId, { x: e.clientX, y: e.clientY, px: e.clientX, py: e.clientY, vx: 0, vy: 0, down: false, t: performance.now() });
 });
-['pointerup', 'pointercancel'].forEach(ev => cv.addEventListener(ev, e => { if (e.pointerType !== 'mouse') touches.delete(e.pointerId); else { const tp = touches.get(e.pointerId); if (tp) tp.down = false; } }));
-cv.addEventListener('pointerleave', e => touches.delete(e.pointerId));
+['pointerup', 'pointercancel'].forEach(ev => cv.addEventListener(ev, e => { const tp = touches.get(e.pointerId); if (!tp) return;
+  if (tp.down && !tp.seen) { tp.up = e.pointerType; return; }   // a tap quicker than one frame still has to count
+  if (e.pointerType !== 'mouse') touches.delete(e.pointerId); else { tp.down = false; tp.seen = false; } }));
+cv.addEventListener('pointerleave', e => { const tp = touches.get(e.pointerId); if (!tp || !tp.up) touches.delete(e.pointerId); });
 function touchPeople(dt) {
   const out = [];
   for (const [id, tp] of touches) {
@@ -967,6 +999,8 @@ function touchPeople(dt) {
     tp.px = tp.x; tp.py = tp.y;
     // a mouse only counts while the button is held, touches always count
     if (!tp.down) continue;
+    tp.seen = true;
+    if (tp.up) { if (tp.up === 'mouse') { tp.down = tp.seen = false; tp.up = null; } else touches.delete(id); }
     out.push({ id: 'touch' + id, touch: true, hue: HUES[(id + 3) % HUES.length], sc: H * .08, cx: tp.x, cy: tp.y, lost: 0,
       motion: Math.hypot(tp.vx, tp.vy) / (H * .12),
       hands: [{ x: tp.x, y: tp.y, vx: tp.vx, vy: tp.vy, side: 0, key: 'touch' + id, r: H * .045 }] });
@@ -4685,7 +4719,7 @@ EXP.magic = {
     }
     return best;
   },
-  kindOf(p) { return this.kind === 'mix' ? MAGIC_ORDER[(p.id + (p.touch ? 2 : 0)) % 4] : this.kind; },
+  kindOf(p) { return this.kind === 'mix' ? MAGIC_ORDER[p.touch ? Math.abs(parseInt(String(p.id).slice(5), 10) || 0) % 4 : p.id % 4] : this.kind; },
   hueOf(kind, t, k = 0) { return kind === 'rainbow' ? (t * 140 + k * 60) % 360 : MAGIC[kind].hue; },
   update(dt, t) {
     this.flash = Math.max(0, this.flash - dt * 2.2);
@@ -5938,24 +5972,411 @@ EXP.silly = {
   }
 };
 
+/* ---------- Learning games: questions and results ----------
+   A question is { q, say, ok: [right answers], no: [wrong answers], key }. An answer can be 'word' or 'emoji|word'.
+   Every learning game can use these topics, and reports each question to learnLog so progress can be shown later. */
+const ri = (a, b) => Math.floor(rand(a, b + 1));
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+// kept on this device only, with no names: which skill, which question, and whether it was right first time
+function learnLog(e) {
+  let L; try { L = JSON.parse(store.get('learn_log', '[]')); } catch (x) { L = []; }
+  if (!Array.isArray(L)) L = [];
+  L.push({ t: Date.now(), ...e }); if (L.length > 2000) L = L.slice(-2000);
+  store.set('learn_log', JSON.stringify(L));
+}
+// wrong numbers that look believable: one or two away, ten away, digits swapped
+function nearNums(a, n, min = 0) {
+  const s = new Set(), c = shuffle([a + 1, a - 1, a + 2, a - 2, ...(a > 9 ? [a + 10, a - 10, +String(a).split('').reverse().join('')] : [a + 3])]);
+  for (const v of c) if (v >= min && v !== a && s.size < n) s.add(v);
+  for (let k = 3; s.size < n; k++) if (a + k !== a) s.add(a + k);
+  return [...s].map(String);
+}
+const numQ = (q, sayIt, a) => ({ q, say: sayIt, ok: [String(a)], no: nearNums(a, 3), key: q });
+const multiQ = (q, good, bad, a = 3, b = 3) => ({ q, say: q, ok: shuffle(good).slice(0, a), no: shuffle(bad).slice(0, b) });
+const listQ = L => { const [q, a, ...w] = pick(L); return { q, say: q, ok: [a], no: w }; };
+const RHYMES = [['cat', 'hat', 'bat', 'mat'], ['dog', 'log', 'frog'], ['sun', 'run', 'fun'], ['cake', 'lake', 'snake'], ['ball', 'wall', 'tall'], ['star', 'car', 'jar'], ['boat', 'goat', 'coat'],
+  ['ring', 'king', 'sing'], ['moon', 'spoon', 'soon'], ['bed', 'red', 'sled'], ['bug', 'hug', 'rug'], ['pen', 'hen', 'ten'], ['fox', 'box', 'socks'], ['house', 'mouse'], ['tree', 'bee', 'three'], ['fish', 'dish', 'wish']];
+const PICS = { B: ['🐻|bear', '🍌|banana', '⚽|ball', '🐝|bee'], C: ['🐱|cat', '🚗|car', '🥕|carrot', '🐮|cow'], D: ['🐶|dog', '🦆|duck', '🚪|door'], F: ['🐟|fish', '🦊|fox', '🐸|frog'], H: ['🐴|horse', '🏠|house', '🎩|hat'],
+  L: ['🦁|lion', '🍋|lemon', '🍃|leaf'], M: ['🐵|monkey', '🌙|moon', '🥛|milk'], P: ['🐷|pig', '🍕|pizza', '🐼|panda'], R: ['🐰|rabbit', '🤖|robot', '🌈|rainbow'], S: ['☀️|sun', '🐍|snake', '🧦|socks'], T: ['🐯|tiger', '🐢|turtle', '🍅|tomato'] };
+const OPP1 = [['hot', 'cold', 'sunny', 'red'], ['big', 'little', 'round', 'blue'], ['up', 'down', 'over', 'sky'], ['fast', 'slow', 'run', 'car'], ['happy', 'sad', 'smile', 'funny'], ['day', 'night', 'sun', 'week'], ['wet', 'dry', 'rain', 'water'],
+  ['open', 'closed', 'door', 'wide'], ['in', 'out', 'on', 'box'], ['stop', 'go', 'red', 'wait'], ['clean', 'dirty', 'soap', 'new'], ['full', 'empty', 'cup', 'big']];
+const OPP2 = [['early', 'late', 'soon', 'morning'], ['heavy', 'light', 'strong', 'large'], ['near', 'far', 'next', 'beside'], ['push', 'pull', 'press', 'carry'], ['first', 'last', 'one', 'next'], ['rough', 'smooth', 'sharp', 'bumpy'],
+  ['begin', 'end', 'start', 'try'], ['above', 'below', 'over', 'beside'], ['win', 'lose', 'play', 'score'], ['remember', 'forget', 'think', 'know'], ['deep', 'shallow', 'wide', 'ocean'], ['always', 'never', 'often', 'sometimes']];
+const SAME3 = [['happy', 'joyful', 'angry', 'sleepy'], ['enormous', 'huge', 'tiny', 'heavy'], ['begin', 'start', 'finish', 'wait'], ['quick', 'fast', 'slow', 'late'], ['smart', 'clever', 'silly', 'kind'], ['tired', 'sleepy', 'hungry', 'awake'],
+  ['brave', 'courageous', 'afraid', 'lonely'], ['difficult', 'hard', 'easy', 'simple'], ['purchase', 'buy', 'sell', 'lend'], ['shout', 'yell', 'whisper', 'listen'], ['ancient', 'very old', 'brand new', 'broken'], ['repair', 'fix', 'break', 'hide']];
+const SCI = [null,
+  [['What do plants need to grow?', 'sunlight', 'candy', 'toys', 'shoes'], ['Which one can fly?', '🦅|eagle', '🐷|pig', '🐢|turtle', '🐟|fish'], ['What do we breathe?', 'air', 'sand', 'juice', 'rocks'], ['Which season is the coldest?', 'winter', 'summer', 'spring', 'fall'],
+    ['Where do fish live?', 'water', 'trees', 'nests', 'caves'], ['Which one gives us light in the day?', '☀️|sun', '🌧️|rain', '🪨|rock', '🌳|tree'], ['Which body part do you smell with?', '👃|nose', '👂|ear', '🖐️|hand', '🦶|foot'], ['Which body part do you hear with?', '👂|ear', '👃|nose', '👁️|eye', '👄|mouth'],
+    ['What falls from clouds?', '🌧️|rain', '🍎|apples', '🍃|leaves', '⭐|stars'], ['What does a caterpillar turn into?', '🦋|butterfly', '🐝|bee', '🐸|frog', '🐦|bird']],
+  [['What is ice when it melts?', 'water', 'steam', 'snow', 'sand'], ['Which part of a plant is underground?', 'roots', 'leaves', 'petals', 'fruit'], ['Which planet do we live on?', 'Earth', 'Mars', 'Venus', 'Saturn'], ['What does a tadpole turn into?', '🐸|frog', '🐟|fish', '🐍|snake', '🦆|duck'],
+    ['What pulls things down to the ground?', 'gravity', 'wind', 'light', 'sound'], ['Which one does a magnet pull?', 'iron nail', 'wood stick', 'plastic cup', 'paper'], ['How many legs does an insect have?', '6', '4', '8', '10'], ['Which organ pumps blood?', '❤️|heart', '🧠|brain', '🦴|bone', '👁️|eye'],
+    ['What is the closest star to Earth?', 'the Sun', 'the Moon', 'Mars', 'the North Star'], ['How many legs does a spider have?', '8', '6', '4', '10']],
+  [['What gas do plants take in?', 'carbon dioxide', 'oxygen', 'helium', 'hydrogen'], ['What is water vapor?', 'a gas', 'a solid', 'a liquid', 'a metal'], ['Which planet is the largest?', 'Jupiter', 'Earth', 'Mars', 'Mercury'], ['What is it called when water turns to gas?', 'evaporation', 'freezing', 'melting', 'erosion'],
+    ['How do plants make their food?', 'photosynthesis', 'digestion', 'gravity', 'erosion'], ['Which animal is a producer’s consumer?', '🐰|rabbit', '🌳|tree', '🌻|sunflower', '🌿|grass'], ['What do bees carry between flowers?', 'pollen', 'honey', 'water', 'seeds'], ['Which rock forms from cooled lava?', 'igneous', 'sedimentary', 'metamorphic', 'limestone'],
+    ['What causes day and night?', 'Earth spinning', 'the Moon', 'clouds', 'the seasons'], ['Which planet is closest to the Sun?', 'Mercury', 'Venus', 'Earth', 'Mars']]
+];
+SCI[3].splice(5, 1);
+const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+const TOPICS = {
+  count:  { s: 'math', n: 'Counting', make(l) { const a = l === 1 ? ri(1, 5) : l === 2 ? ri(5, 9) : ri(8, 12), e = pick(['🍎', '⭐', '🐟', '🎈', '🍓', '🐞']); return { q: a > 5 ? e.repeat(Math.ceil(a / 2)) + ' ' + e.repeat(Math.floor(a / 2)) : e.repeat(a), big: true, say: 'How many?', ok: [String(a)], no: nearNums(a, 3, 1), done: `${a}`, key: e + a }; } },
+  add:    { s: 'math', n: 'Adding', make(l) { const m = l === 1 ? 10 : l === 2 ? 20 : 100, t = ri(l === 1 ? 2 : l === 2 ? 8 : 25, m), a = ri(1, t - 1); return numQ(`${a} + ${t - a} = ?`, `${a} plus ${t - a}`, t); } },
+  sub:    { s: 'math', n: 'Taking away', make(l) { const m = l === 1 ? 10 : l === 2 ? 20 : 100, a = ri(l === 1 ? 2 : l === 2 ? 8 : 25, m), b = ri(1, a); return numQ(`${a} − ${b} = ?`, `${a} take away ${b}`, a - b); } },
+  times:  { s: 'math', n: 'Times tables', make(l) { const a = pick(l === 1 ? [2, 5, 10] : l === 2 ? [3, 4, 6] : [7, 8, 9, 12]), b = ri(2, l === 1 ? 10 : 12), [x, y] = Math.random() < .5 ? [a, b] : [b, a]; const Q = numQ(`${x} × ${y} = ?`, `${x} times ${y}`, a * b);
+    Q.no = shuffle([...new Set([a * (b + 1), a * (b - 1), a * b + 2, a * b - 1, (a + 1) * b])].filter(v => v > 0 && v !== a * b)).slice(0, 3).map(String); return Q; } },
+  div:    { s: 'math', n: 'Dividing', make(l) { const a = pick(l === 1 ? [2, 5, 10] : l === 2 ? [3, 4, 6] : [7, 8, 9, 12]), b = ri(2, 10); return numQ(`${a * b} ÷ ${a} = ?`, `${a * b} divided by ${a}`, b); } },
+  comp:   { s: 'math', n: 'Biggest and smallest', make(l) { const m = l === 1 ? 20 : l === 2 ? 100 : 1000, s = new Set(); if (l === 3) { const d = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]).slice(0, 3); for (const o of [[0, 1, 2], [0, 2, 1], [1, 0, 2], [2, 1, 0]]) s.add(+o.map(i => d[i]).join('')); } while (s.size < 4) s.add(ri(1, m));
+    const v = [...s].sort((a, b) => a - b), big = Math.random() < .5; return { q: big ? 'Pop the biggest number' : 'Pop the smallest number', say: big ? 'Pop the biggest number' : 'Pop the smallest number', ok: [String(big ? v[3] : v[0])], no: (big ? v.slice(0, 3) : v.slice(1)).map(String), key: v.join() + big }; } },
+  even:   { s: 'math', n: 'Even and odd', make(l) { const m = l === 1 ? 10 : l === 2 ? 50 : 999, e = new Set(), o = new Set(); while (e.size < 3) e.add(ri(1, Math.floor(m / 2)) * 2); while (o.size < 3) o.add(ri(0, Math.floor((m - 1) / 2)) * 2 + 1); const ev = Math.random() < .5;
+    const Q = multiQ(ev ? 'Pop all the even numbers' : 'Pop all the odd numbers', [...(ev ? e : o)].map(String), [...(ev ? o : e)].map(String)); Q.key = [...e, ...o].join() + ev; return Q; } },
+  place:  { s: 'math', n: 'Place value', make(l) { if (l === 3) { const d = shuffle([1, 2, 3, 4, 5, 6, 7, 8, 9]).slice(0, 4), i = ri(0, 3), n = d.join(''), f = v => v.toLocaleString('en-US'), val = k => d[i] * 10 ** k; return { q: `What is the ${d[i]} worth in ${f(+n)}?`, say: `What is the ${d[i]} worth in ${n}?`, ok: [f(val(3 - i))], no: [0, 1, 2, 3].filter(k => k !== 3 - i).map(k => f(val(k))) }; }
+    const h = l === 2 ? ri(1, 9) : 0, t = ri(1, 9), o = ri(1, 9), a = h * 100 + t * 10 + o, q = `${h ? `${h} hundred${h > 1 ? 's' : ''}, ` : ''}${t} ten${t > 1 ? 's' : ''} and ${o} one${o > 1 ? 's' : ''}`; const Q = numQ(q, q, a);
+    Q.no = shuffle([...new Set(h ? [h * 100 + o * 10 + t, t * 100 + h * 10 + o, a + 100, a + 10, h * 10 + t] : [o * 10 + t, t + o, a + 10, a + 1, t * 100 + o])].filter(v => v !== a)).slice(0, 3).map(String); return Q; } },
+  letters:{ s: 'read', n: 'Letters', make(l) { const i = ri(0, 25); if (l === 1) { const bad = shuffle(ABC.filter(c => c !== ABC[i])).slice(0, 3); return { q: `Find the small letter for ${ABC[i]}`, say: `Find the small letter ${ABC[i]}`, ok: [ABC[i].toLowerCase()], no: bad.map(c => c.toLowerCase()) }; }
+    if (l === 2) { const Q = multiQ('Pop all the vowels', ['A', 'E', 'I', 'O', 'U'], ABC.filter(c => !'AEIOUYW'.includes(c))); Q.key = Q.ok.join() + Q.no.join(); return Q; }
+    const j = ri(0, 24), after = Math.random() < .5, q = after ? ABC[j] : ABC[j + 1], a = after ? ABC[j + 1] : ABC[j], text = `What letter comes ${after ? 'after' : 'before'} ${q}?`; return { q: text, say: text, ok: [a], no: shuffle(ABC.filter((c, k) => c !== a && c !== q && Math.abs(k - j) < 6)).slice(0, 3) }; } },
+  starts: { s: 'read', n: 'First sounds', make(l) { const L = pick(Object.keys(PICS)), others = shuffle(Object.keys(PICS).filter(k => k !== L)), q = `What starts with ${L}?`; if (l < 3) return { q, say: q, ok: [pick(PICS[L])], no: others.slice(0, l === 1 ? 2 : 3).map(k => pick(PICS[k])) };
+    const Q = multiQ(`Pop everything that starts with ${L}`, PICS[L], others.slice(0, 3).map(k => pick(PICS[k])), 3, 3); return Q; } },
+  rhyme:  { s: 'read', n: 'Rhyming', make(l) { const G = pick(RHYMES), [w, a, b] = shuffle(G), bad = shuffle(RHYMES.filter(r => r !== G)).map(r => pick(r)); if (l === 3 && b) return { q: `Pop all the words that rhyme with ${w}`, say: `Pop all the words that rhyme with ${w}`, ok: [a, b], no: bad.slice(0, 3) };
+    return { q: `What rhymes with ${w}?`, say: `What rhymes with ${w}?`, ok: [a], no: bad.slice(0, l === 1 ? 2 : 3) }; } },
+  words:  { s: 'read', n: 'Word meanings', make(l) { const [w, a, ...bad] = pick(l === 1 ? OPP1 : l === 2 ? OPP2 : SAME3), q = l === 3 ? `What means the same as ${w}?` : `What is the opposite of ${w}?`; return { q, say: q, ok: [a], no: bad }; } },
+  living: { s: 'sci', n: 'Living things', make(l) { const Q = l === 1 ? multiQ('Pop all the living things', ['🐶|dog', '🌳|tree', '🐟|fish', '🌻|flower', '🐦|bird', '🐞|ladybug'], ['🪨|rock', '🚗|car', '🪑|chair', '⚽|ball', '☁️|cloud', '🥄|spoon'])
+    : l === 2 ? multiQ('Pop all the animals that lay eggs', ['🐔|chicken', '🐢|turtle', '🐸|frog', '🐧|penguin', '🦆|duck', '🦉|owl'], ['🐶|dog', '🐱|cat', '🐴|horse', '🦁|lion', '🐵|monkey', '🐘|elephant'])
+    : multiQ('Pop all the mammals', ['🐳|whale', '🦇|bat', '🐬|dolphin', '🦁|lion', '🐵|monkey', '🐘|elephant'], ['🦈|shark', '🐧|penguin', '🐸|frog', '🦎|lizard', '🦅|eagle', '🐙|octopus']); Q.key = Q.ok.join() + Q.no.join(); return Q; } },
+  facts:  { s: 'sci', n: 'Science facts', make: l => listQ(SCI[l]) }
+};
+const SUBJECTS = [['math', 'Math'], ['read', 'Reading'], ['sci', 'Science'], ['my', 'My questions']];
+const esc = t => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+/* the teacher's own question sets, saved on this device: [{ id, name, qs: [{ q, a, w: [] }] }] */
+const mySets = {
+  all() { try { const s = JSON.parse(store.get('q_sets', '[]')); return Array.isArray(s) ? s : []; } catch (e) { return []; } },
+  save(s) { store.set('q_sets', JSON.stringify(s)); },
+  // a question with no wrong answers typed borrows the right answers of the other questions (good for vocabulary lists)
+  question(set, i) {
+    const x = set.qs[i], same = v => v.trim().toLowerCase() === x.a.trim().toLowerCase();
+    let no = (x.w || []).filter(v => v.trim() && !same(v));
+    if (!no.length) no = shuffle([...new Set(set.qs.map(y => y.a.trim()))].filter(v => !same(v))).slice(0, 3);
+    return { q: x.q, say: x.q, ok: [x.a], no, key: x.q };
+  },
+  // one per line: question, right answer, wrong answers. Tabs (from a spreadsheet) win, then semicolons, then commas
+  parse(txt) {
+    return txt.split(/\r?\n/).map(l => { const sep = l.includes('\t') ? '\t' : l.includes(';') ? ';' : ','; const [q, a, ...w] = l.split(sep).map(s => s.trim()); return q && a ? { q: q.slice(0, 120), a: a.slice(0, 40), w: w.filter(Boolean).slice(0, 3).map(s => s.slice(0, 40)) } : null; }).filter(Boolean);
+  },
+  problem(set) {
+    const ok = set.qs.filter(x => x.q.trim() && x.a.trim());
+    if (!ok.length) return 'Add at least one question with a right answer.';
+    if (ok.some(x => !(x.w || []).some(v => v.trim())) && new Set(ok.map(x => x.a.trim().toLowerCase())).size < 2) return 'Add a wrong answer, or another question with a different answer.';
+    return '';
+  }
+};
+function openQuestionEditor(id, onDone) {
+  const ed = $('#qEd'), sets = mySets.all().map(s => ({ ...s, qs: s.qs.map(x => ({ q: x.q, a: x.a, w: [...(x.w || [])] })) }));
+  let set = sets.find(s => s.id === id);
+  const fresh = () => { const s = { id: Date.now().toString(36), name: sets.length ? `My questions ${sets.length + 1}` : 'My questions', qs: [{ q: '', a: '', w: [] }, { q: '', a: '', w: [] }, { q: '', a: '', w: [] }] }; sets.push(s); return s; };
+  if (!set) set = sets[0] || fresh();
+  const shut = () => { ed.classList.remove('on'); ed.innerHTML = ''; onDone(null); };
+  const read = () => {
+    const nm = ed.querySelector('.qName'); if (!nm) return;
+    set.name = nm.value.trim() || 'My questions';
+    set.qs = [...ed.querySelectorAll('.qRow')].map(r => { const v = [...r.querySelectorAll('input')].map(i => i.value); return { q: v[0], a: v[1], w: v.slice(2) }; });
+  };
+  const say_ = m => { ed.querySelector('.qMsg').textContent = m; };
+  const row = x => `<div class="qRow"><input class="qq" maxlength="120" placeholder="Question" aria-label="Question" value="${esc(x.q)}"><input class="qa" maxlength="40" placeholder="Right answer" aria-label="Right answer" value="${esc(x.a)}">${[0, 1, 2].map(i => `<input maxlength="40" placeholder="Wrong answer" aria-label="Wrong answer" value="${esc((x.w || [])[i] || '')}">`).join('')}<button class="qDel" aria-label="Remove question">×</button></div>`;
+  const paint = () => {
+    ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My questions"><div class="qHead"><h2>My questions</h2><button class="ib qX" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+      <div class="qSets">${sets.map(s => `<button class="chip${s === set ? ' on' : ''}" data-set="${esc(s.id)}">${esc(s.name)}</button>`).join('')}<button class="chip" data-new="1">+ New set</button></div>
+      <label class="qLab">Set name <input class="qName" maxlength="40" value="${esc(set.name)}"></label>
+      <p class="qHelp">Leave the wrong answers blank and the game will use answers from your other questions.</p>
+      <div class="qRows">${set.qs.map(row).join('')}</div>
+      <div class="qBtns"><button class="chip solo qAdd">+ Add a question</button><button class="chip solo qPaste">Paste a list</button></div>
+      <div class="qPasteBox"><textarea rows="5" aria-label="Paste a list" placeholder="Capital of France, Paris, Rome, Madrid&#10;Capital of Japan, Tokyo"></textarea><div class="qHelp">One question on each line: question, right answer, then wrong answers. You can paste straight from a spreadsheet.</div><button class="chip solo qIn">Add these questions</button></div>
+      <div class="qFoot"><button class="chip qKill">Delete this set</button><span class="qMsg" role="status"></span><button class="chip on qSave">Save and play</button></div></div>`;
+  };
+  paint(); ed.classList.add('on');
+  ed.onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    if (!b.classList.contains('qKill')) { const k = ed.querySelector('.qKill'); k.textContent = 'Delete this set'; delete k.dataset.sure; }
+    if (b.classList.contains('qX')) return shut();
+    if (b.dataset.set) { read(); set = sets.find(s => s.id === b.dataset.set); return paint(); }
+    if (b.dataset.new) { read(); set = fresh(); return paint(); }
+    if (b.classList.contains('qAdd')) { read(); set.qs.push({ q: '', a: '', w: [] }); paint(); const R = ed.querySelectorAll('.qq'); R[R.length - 1].focus(); return; }
+    if (b.classList.contains('qDel')) { b.closest('.qRow').remove(); return; }
+    if (b.classList.contains('qPaste')) { ed.querySelector('.qPasteBox').classList.toggle('on'); return; }
+    if (b.classList.contains('qIn')) {
+      const got = mySets.parse(ed.querySelector('textarea').value); if (!got.length) return say_('Each line needs a question and an answer.');
+      read(); set.qs = set.qs.filter(x => x.q.trim() || x.a.trim()).concat(got); paint(); return say_(`Added ${got.length} question${got.length > 1 ? 's' : ''}.`);
+    }
+    if (b.classList.contains('qKill')) {
+      if (!b.dataset.sure) { b.dataset.sure = '1'; b.textContent = 'Tap again to delete'; return; }
+      sets.splice(sets.indexOf(set), 1); mySets.save(sets.filter(s => !mySets.problem(s))); set = sets[0] || fresh(); paint(); return say_('Set deleted.');
+    }
+    if (b.classList.contains('qSave')) {
+      read(); const p = mySets.problem(set); if (p) return say_(p);
+      for (const s of sets) s.qs = s.qs.filter(x => x.q.trim() && x.a.trim());
+      mySets.save(sets.filter(s => !mySets.problem(s)));
+      ed.classList.remove('on'); ed.innerHTML = ''; onDone(set.id);
+    }
+  };
+}
+
+/* ---------- Pop the Answer ----------
+   A question at the top, answers in big bubbles. Hold a hand in a bubble for a moment to pop it (so a passing arm never
+   answers by accident). Wrong ones drift off and the class tries again. Every 5 right answers earns a bubble party. */
+const PA_HUES = [196, 268, 320, 160, 40, 226];
+const PA_SIDE = { L: { hue: 196, n: 'Blue team' }, R: { hue: 28, n: 'Orange team' } };
+EXP.pop = {
+  title: 'Pop the Answer',
+  subj: store.get('pa_subj', 'math'), topic: store.get('pa_topic', 'add'), level: store.get('pa_level', 'auto'), play: store.get('pa_play', 'all'), round: store.get('pa_round', '10'), read: store.get('pa_read', 'on'), setId: store.get('pa_set', ''),
+  start() { this.lv = 1; this.paused = false; this.newGame(); this.controls(); },
+  stop() { $('#qEd').classList.remove('on'); $('#qEd').innerHTML = ''; this.paused = false; },
+  resize() { if (this.b) this.place(); },
+  mySet() { const s = mySets.all(); return s.find(x => x.id === this.setId) || s[0]; },
+  newGame() {
+    this.phase = 'ready'; this.pt = 3.2; this.b = []; this.Q = null; this.n = 0; this.score = 0; this.streak = 0; this.bestStreak = 0; this.right = 0; this.firsts = 0; this.bonus = 0; this.missed = new Map(); this.redo = []; this.recent = []; this.deck = [];
+    this.team = { L: 0, R: 0 }; this.goodRun = 0; this.badRun = 0; this.lv = this.level === 'auto' ? 1 : +this.level; this.shown = 0;
+  },
+  edit() {
+    this.paused = true;
+    openQuestionEditor(this.setId, id => { this.paused = false; if (id) { this.setId = id; store.set('pa_set', id); this.subj = 'my'; store.set('pa_subj', 'my'); } this.newGame(); this.controls(); });
+  },
+  controls() {
+    const L = [{ label: 'Subject', opts: SUBJECTS, val: this.subj, set: v => {
+      this.subj = v; store.set('pa_subj', v);
+      if (v === 'my') { if (!this.mySet()) { toggleOpts(false); return this.edit(); } }
+      else if (TOPICS[this.topic].s !== v) { this.topic = Object.keys(TOPICS).find(k => TOPICS[k].s === v); store.set('pa_topic', this.topic); }
+      this.newGame(); this.controls(); toggleOpts(true);
+    } }];
+    if (this.subj === 'my') {
+      const sets = mySets.all(); if (sets.length) L.push({ label: 'Question set', opts: sets.map(s => [esc(s.id), esc(s.name)]), val: (this.mySet() || {}).id, set: v => { this.setId = v; store.set('pa_set', v); this.newGame(); } });
+    } else {
+      L.push({ label: 'Topic', opts: Object.entries(TOPICS).filter(([, T]) => T.s === this.subj).map(([k, T]) => [k, T.n]), val: this.topic, set: v => { this.topic = v; store.set('pa_topic', v); this.newGame(); } });
+      L.push({ label: 'Level', opts: [['auto', 'Adjusts itself'], ['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('pa_level', v); this.newGame(); } });
+    }
+    L.push({ label: 'Play', opts: [['all', 'Together'], ['teams', 'Two teams']], val: this.play, set: v => { this.play = v; store.set('pa_play', v); this.newGame(); } },
+      { label: 'Round', opts: [['10', '10 questions'], ['20', '20 questions'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('pa_round', v); this.newGame(); } },
+      { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('pa_read', v); } },
+      { button: '✏️ My questions', on: () => this.edit() }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } });
+    setControls(L);
+  },
+  makeQ() {
+    if (this.redo.length && this.redo[0].at <= this.n) return { ...this.redo.shift().Q, again: true };   // a missed one comes back a little later
+    if (this.subj === 'my') {
+      const s = this.mySet(); if (!s) return null;
+      if (!this.deck.length) this.deck = shuffle(s.qs.map((_, i) => i));
+      return mySets.question(s, this.deck.shift());
+    }
+    let q; for (let k = 0; k < 25; k++) { q = TOPICS[this.topic].make(this.lv); q.key = q.key || q.q + q.ok; if (!this.recent.includes(q.key)) break; }
+    this.recent.push(q.key); if (this.recent.length > 7) this.recent.shift();
+    return q;
+  },
+  next() {
+    const Q = this.makeQ(); if (!Q) { this.subj = 'math'; return this.newGame(); }
+    this.Q = Q; this.n++; this.qT = 0; this.doneT = 0; this.phase = 'ask'; this.tries = 0; this.winner = null; this.b = []; this.wait = {};
+    const sides = this.play === 'teams' ? ['L', 'R'] : [null];
+    for (const side of sides) {
+      const ans = shuffle([...Q.ok.slice(0, side ? 2 : 4).map(a => ({ a, ok: true })), ...Q.no.slice(0, side ? 2 : 4).map(a => ({ a, ok: false }))]), hues = shuffle(PA_HUES);
+      ans.forEach((x, i) => this.b.push({ label: x.a, ok: x.ok, side, i, n: ans.length, hue: side ? PA_SIDE[side].hue + (i % 2 ? 14 : -6) : hues[i % 6], st: 'up', t: 0, hold: 0, by: null, block: new Set(), ph: rand(0, TAU), shake: 0 }));
+    }
+    this.baseY = this.reachY(); this.place(); this.b.forEach(b => { b.x = b.tx; b.y = H + b.r * (1.2 + b.i * .25); });
+    if (this.read === 'on') say(Q.say, { rate: .95 });
+    sfx.whoosh();
+  },
+  // bubbles sit about shoulder to head height for whoever is playing, so small or far-away children can reach
+  reachY() {
+    const k = people.filter(p => !p.touch && !p.lost && p.pts); if (!k.length) return .52;
+    return clamp(k.reduce((a, p) => a + p.cy - p.sc * .35, 0) / k.length / H, .46, .62);
+  },
+  place() {
+    for (const b of this.b) {
+      const x0 = b.side === 'R' ? W * .53 : b.side === 'L' ? W * .03 : W * .05, w = b.side ? W * .44 : W * .9, cell = w / b.n;
+      b.r = Math.min(H * (b.n > 4 ? .092 : .108), cell * .47); b.tx = x0 + cell * (b.i + .5); b.ty = H * this.baseY + (b.i % 2 ? 1 : -1) * H * (b.n > 3 ? .05 : .03);
+    }
+  },
+  answer(b) {
+    b.st = 'pop'; const Q = this.Q, side = b.side;
+    if (!b.ok) {
+      this.tries++; this.wait[side || 'all'] = side ? 1.4 : .6; b.st = 'off'; b.vy = -H * .02; this.streak = 0;
+      tone(220, .16, { type: 'sine', vol: .12, to: 165 }); tone(165, .2, { type: 'sine', vol: .1, at: .12 });
+      floats.push({ t: side ? 'Nope!' : 'Try again!', x: b.x, y: b.y - b.r * 1.2, hue: 28, size: H * .045, life: 1.1, max: 1.1, light: 74, edge: 'rgba(20,12,40,.7)' });
+      if (!Q.missed) { Q.missed = true; Q.pickedWrong = b.label.split('|').pop(); this.missed.set(Q.q, Q.ok.map(a => a.split('|').pop()).join(', ')); }
+      // only one left on a side means nothing more to choose: in a team game that side waits
+      return;
+    }
+    sfx.pop(1.3); burst(b.x, b.y, b.hue, 40, H * .7, H * .018, .9, H * .5, 30); ring(b.x, b.y, b.hue, b.r * .7, b.r * 2.6, .5, H * .012);
+    const left = this.b.some(o => o.ok && o.st === 'up' && o.side === side);
+    if (left) { tone(660, .14, { type: 'triangle', vol: .12 }); return; }
+    // question finished
+    this.phase = 'won'; this.doneT = 0; this.right++; this.winner = side;
+    const first = !Q.missed; if (first) this.firsts++;
+    if (side) this.team[side]++; this.score++;
+    this.streak = first ? this.streak + 1 : 0; this.bestStreak = Math.max(this.bestStreak, this.streak);
+    const f = 523 * 2 ** (Math.min(this.streak, 8) * 2 / 12); [0, 4, 7].forEach((s, i) => tone(f * 2 ** (s / 12), .24, { type: 'triangle', vol: .12, at: i * .07 }));
+    if (side) floats.push({ t: '+1', x: b.x, y: b.y - b.r, hue: PA_SIDE[side].hue, size: H * .09, life: 1.2, max: 1.2, light: 74, edge: 'rgba(10,20,50,.7)' });
+    else floats.push({ t: this.streak >= 3 ? `${this.streak} in a row!` : pick(['Yes!', 'Got it!', 'Nice!', 'You did it!']), x: clamp(b.x, W * .15, W * .85), y: b.y - b.r * .4, hue: this.streak >= 3 ? 48 : 135, size: H * .07, life: 1.3, max: 1.3, light: 72, edge: 'rgba(10,20,50,.7)' });
+    if (this.streak >= 3) { sfx.gold(); for (let i = 0; i < 3; i++) burst(W * (.25 + i * .25), H * .3, 40 + i * 20, 16, H * .5, H * .014, 1, H * .5, 30); }
+    for (const o of this.b) if (o.st === 'up') { o.st = 'off'; o.vy = -H * .05; }
+    if (Q.missed && !Q.again && this.subj !== 'my') this.redo.push({ Q: { ...Q, missed: false, pickedWrong: undefined }, at: this.n + 2 });
+    learnLog({ game: 'pop', subject: this.subj, topic: this.subj === 'my' ? 'set:' + ((this.mySet() || {}).name || '') : this.topic, level: this.subj === 'my' ? null : this.lv, q: Q.q, right: first, wrong: Q.pickedWrong || null, sec: +this.qT.toFixed(1), mode: this.play });
+    if (this.level === 'auto' && this.subj !== 'my') {
+      if (first) { this.goodRun++; this.badRun = 0; if (this.goodRun >= 4 && this.lv < 3) { this.lv++; this.goodRun = 0; this.levelUp = 1.8; } }
+      else { this.badRun++; this.goodRun = 0; if (this.badRun >= 2 && this.lv > 1) { this.lv--; this.badRun = 0; } }
+    }
+  },
+  finish() {
+    this.phase = 'end'; this.pt = 0; this.b = []; this.Q = null; sfx.fanfare(); this.again = { hold: 0, block: new Set() };
+    for (let i = 0; i < 7; i++) burst(W * (.1 + i * .13), H * .2, i * 50, 18, H * .6, H * .016, 1.5, H * .8, 30);
+    if (this.play === 'all' && this.read === 'on') say('Great job!');
+  },
+  // hold a hand inside for a moment. A hand already there when the bubble arrives has to leave first
+  dwell(o, x, y, r, hands, ready, need, dt, tapOK = ready) {
+    let on = false;
+    for (const k of [...o.block]) if (String(k).startsWith('touch') && !hands.some(h => h.key === k)) o.block.delete(k);
+    for (const h of hands) {
+      const d = Math.hypot(h.x - x, h.y - y), inn = d < r + h.r * .4;
+      if (!inn) { o.block.delete(h.key); continue; }
+      if (h.p.touch) { if (!tapOK) o.block.add(h.key); else if (!o.block.has(h.key)) return true; continue; }
+      if (!ready) { o.block.add(h.key); continue; }
+      if (!o.block.has(h.key)) on = true;
+    }
+    o.hold = on ? o.hold + dt : Math.max(0, o.hold - dt * 2.5);
+    return o.hold >= need;
+  },
+  update(dt, t) {
+    if (this.paused) return;
+    const hands = allHands(), len = +this.round; this.shown += (this.score - this.shown) * Math.min(1, dt * 10); this.levelUp = Math.max(0, (this.levelUp || 0) - dt);
+    if (this.phase === 'ready') { const a = Math.ceil(this.pt); this.pt -= dt; if (Math.ceil(this.pt) !== a && this.pt > 0) sfx.tick(); if (this.pt <= 0) { sfx.go(); this.next(); } return; }
+    if (this.phase === 'end') { this.pt += dt; if (this.dwell(this.again, W * .84, H * .52, H * .11, hands, this.pt > 1.5, .8, dt)) { sfx.pop(1.4); burst(W * .84, H * .52, 135, 40, H * .7, H * .018, .9, H * .5, 30); this.newGame(); } return; }
+    if (this.phase === 'party') { this.party(dt, t, hands); return; }
+    this.qT += dt;
+    const ready = this.phase === 'ask' && this.qT > 1.1;
+    for (const k in this.wait) this.wait[k] -= dt;   // a short wait after a wrong answer, so guessing everything isn't the fastest way
+    for (let i = this.b.length - 1; i >= 0; i--) {
+      const b = this.b[i]; b.t += dt;
+      if (b.st === 'pop') { this.b.splice(i, 1); continue; }
+      if (b.st === 'off') { b.vy -= H * .9 * dt; b.y += b.vy * dt; if (b.y < -b.r * 1.5) this.b.splice(i, 1); continue; }
+      const k = 1 - Math.exp(-dt * 4.5);
+      b.x = lerp(b.x, b.tx + Math.sin(t * .7 + b.ph) * H * .012, k); b.y = lerp(b.y, b.ty + Math.sin(t * 1.1 + b.ph * 2) * H * .014, k);
+      const mine = b.side ? hands.filter(h => (h.p.touch ? h.x : h.p.cx) < W / 2 === (b.side === 'L')) : hands;
+      if (this.phase === 'ask' && !(this.wait[b.side || 'all'] > 0) && this.dwell(b, b.x, b.y, b.r, mine, ready, .38, dt, this.qT > .55)) this.answer(b);
+    }
+    if (this.phase === 'won') {
+      this.doneT += dt;
+      if (this.doneT > 1.7) {
+        if (len && this.n >= len) return this.finish();
+        if (this.play === 'all' && this.right % 5 === 0) { this.phase = 'party'; this.pt = 7; this.b = []; this.spawn = 0; sfx.gold(); if (this.read === 'on') say('Bubble party!'); return; }
+        this.next();
+      }
+    } else if (this.phase === 'ask' && this.play === 'teams' && !this.b.some(b => b.ok && b.st === 'up')) this.next();
+  },
+  // the reward: seven seconds of bubbles to swipe at, as fast as you like
+  party(dt, t, hands) {
+    this.pt -= dt; this.spawn -= dt;
+    if (this.pt > 1 && this.spawn <= 0) { const r = H * rand(.04, .075); this.b.push({ x: rand(W * .05, W * .95), y: H + r, r, vy: -H * rand(.28, .46), t: 0, ph: rand(0, TAU), hue: pick(PA_HUES), gold: Math.random() < .15 }); this.spawn = .075; }
+    for (let i = this.b.length - 1; i >= 0; i--) {
+      const b = this.b[i]; b.t += dt; b.y += b.vy * dt; b.x += Math.sin(b.t * 2 + b.ph) * H * .05 * dt;
+      if (hands.some(h => Math.hypot(h.x - b.x, h.y - b.y) < b.r + h.r * .9)) { this.bonus++; sfx.pop(b.r / (H * .065)); if (b.gold) sfx.gold(); burst(b.x, b.y, b.gold ? 45 : b.hue, b.gold ? 30 : 14, H * .5, H * .014, .6, H * .6, 20); ring(b.x, b.y, b.hue, b.r * .7, b.r * 2, .35, H * .007); this.b.splice(i, 1); continue; }
+      if (b.y < -b.r * 1.5) this.b.splice(i, 1);
+    }
+    if (this.pt <= 0) this.next();
+  },
+  // biggest size that fits the words in a box, over one to three lines
+  fit(txt, maxW, maxH, maxS) {
+    const key = txt + '|' + Math.round(maxW) + '|' + Math.round(maxH); this.fits = this.fits || new Map(); if (this.fits.has(key)) return this.fits.get(key);
+    const words = txt.split(/\s+/); let best = { size: 0, lines: [txt] };
+    const ms = s => { g.font = `700 100px ${FONT}`; return g.measureText(s).width / 100; };
+    const tryLines = L => { const w = Math.max(...L.map(ms)), size = Math.min(maxS, maxW / w, maxH / (L.length * 1.12)); if (size > best.size * 1.06) best = { size, lines: L }; };
+    for (let n = 1; n <= Math.min(3, words.length); n++) {
+      if (n === 1) { tryLines([txt]); continue; }
+      // break as evenly as possible
+      const target = txt.length / n, L = ['']; for (const w of words) { const c = L[L.length - 1]; if (c && c.length + w.length / 2 > target && L.length < n) L.push(w); else L[L.length - 1] = c ? c + ' ' + w : w; } tryLines(L);
+    }
+    if (this.fits.size > 300) this.fits.clear();
+    if (document.fonts ? document.fonts.check('700 20px Fredoka') : true) this.fits.set(key, best); return best;
+  },
+  words(txt, x, y, maxW, maxH, maxS, opts) { const f = this.fit(txt, maxW, maxH, maxS); f.lines.forEach((l, i) => text(l, x, y + (i - (f.lines.length - 1) / 2) * f.size * 1.12, f.size, opts)); return f.size; },
+  drawBubble(b, t) {
+    const pulse = this.phase === 'ask' && b.ok && this.tries >= 2 && !b.side ? .06 * (1 + Math.sin(t * 7)) : 0;   // after two misses, a gentle nudge
+    const rr = b.r * (1 + .02 * Math.sin(t * 3 + b.ph) + pulse + .12 * clamp(b.hold / .38, 0, 1)), fade = b.st === 'off' ? .45 : 1;
+    g.globalAlpha = fade; g.drawImage(bubbleSprite(((b.hue % 360) + 360) % 360, false), b.x - rr, b.y - rr, rr * 2, rr * 2);
+    g.fillStyle = `rgba(8,14,44,${.34 * fade})`; g.globalAlpha = 1; g.beginPath(); g.arc(b.x, b.y, rr * .86, 0, TAU); g.fill();
+    const [e, w] = b.label.includes('|') ? b.label.split('|') : [null, b.label], o = { color: '#ffffff', alpha: fade, edge: 'rgba(8,14,44,.75)' };
+    if (e) { text(e, b.x, b.y - rr * .2, rr * .9, { alpha: fade }); this.words(w, b.x, b.y + rr * .52, b.r * 1.3, b.r * .4, b.r * .38, o); }
+    else this.words(w, b.x, b.y, b.r * 1.5, b.r * 1.15, b.r * .8, o);
+    if (b.hold > .02 && b.st === 'up') { g.lineCap = 'round'; g.lineWidth = H * .011; g.strokeStyle = '#ffffff'; g.globalAlpha = .95; g.beginPath(); g.arc(b.x, b.y, rr * 1.05, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(b.hold / .38, 0, 1)); g.stroke(); g.globalAlpha = 1; }
+  },
+  draw(t) {
+    const teams = this.play === 'teams', edge = 'rgba(10,20,50,.7)';
+    if (teams && this.phase !== 'end') { g.strokeStyle = 'rgba(200,225,255,.35)'; g.lineWidth = Math.max(2, H * .004); g.setLineDash([H * .02, H * .02]); g.beginPath(); g.moveTo(W / 2, H * .33); g.lineTo(W / 2, H * .88); g.stroke(); g.setLineDash([]); }
+    for (const p of people) { const hue = teams ? PA_SIDE[p.cx < W / 2 ? 'L' : 'R'].hue : p.hue; drawBody(p, .45, hue); drawHands(p, 1, hue); }
+    if (this.phase === 'party') {
+      for (const b of this.b) { g.globalAlpha = 1; g.drawImage(bubbleSprite(b.hue, b.gold), b.x - b.r, b.y - b.r, b.r * 2, b.r * 2); }
+      text('Bubble party!', W / 2, H * .2, H * .09 * (1 + .04 * Math.sin(t * 8)), { color: '#ffe08a', edge }); text(`${this.bonus} popped`, W / 2, H * .29, H * .04, { weight: 600, edge }); return;
+    }
+    for (const b of this.b) this.drawBubble(b, t);
+    if (this.phase === 'ready') {
+      const n = Math.ceil(this.pt), my = this.mySet();
+      text(this.subj === 'my' ? (my ? my.name : 'My questions') : TOPICS[this.topic].n, W / 2, H * .3, H * .085, { edge });
+      text(String(Math.max(1, Math.min(3, n))), W / 2, H * .5, H * .17, { alpha: .55 + .45 * (this.pt % 1), edge });
+      text(teams ? 'Two teams, one question. First to pop the answer scores!' : camOK ? 'Hold your hand in a bubble to pop it, or tap it on the board.' : 'Tap the right bubble to pop it.', W / 2, H * .88, H * .034, { weight: 600, edge }); return;
+    }
+    if (this.phase === 'end') return this.drawEnd(t);
+    // the question on a glass card
+    const Q = this.Q; if (!Q) return;
+    const won = this.phase === 'won', a = Q.ok.map(x => x.split('|').pop()).join(', ');
+    const line = won && Q.q.includes('= ?') ? Q.q.replace('?', a) : won && Q.big ? `${Q.q}` : Q.q;
+    const maxW = W * .62, f = this.fit(line, maxW, H * .15, H * .1); g.font = `700 ${f.size}px ${FONT}`;
+    const bw = Math.max(H * .4, Math.max(...f.lines.map(l => g.measureText(l).width)) + H * .09), pop = smEase(Math.min(1, this.qT / .35)), bh = H * .18, cy = H * .215;
+    g.globalAlpha = 1; g.fillStyle = won ? 'rgba(14,70,48,.82)' : 'rgba(12,18,52,.82)'; g.strokeStyle = won ? 'rgba(140,255,180,.7)' : 'rgba(150,200,255,.4)'; g.lineWidth = Math.max(2, H * .003);
+    g.beginPath(); g.roundRect(W / 2 - bw / 2 * pop, cy - bh / 2, bw * pop, bh, H * .04); g.fill(); g.stroke();
+    if (pop > .6) f.lines.forEach((l, i) => text(l, W / 2, cy + (i - (f.lines.length - 1) / 2) * f.size * 1.12, f.size, { color: '#ffffff' }));
+    if (won && !Q.q.includes('= ?')) text(a, W / 2, cy + bh / 2 + H * .05, H * .052, { color: '#8dffb0', edge });
+    else if (Q.ok.length > 1) { const left = this.b.filter(b => b.ok && b.st === 'up' && b.side !== 'R').length; if (!teams) text(`${left} to find`, W / 2, cy + bh / 2 + H * .035, H * .03, { weight: 600, color: '#ffe08a', edge }); }
+    if (this.levelUp > 0) text('Level up!', W / 2, H * .9, H * .06, { color: '#ffe08a', alpha: Math.min(1, this.levelUp * 2), edge });
+    // scores
+    if (teams) for (const s of ['L', 'R']) { const x = s === 'L' ? W * .08 : W * .92; text(String(this.team[s]), x, H * .2, H * .12, { color: `hsl(${PA_SIDE[s].hue},100%,74%)`, edge }); text(PA_SIDE[s].n, x, H * .285, H * .027, { weight: 600, edge }); }
+    else { text(String(Math.round(this.shown)), W * .06, H * .2, H * .08, { align: 'left' }); text('right', W * .06, H * .255, H * .026, { weight: 500, color: '#d6e2ff', align: 'left' }); if (this.streak >= 2) text(`🔥 ${this.streak}`, W * .94, H * .2, H * .06, { align: 'right' }); }
+    if (+this.round) text(`${this.n} of ${this.round}`, teams ? W / 2 : W * .06, teams ? H * .87 : H * .3, H * .026, { weight: 600, color: '#ffe08a', align: teams ? 'center' : 'left' });
+  },
+  drawEnd(t) {
+    const a = Math.min(1, this.pt * 3), edge = 'rgba(10,20,50,.7)', teams = this.play === 'teams';
+    if (teams) {
+      const w = this.team.L === this.team.R ? null : this.team.L > this.team.R ? 'L' : 'R';
+      text(w ? `${PA_SIDE[w].n} wins!` : 'It’s a tie!', W / 2, H * .22, H * .1, { color: w ? `hsl(${PA_SIDE[w].hue},100%,74%)` : '#ffe08a', alpha: a, edge }); text(`${this.team.L} to ${this.team.R}`, W / 2, H * .34, H * .08, { alpha: a, edge });
+    } else {
+      text('Great thinking!', W / 2, H * .2, H * .09, { color: '#ffe08a', alpha: a, edge });
+      text(`${this.firsts} of ${this.n} right the first time`, W / 2, H * .31, H * .055, { alpha: a, edge });
+      text(`Best streak ${this.bestStreak}${this.bonus ? `   Party bubbles ${this.bonus}` : ''}`, W / 2, H * .385, H * .034, { weight: 600, color: '#d6e2ff', alpha: a, edge });
+    }
+    const M = [...this.missed].slice(0, 3);
+    if (M.length && this.pt > .6) { text('Worth another look', W / 2, H * .46, H * .03, { weight: 600, color: '#8fd2ff', edge }); M.forEach(([q, an], i) => { const s = q.includes('= ?') ? q.replace('?', an) : `${q}  ${an}`, f = this.fit(s, W * .7, H * .045, H * .036); text(f.lines.join(' '), W / 2, H * (.51 + i * .05), Math.min(f.size, H * .036), { weight: 600, edge }); }); }
+    if (this.pt > 1) {
+      const R = H * .11 * smEase(Math.min(1, (this.pt - 1) * 2)), x = W * .84, y = H * .52; g.globalAlpha = 1; g.drawImage(bubbleSprite(140, false), x - R, y - R, R * 2, R * 2);
+      g.fillStyle = 'rgba(8,14,44,.34)'; g.beginPath(); g.arc(x, y, R * .86, 0, TAU); g.fill(); if (R > H * .05) this.words('Play again', x, y, R * 1.4, R * 1.1, R * .5, { edge });
+      if (this.again.hold > .02) { g.lineCap = 'round'; g.lineWidth = H * .011; g.strokeStyle = '#fff'; g.beginPath(); g.arc(x, y, R * 1.06, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(this.again.hold / .8, 0, 1)); g.stroke(); }
+    }
+  }
+};
+
 /* =========================================================
    APP SHELL
    ========================================================= */
 const CARDS = [
-  { id: 'xmas', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
-  { id: 'silly', name: 'Silly Me', desc: 'Googly eyes, floppy ears, funny hats and a giant head. Tip your head to knock the crown off!', art: artSilly, tag: 'New' },
-  { id: 'copy', name: 'Copy Me', desc: 'Copy the coach’s shape and hold it. Dance along, or take turns leading with a partner.', art: artCopy, tag: 'New' },
-  { id: 'jump', name: 'Jump & Duck', desc: 'Jump over the low barriers and duck under the high ones.', art: artJump, tag: 'New' },
-  { id: 'balloons', name: 'Balloon Keep-Up', desc: 'Bop the balloons with your hands, head and knees. Keep them off the floor.', art: artBalloons, tag: 'New' },
-  { id: 'snowball', name: 'Snowball Fight', desc: 'Scoop up snow and throw it at snowmen, penguins or the other team.', art: artSnowball, tag: 'New' },
-  { id: 'wall', name: 'Shape Wall', desc: 'Bend your body to fit through the hole in the wall.', art: artWall, tag: 'New' },
-  { id: 'magic', name: 'Magic Hands', desc: 'Throw your hands to cast fire, ice and lightning.', art: artMagic },
-  { id: 'bubbles', name: 'Color Bubbles', desc: 'Pop a bubble and hear its color.', art: artBubbles },
-  { id: 'strings', name: 'Music Strings', desc: 'Swipe through the glowing strings to play notes.', art: artStrings },
-  { id: 'band', name: 'Body Band', desc: 'Reach out to play drums, bells and more.', art: artBand },
-  { id: 'paint', name: 'Light Painting', desc: 'Draw glowing trails in the air.', art: artPaint },
-  { id: 'freeze', name: 'Freeze Dance', desc: 'Dance to the music. Freeze when it stops.', art: artFreeze },
-  { id: 'power', name: 'Power Up Timer', desc: 'The clock only counts down while you move.', art: artPower }
+  { id: 'pop', cat: 'learn', name: 'Pop the Answer', desc: 'Pop the bubble with the right answer. Math, reading, science or your own questions.', art: artPop, tag: 'New' },
+  { id: 'xmas', cat: 'fun', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
+  { id: 'silly', cat: 'fun', name: 'Silly Me', desc: 'Googly eyes, floppy ears, funny hats and a giant head. Tip your head to knock the crown off!', art: artSilly, tag: 'New' },
+  { id: 'copy', cat: 'move', name: 'Copy Me', desc: 'Copy the coach’s shape and hold it. Dance along, or take turns leading with a partner.', art: artCopy, tag: 'New' },
+  { id: 'jump', cat: 'move', name: 'Jump & Duck', desc: 'Jump over the low barriers and duck under the high ones.', art: artJump },
+  { id: 'balloons', cat: 'move', name: 'Balloon Keep-Up', desc: 'Bop the balloons with your hands, head and knees. Keep them off the floor.', art: artBalloons },
+  { id: 'snowball', cat: 'move', name: 'Snowball Fight', desc: 'Scoop up snow and throw it at snowmen, penguins or the other team.', art: artSnowball },
+  { id: 'wall', cat: 'move', name: 'Shape Wall', desc: 'Bend your body to fit through the hole in the wall.', art: artWall },
+  { id: 'magic', cat: 'fun', name: 'Magic Hands', desc: 'Throw your hands to cast fire, ice and lightning.', art: artMagic },
+  { id: 'bubbles', cat: 'create', name: 'Color Bubbles', desc: 'Pop a bubble and hear its color.', art: artBubbles },
+  { id: 'strings', cat: 'create', name: 'Music Strings', desc: 'Swipe through the glowing strings to play notes.', art: artStrings },
+  { id: 'band', cat: 'create', name: 'Body Band', desc: 'Reach out to play drums, bells and more.', art: artBand },
+  { id: 'paint', cat: 'create', name: 'Light Painting', desc: 'Draw glowing trails in the air.', art: artPaint },
+  { id: 'freeze', cat: 'move', name: 'Freeze Dance', desc: 'Dance to the music. Freeze when it stops.', art: artFreeze },
+  { id: 'power', cat: 'tools', name: 'Power Up Timer', desc: 'The clock only counts down while you move.', art: artPower }
 ];
 function artSilly() {
   // a glowing face wearing a party hat, googly eyes, a clown nose and a curly moustache
@@ -5988,6 +6409,16 @@ function artCopy() {
   ${fig(205, 92, 1.1, '#c8ffd6', 'M205 81 L170 50 M205 81 L240 50')}
   <g fill="#ffe08a"><path d="M150 40 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z"/><circle cx="160" cy="112" r="3"/><circle cx="140" cy="128" r="2.5"/></g>
   <path d="M138 92 l7 7 15 -16" fill="none" stroke="#8dffb0" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".0"/></svg>`;
+}
+function artPop() {
+  // a sum on a glowing card, three answer bubbles, and a hand popping the right one
+  const bub = (x, y, r, h, n, hit) => `<circle cx="${x}" cy="${y}" r="${r + 5}" fill="hsl(${h},100%,60%)" opacity=".45" filter="url(#paf)"/><circle cx="${x}" cy="${y}" r="${r}" fill="hsla(${h},90%,45%,.5)" stroke="hsl(${h},100%,80%)" stroke-width="3"/>
+    <ellipse cx="${x - r * .4}" cy="${y - r * .5}" rx="${r * .24}" ry="${r * .13}" fill="#fff" opacity=".8" transform="rotate(-35 ${x - r * .4} ${y - r * .5})"/><text x="${x}" y="${y + 10}" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="${r * .95}" fill="#fff">${n}</text>`;
+  const rays = Array.from({ length: 12 }, (_, i) => { const a = i * 30 * D2R; return `<line x1="${150 + Math.cos(a) * 41}" y1="${126 + Math.sin(a) * 41}" x2="${150 + Math.cos(a) * (i % 2 ? 49 : 55)}" y2="${126 + Math.sin(a) * (i % 2 ? 49 : 55)}"/>`; }).join('');
+  return `<svg viewBox="0 0 300 188"><defs><filter id="paf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7"/></filter></defs>
+  <rect x="84" y="14" width="132" height="48" rx="16" fill="#5aa8ff" opacity=".35" filter="url(#paf)"/><rect x="84" y="14" width="132" height="48" rx="16" fill="rgba(20,34,96,.85)" stroke="#9cc8ff" stroke-width="2.5"/>
+  <text x="150" y="48" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="29" fill="#fff">7 + 5 = ?</text>
+  ${bub(58, 112, 29, 268, 11)}${bub(242, 112, 29, 322, 13)}${bub(150, 126, 33, 150, 12)}<g stroke="#ffe08a" stroke-width="4" stroke-linecap="round">${rays}</g></svg>`;
 }
 function artXmas() {
   return `<svg viewBox="0 0 300 188"><defs><linearGradient id="xh" x1="0" x2="1"><stop offset="0" stop-color="#0b5a24"/><stop offset=".45" stop-color="#2ac155"/><stop offset="1" stop-color="#0c6d2c"/></linearGradient>
@@ -6145,6 +6576,17 @@ function artPower() {
 const grid = $('#grid');
 grid.innerHTML = CARDS.map(c => `<button class="card${c.tag === 'Christmas' ? ' fest' : ''}" data-id="${c.id}">${c.tag ? `<span class="tag${c.tag === 'New' ? ' new' : ''}">${c.tag}</span>` : ''}<div class="art">${c.art()}</div><h2>${c.name}</h2><p>${c.desc}</p>
   <span class="go"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span></button>`).join('');
+// categories: buttons over the cards. The choice stays while you go in and out of activities
+const CATS = [['all', 'All'], ['learn', 'Learn'], ['move', 'Move'], ['create', 'Create'], ['fun', 'Just for fun'], ['tools', 'Class tools'], ['touch', 'No camera needed']];
+const TOUCH_OK = ['pop', 'bubbles', 'strings', 'band', 'paint', 'magic', 'snowball', 'balloons', 'freeze'];   // each one checked with the camera off
+function showCat(c) {
+  for (const b of $('#cats').children) { const on = b.dataset.cat === c; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
+  for (const el of grid.children) el.hidden = c !== 'all' && (c === 'touch' ? !TOUCH_OK.includes(el.dataset.id) : CARDS.find(x => x.id === el.dataset.id).cat !== c);
+  $('#hub .sub').textContent = c === 'touch' ? 'Play these by touching the board. Freeze Dance plays the music and you be the judge.' : 'Stand back so the camera can see you, then pick an activity.';
+}
+$('#cats').innerHTML = CATS.map(([k, n]) => `<button class="chip" data-cat="${k}">${n}</button>`).join('');
+$('#cats').onclick = e => { const b = e.target.closest('.chip'); if (b) showCat(b.dataset.cat); };
+showCat('all');
 grid.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) open(c.dataset.id); });
 
 let cur = null, curId = null;
@@ -6172,6 +6614,7 @@ function close() {
 }
 $('#close').onclick = close;
 addEventListener('keydown', e => {
+  if ($('#qEd').classList.contains('on')) { if (e.key === 'Escape') $('#qEd .qX').click(); return; }   // typing questions, not shortcuts
   if (e.key === 'Escape') close();
   if (e.key === 'f' || e.key === 'F') toggleFull();
 });
