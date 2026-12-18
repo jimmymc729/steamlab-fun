@@ -2679,9 +2679,11 @@ EXP.snowball = {
     return out;
   },
   /* A throw at the board with no aim line: send it at whatever is in front of the child,
-     leaning the way the hand swung. Finds the launch angle that hits it, so a good throw lands. */
+     judged by the way the arm swung, never by which hand it is: straight ahead goes to the middle of the body,
+     a swing across reaches all the way to that edge. Finds the launch angle that hits it, so a good throw lands. */
   autoAim(p, x0, y0, lean) {
-    const teams = this.mode === 'teams', bias = x0 + lean * W * .22;
+    const teams = this.mode === 'teams', mid = (p.pts[11].x + p.pts[12].x) / 2, k = clamp((Math.abs(lean) - .12) / .75, 0, 1);
+    const bias = lerp(mid, lean < 0 ? 0 : W, k);
     let cands = teams
       ? this.kids().filter(k => k.id !== p.id && this.teamOf(k) !== this.teamOf(p)).map(k => ({ x: k.cx, y: k.cy + k.sc * .45, r: k.sc * .35 }))
       : this.targets().map(o => ({ x: o.x, y: o.y, r: o.r }));
@@ -2692,15 +2694,18 @@ EXP.snowball = {
     }
     const o = cands.sort((a, b) => Math.abs(a.x - bias) - Math.abs(b.x - bias))[0];
     const tx = o.x + rand(-.25, .25) * o.r, ty = o.y + rand(-.25, .25) * o.r, sgn = tx >= x0 ? 1 : -1;
-    let best = null, bd = 1e9;
-    for (let a = -88; a <= 30; a += 2) {
-      const r = a * D2R, b = { x0, y0, dx: Math.cos(r) * sgn, dy: Math.sin(r), sp: this.speed(), g: this.grav(), r0: H * .03 };
-      for (let tt = this.reach(); tt <= this.life(); tt += .02) {
-        const q = this.ballAt(b, tt), d = Math.hypot(q.x - tx, q.y - ty);
-        if (d < bd) { bd = d; best = { x: b.dx, y: b.dy }; }
+    let best = null, bd = 1e9, sp = this.speed();
+    for (const m of [1, .7, 1.25, .45, 1.55, .25, 1.9]) {   // softer for a target close by, harder for one right across the screen
+      for (let a = -88; a <= 60; a += 2) {
+        const r = a * D2R, b = { x0, y0, dx: Math.cos(r) * sgn, dy: Math.sin(r), sp: this.speed() * m, g: this.grav(), r0: H * .03 };
+        for (let tt = this.reach(); tt <= this.life(); tt += .02) {
+          const q = this.ballAt(b, tt), d = Math.hypot(q.x - tx, q.y - ty);
+          if (d < bd) { bd = d; best = { x: b.dx, y: b.dy }; sp = b.sp; }
+        }
       }
+      if (bd < o.r * .4) break;
     }
-    return { dir: best, lock: o };
+    return { dir: best, lock: o, sp };
   },
   armDir(p, h) {
     const e = p.pts[h.side ? 14 : 13], sh = p.pts[h.side ? 12 : 11];
@@ -2712,9 +2717,9 @@ EXP.snowball = {
     if (!hips.length) return H * .75;
     return Math.min(H * .85, Math.max(...hips.map(q => q.y)) + p.sc * .15);   // about hip height: a bend and a reach, not a full squat
   },
-  throwBall(p, h, dx, dy, t) {
+  throwBall(p, h, dx, dy, t, sp) {
     const r0 = H * .03, team = this.mode === 'teams' ? this.teamOf(p) : null;
-    this.balls.push({ x0: h.x, y0: h.y, dx, dy, sp: this.speed(), g: this.grav(), r0, age: 0, owner: p.id, team, rot: rand(0, TAU) });
+    this.balls.push({ x0: h.x, y0: h.y, dx, dy, sp: sp || this.speed(), g: this.grav(), r0, age: 0, owner: p.id, team, rot: rand(0, TAU) });
     sbSfx.toss();
     this.bitsAt(h.x, h.y, 6, H * .25, 1);
   },
@@ -2918,7 +2923,8 @@ EXP.snowball = {
         const armed = s.ball >= 1 && canThrow && s.cd <= 0;
         s.holdT = s.ball >= 1 ? s.holdT + dt : 0;
         let go = null;
-        if (armed) {
+        if (s.ball < 1) s.swing = null;
+        if (armed && !s.swing) {
           const gap = s.lastT != null ? t - s.lastT : 0;
           if (gap > .07 && gap < .8) {
             const jx = h.x - s.lastX, jy = h.y - s.lastY, J = Math.hypot(jx, jy);
@@ -2927,13 +2933,18 @@ EXP.snowball = {
           const high = t - s.upT < .6, rising = my < -D * .5, diving = my > D * .6 && h.y > this.scoopLine(p) - p.sc * .3;
           if (!go && !rising && !diving && D > p.sc * (high ? .5 : .9)) go = { x: mx, y: my };
         }
-        if (go) {
-          const L = Math.hypot(go.x, go.y) || 1;
-          let dir, x0 = h.x, y0 = h.y;
-          if (s.aimOK) { dir = { x: s.aimX, y: s.aimY }; x0 = s.ax0; y0 = s.ay0; }
-          else dir = this.autoAim(p, h.x, h.y, go.x / L).dir;
-          this.throwBall(p, { x: x0, y: y0 }, dir.x, dir.y, t);
-          s.ball = 0; s.cd = .3; s.aimT = -9; s.aimOK = false; s.pred = null; s.hist = [{ t, x: h.x, y: h.y }];
+        // the start of a swing says little about where it is going: follow it for a moment before letting go
+        if (go) s.swing = { t, x: h.x - go.x, y: h.y - go.y, aim: s.aimOK ? { x: s.aimX, y: s.aimY, x0: s.ax0, y0: s.ay0 } : null };
+        const sw = s.swing, mid = (p.pts[11].x + p.pts[12].x) / 2;
+        // an arm held out one way that then swings past the body is thrown the way it swung, not where it was held
+        const crossed = sw && sw.aim && Math.sign(h.x - mid) === -Math.sign(sw.aim.x);
+        if (armed && sw && t - sw.t >= .07 && (crossed || !sw.aim || sp < p.sc * 3 || t - sw.t > .2)) {
+          const gx = h.x - sw.x, gy = h.y - sw.y, L = Math.hypot(gx, gy) || 1;
+          let dir, x0 = h.x, y0 = h.y, v;
+          if (sw.aim && !crossed) { dir = sw.aim; x0 = sw.aim.x0; y0 = sw.aim.y0; }
+          else { const A = this.autoAim(p, h.x, h.y, gx / L); dir = A.dir; v = A.sp; }
+          this.throwBall(p, { x: x0, y: y0 }, dir.x, dir.y, t, v);
+          s.swing = null; s.ball = 0; s.cd = .3; s.aimT = -9; s.aimOK = false; s.pred = null; s.hist = [{ t, x: h.x, y: h.y }];
         }
         s.lastX = h.x; s.lastY = h.y; s.lastT = t;
       }
