@@ -116,20 +116,30 @@ const ROUTES = {
 /* ---------- what may be stored ---------- */
 const LINE_TOPICS = ['count', 'add', 'sub', 'miss', 'skip'];
 const MOVE_TOPICS = ['Reaching up', 'Reaching out', 'Reaching across', 'One-foot balance'];
+const POP_TOPICS = { count: 'math', add: 'math', sub: 'math', times: 'math', div: 'math', comp: 'math', even: 'math', place: 'math', letters: 'read', starts: 'read', rhyme: 'read', words: 'read', living: 'sci', facts: 'sci', my: 'my' };
+/* every word used in Pop the Answer's own questions. A question with any other word in it (a name, say) is dropped.
+   Adding questions to the site? Add their words here too */
+const POP_WORDS = new Set('above afraid after all always an ancient and angry animals apples as awake ball banana bat bear bed bee bees before begin beside between big biggest bird blood blue boat body bone box brain brand brave break breathe broken bug bumpy cake called can candy car carrot carry cat caterpillar causes caves chair clean closest cloud clouds coat coldest comes cooled cow cup day deep difficult digestion dish do does dog door down duck eagle ear early earth easy eggs elephant enormous erosion even everything eye fall falls fast find finish first fish flowers fly food foot for forms fox freezing frog from fruit full fun funny gas gives goat gravity ground grow hand happy hat have hear heavy helium hen hide honey horse hot house how hug hundred hundreds hungry hydrogen ice in insect into is it jar juice kind king know lake large largest late lava lay leaf leaves legs lemon lend letter light limestone lion liquid listen live living lizard log lonely magnet make mammals many mars mat means melting melts mercury metal metamorphic milk monkey moon morning mouse mouth near need nests new next night north nose number numbers ocean octopus odd of often on one ones open opposite organ over oxygen panda paper part pen penguin petals pig pizza planet plant plants plastic play pop press pull pulls pumps purchase push quick rabbit rain rainbow red remember repair rhyme rhymes ring robot rock rocks rough round rug run same sand saturn score season seasons sedimentary seeds sell shark sharp shoes shout silly simple sing sky sled sleepy slow small smallest smart smell smile snake snow soap socks solid sometimes soon sound spider spoon spring star stars start starts steam stick stop strong summer sun sunny tadpole take tall ten tens that the their things think three tiger tiny tired to tomato toys tree trees try turn turns turtle underground up us vapor venus vowels wait wall water we week wet what when where which whisper wide win wind wish with wood words worth you'.split(' '));
+const FIRST_WORDS = new Set('ant apple car cat cow fish fox frog ice kangaroo key kite leaf lemon lion monkey moon mouse octopus owl panda pig pizza rabbit rainbow robot taco tiger turtle umbrella watermelon wolf x-ray yo-yo'.split(' '));
 const num = (v, lo, hi) => v == null || v === '' || !Number.isFinite(+v) ? null : Math.min(hi, Math.max(lo, +v));
 const studentNo = v => Number.isInteger(v) && v >= 100000 && v <= 999999 ? v : null;
+const ours = v => { const x = String(v ?? ''); return x && x.length <= 60 && !/\d{6}/.test(x) && /^[\p{L}\p{N}\p{Extended_Pictographic}\uFE0F ,.?’+−×÷=]+$/u.test(x) && (x.match(/\p{L}+/gu) || []).every(w => /^[a-z]$/i.test(w) || POP_WORDS.has(w.toLowerCase())) ? x : null; };
+const GAMES = {   // for each game: what the skill, question and wrong answer may be
+  line: { subject: () => 'math', topic: t => LINE_TOPICS.includes(t), q: q => LINE_Q.test(q) ? q : null, wrong: w => /^-?\d{1,4}$/.test(w) ? w : null },
+  reach: { subject: () => 'move', topic: t => MOVE_TOPICS.includes(t), q: q => /^(left|right) (hand|foot, \d{1,2} seconds)$/.test(q) ? q : null, wrong: () => null },
+  // a teacher's own questions: only that one was answered, never its words
+  pop: { subject: t => POP_TOPICS[t], topic: t => Object.hasOwn(POP_TOPICS, t), q: (q, t) => t === 'my' ? null : ours(q), wrong: (w, t) => t === 'my' ? null : ours(w) },
+  letters: { subject: () => 'read', topic: t => t === 'make' || t === 'first', q: (q, t) => (t === 'first' ? FIRST_WORDS.has(q) : /^[A-Z]$/.test(q)) ? q : null, wrong: w => /^[A-Z]$/.test(w) ? w : null }
+};
+const MODES = ['touch', 'jump', 'camera', 'make', 'sound', 'spell'];
 function clean(r, now) {
   if (!r || typeof r !== 'object') return null;
-  const student = studentNo(r.student), id = String(r.id || ''), t = num(r.t, 0, now + DAY), line = r.game === 'line', reach = r.game === 'reach';
-  if (student == null || !/^[a-z0-9]{12,40}$/.test(id) || !t || t < now - KEEP || !(line || reach)) return null;
-  const topic = String(r.topic || ''), q = String(r.q || ''), side = reach && (r.side === 'left' || r.side === 'right') ? r.side : null;
-  if (line ? !LINE_TOPICS.includes(topic) : !MOVE_TOPICS.includes(topic)) return null;
+  const G = Object.hasOwn(GAMES, r.game) ? GAMES[r.game] : null, student = studentNo(r.student), id = String(r.id || ''), t = num(r.t, 0, now + DAY), topic = String(r.topic || ''), reach = r.game === 'reach';
+  if (!G || student == null || !/^[a-z0-9]{12,40}$/.test(id) || !t || t < now - KEEP || !G.topic(topic)) return null;
   return {
-    id, student, t: Math.round(t), game: r.game, subject: line ? 'math' : 'move', topic, level: num(r.level, 1, 3), ok: r.ok ? 1 : 0, side,
-    // only number sentences and our own movement labels: anything with other words in it is dropped
-    q: (line ? LINE_Q : /^(left|right) (hand|foot, \d{1,2} seconds)$/).test(q) ? q : null,
-    wrong: /^-?\d{1,4}$/.test(String(r.wrong ?? '')) ? String(r.wrong) : null,
-    sec: num(r.sec, 0, 3600), mode: ['touch', 'jump', 'camera'].includes(r.mode) ? r.mode : null,
+    id, student, t: Math.round(t), game: r.game, subject: G.subject(topic), topic, level: num(r.level, 1, 3), ok: r.ok ? 1 : 0, side: reach && (r.side === 'left' || r.side === 'right') ? r.side : null,
+    q: G.q(String(r.q ?? ''), topic), wrong: G.wrong(String(r.wrong ?? ''), topic),
+    sec: num(r.sec, 0, 3600), mode: MODES.includes(r.mode) ? r.mode : null,
     v: reach ? num(r.v, 0, 360) : null, u: reach && r.v != null && (r.u === 's' || r.u === '°') ? r.u : null
   };
 }
