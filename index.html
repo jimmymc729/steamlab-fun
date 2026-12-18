@@ -6123,11 +6123,12 @@ function openQuestionEditor(id, onDone) {
 /* ---------- Pop the Answer ----------
    A question at the top, answers in big bubbles. Hold a hand in a bubble for a moment to pop it (so a passing arm never
    answers by accident). Wrong ones drift off and the class tries again. Every 5 right answers earns a bubble party. */
+const PA_HOLD = { quick: .6, mid: 1.1, long: 1.7 };   // seconds a hand stays in a bubble before it pops
 const PA_HUES = [196, 268, 320, 160, 40, 226];
 const PA_SIDE = { L: { hue: 196, n: 'Blue team' }, R: { hue: 28, n: 'Orange team' } };
 EXP.pop = {
   title: 'Pop the Answer',
-  subj: store.get('pa_subj', 'math'), topic: store.get('pa_topic', 'add'), level: store.get('pa_level', 'auto'), play: store.get('pa_play', 'all'), round: store.get('pa_round', '10'), read: store.get('pa_read', 'on'), setId: store.get('pa_set', ''),
+  subj: store.get('pa_subj', 'math'), topic: store.get('pa_topic', 'add'), level: store.get('pa_level', 'auto'), play: store.get('pa_play', 'all'), round: store.get('pa_round', '10'), read: store.get('pa_read', 'on'), hold: PA_HOLD[store.get('pa_hold', 'mid')] ? store.get('pa_hold', 'mid') : 'mid', setId: store.get('pa_set', ''),
   start() { this.lv = 1; this.paused = false; this.newGame(); this.controls(); },
   stop() { $('#qEd').classList.remove('on'); $('#qEd').innerHTML = ''; this.paused = false; },
   resize() { if (this.b) this.place(); },
@@ -6155,6 +6156,7 @@ EXP.pop = {
     }
     L.push({ label: 'Play', opts: [['all', 'Together'], ['teams', 'Two teams']], val: this.play, set: v => { this.play = v; store.set('pa_play', v); this.newGame(); } },
       { label: 'Round', opts: [['10', '10 questions'], ['20', '20 questions'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('pa_round', v); this.newGame(); } },
+      { label: 'Hold to pop', opts: [['quick', 'Short'], ['mid', 'Normal'], ['long', 'Long']], val: this.hold, set: v => { this.hold = v; store.set('pa_hold', v); } },
       { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('pa_read', v); } },
       { button: '✏️ My questions', on: () => this.edit() }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } });
     setControls(L);
@@ -6233,11 +6235,11 @@ EXP.pop = {
     let on = false;
     for (const k of [...o.block]) if (String(k).startsWith('touch') && !hands.some(h => h.key === k)) o.block.delete(k);
     for (const h of hands) {
-      const d = Math.hypot(h.x - x, h.y - y), inn = d < r + h.r * .4;
-      if (!inn) { o.block.delete(h.key); continue; }
+      const d = Math.hypot(h.x - x, h.y - y), inn = d < r;   // the hand itself, not its glow
+      if (!inn) { if (h.p.touch) o.block.add(h.key); else o.block.delete(h.key); continue; }   // a finger sliding in from outside isn't a tap
       if (h.p.touch) { if (!tapOK) o.block.add(h.key); else if (!o.block.has(h.key)) return true; continue; }
       if (!ready) { o.block.add(h.key); continue; }
-      if (!o.block.has(h.key)) on = true;
+      if (!o.block.has(h.key) && Math.hypot(h.vx, h.vy) < H * .55) on = true;   // a hand on its way past doesn't count
     }
     o.hold = on ? o.hold + dt : Math.max(0, o.hold - dt * 2.5);
     return o.hold >= need;
@@ -6249,7 +6251,7 @@ EXP.pop = {
     if (this.phase === 'end') { this.pt += dt; if (this.dwell(this.again, W * .84, H * .52, H * .11, hands, this.pt > 1.5, .8, dt)) { sfx.pop(1.4); burst(W * .84, H * .52, 135, 40, H * .7, H * .018, .9, H * .5, 30); this.newGame(); } return; }
     if (this.phase === 'party') { this.party(dt, t, hands); return; }
     this.qT += dt;
-    const ready = this.phase === 'ask' && this.qT > 1.1;
+    const ready = this.phase === 'ask' && this.qT > 1.4;
     for (const k in this.wait) this.wait[k] -= dt;   // a short wait after a wrong answer, so guessing everything isn't the fastest way
     for (let i = this.b.length - 1; i >= 0; i--) {
       const b = this.b[i]; b.t += dt;
@@ -6258,7 +6260,7 @@ EXP.pop = {
       const k = 1 - Math.exp(-dt * 4.5);
       b.x = lerp(b.x, b.tx + Math.sin(t * .7 + b.ph) * H * .012, k); b.y = lerp(b.y, b.ty + Math.sin(t * 1.1 + b.ph * 2) * H * .014, k);
       const mine = b.side ? hands.filter(h => (h.p.touch ? h.x : h.p.cx) < W / 2 === (b.side === 'L')) : hands;
-      if (this.phase === 'ask' && !(this.wait[b.side || 'all'] > 0) && this.dwell(b, b.x, b.y, b.r, mine, ready, .38, dt, this.qT > .55)) this.answer(b);
+      if (this.phase === 'ask' && !(this.wait[b.side || 'all'] > 0) && this.dwell(b, b.x, b.y, b.r, mine, ready, PA_HOLD[this.hold], dt, this.qT > .55)) this.answer(b);
     }
     if (this.phase === 'won') {
       this.doneT += dt;
@@ -6297,13 +6299,13 @@ EXP.pop = {
   words(txt, x, y, maxW, maxH, maxS, opts) { const f = this.fit(txt, maxW, maxH, maxS); f.lines.forEach((l, i) => text(l, x, y + (i - (f.lines.length - 1) / 2) * f.size * 1.12, f.size, opts)); return f.size; },
   drawBubble(b, t) {
     const pulse = this.phase === 'ask' && b.ok && this.tries >= 2 && !b.side ? .06 * (1 + Math.sin(t * 7)) : 0;   // after two misses, a gentle nudge
-    const rr = b.r * (1 + .02 * Math.sin(t * 3 + b.ph) + pulse + .12 * clamp(b.hold / .38, 0, 1)), fade = b.st === 'off' ? .45 : 1;
+    const rr = b.r * (1 + .02 * Math.sin(t * 3 + b.ph) + pulse + .12 * clamp(b.hold / PA_HOLD[this.hold], 0, 1)), fade = b.st === 'off' ? .45 : 1;
     g.globalAlpha = fade; g.drawImage(bubbleSprite(((b.hue % 360) + 360) % 360, false), b.x - rr, b.y - rr, rr * 2, rr * 2);
     g.fillStyle = `rgba(8,14,44,${.34 * fade})`; g.globalAlpha = 1; g.beginPath(); g.arc(b.x, b.y, rr * .86, 0, TAU); g.fill();
     const [e, w] = b.label.includes('|') ? b.label.split('|') : [null, b.label], o = { color: '#ffffff', alpha: fade, edge: 'rgba(8,14,44,.75)' };
     if (e) { text(e, b.x, b.y - rr * .2, rr * .9, { alpha: fade }); this.words(w, b.x, b.y + rr * .52, b.r * 1.3, b.r * .4, b.r * .38, o); }
     else this.words(w, b.x, b.y, b.r * 1.5, b.r * 1.15, b.r * .8, o);
-    if (b.hold > .02 && b.st === 'up') { g.lineCap = 'round'; g.lineWidth = H * .011; g.strokeStyle = '#ffffff'; g.globalAlpha = .95; g.beginPath(); g.arc(b.x, b.y, rr * 1.05, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(b.hold / .38, 0, 1)); g.stroke(); g.globalAlpha = 1; }
+    if (b.hold > .02 && b.st === 'up') { g.lineCap = 'round'; g.lineWidth = H * .011; g.strokeStyle = '#ffffff'; g.globalAlpha = .95; g.beginPath(); g.arc(b.x, b.y, rr * 1.05, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(b.hold / PA_HOLD[this.hold], 0, 1)); g.stroke(); g.globalAlpha = 1; }
   },
   draw(t) {
     const teams = this.play === 'teams', edge = 'rgba(10,20,50,.7)';
@@ -6358,10 +6360,216 @@ EXP.pop = {
   }
 };
 
+/* ---------- Number Line Jump ----------
+   Every child gets a frog on a number line of lily pads. One real jump is one hop. Both hands up means "this is my answer".
+   By touch: tap a lily pad and the frog hops there, counting as it goes. */
+const NL_TOPICS = {
+  count: { n: 'Count and hop', make(l) { const s = l === 3 ? ri(4, 11) : 0, e = s + (l === 1 ? ri(2, 5) : l === 2 ? ri(5, 9) : ri(3, 8)); return { q: `Hop to ${e}`, done: `You hopped to ${e}!`, s, e }; } },
+  add:   { n: 'Adding', make(l) { const b = ri(1, l === 1 ? 4 : l === 2 ? 5 : 8), m = l === 1 ? 6 : l === 2 ? 10 : 20, a = ri(l === 3 ? 4 : 1, m - b); return { q: `${a} + ${b} = ?`, say: `${a} plus ${b}`, done: `${a} + ${b} = ${a + b}`, s: a, e: a + b }; } },
+  sub:   { n: 'Taking away', make(l) { const b = ri(1, l === 1 ? 3 : l === 2 ? 5 : 8), a = ri(l === 3 ? Math.max(b, 9) : b + (l === 1 ? 1 : 0), l === 1 ? 6 : l === 2 ? 10 : 20); return { q: `${a} − ${b} = ?`, say: `${a} take away ${b}`, done: `${a} − ${b} = ${a - b}`, s: a, e: a - b }; } },
+  miss:  { n: 'Missing number', make(l) { const b = ri(1, l === 1 ? 4 : l === 2 ? 6 : 8), e = l === 1 ? ri(b + 1, 6) : l === 2 ? 10 : ri(11, 20), a = e - b; return { q: `${a} + ? = ${e}`, say: `${a} plus how many makes ${e}?`, done: `${a} + ${b} = ${e}`, s: a, e }; } },
+  skip:  { n: 'Skip counting', make(l) { const k = [10, 2, 5][l - 1], e = ri(3, l === 1 ? 7 : 9); return { q: `Count by ${k}s to ${e * k}`, done: `${e} hops of ${k} make ${e * k}`, s: 0, e, step: k }; } }
+};
+const NL_NOTES = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+const frogCache = new Map();
+function frogSprite(hue) {
+  hue = Math.round(hue); if (frogCache.has(hue)) return frogCache.get(hue);
+  const c = document.createElement('canvas'); c.width = c.height = 220; const x = c.getContext('2d');
+  const el = (X, Y, a, b, f, r = 0) => { x.fillStyle = f; x.beginPath(); x.ellipse(X, Y, a, b, r, 0, TAU); x.fill(); };
+  const G = (X, Y, r, l) => { const q = x.createRadialGradient(X - r * .3, Y - r * .45, r * .08, X, Y, r * 1.15); q.addColorStop(0, `hsl(${hue},88%,${l + 22}%)`); q.addColorStop(.5, `hsl(${hue},80%,${l}%)`); q.addColorStop(1, `hsl(${hue},75%,${l - 20}%)`); return q; };
+  for (const s of [-1, 1]) { el(110 + s * 66, 166, 34, 26, G(110 + s * 66, 166, 34, 44), s * .5); el(110 + s * 80, 194, 27, 10, G(110 + s * 80, 194, 27, 50)); }   // back legs and feet
+  el(110, 140, 68, 58, G(110, 132, 70, 50)); el(110, 158, 44, 36, `hsla(${hue},70%,88%,.75)`);
+  for (const s of [-1, 1]) { el(110 + s * 34, 192, 17, 9, G(110 + s * 34, 192, 17, 54)); }
+  el(110, 92, 72, 50, G(110, 88, 74, 54));   // head
+  for (const s of [-1, 1]) { el(110 + s * 38, 48, 27, 27, G(110 + s * 38, 46, 28, 54)); el(110 + s * 38, 46, 19, 20, '#ffffff'); el(110 + s * 36, 49, 11, 12.5, '#10142c'); el(110 + s * 36 - 4, 44, 4, 4.5, '#ffffff'); el(110 + s * 50, 100, 11, 7, 'hsla(350,95%,72%,.5)'); }
+  x.strokeStyle = `hsl(${hue},70%,18%)`; x.lineWidth = 5; x.lineCap = 'round'; x.beginPath(); x.moveTo(76, 100); x.quadraticCurveTo(110, 130, 144, 100); x.stroke();
+  frogCache.set(hue, c); return c;
+}
+EXP.line = {
+  title: 'Number Line Jump',
+  topic: NL_TOPICS[store.get('nl_topic', 'add')] ? store.get('nl_topic', 'add') : 'add', level: store.get('nl_level', 'auto'), round: store.get('nl_round', '10'), read: store.get('nl_read', 'on'),
+  start() { this.kids = new Map(); this.newGame(); this.controls(); },
+  newGame() { this.phase = 'ready'; this.pt = 4; this.Q = null; this.n = 0; this.flies = 0; this.firsts = 0; this.tried = 0; this.recent = []; this.lv = this.level === 'auto' ? 1 : +this.level; this.good = 0; this.bad = 0; this.again = 0; this.levelUp = 0; this.zaps = []; },
+  controls() {
+    setControls([
+      { label: 'Practice', opts: Object.entries(NL_TOPICS).map(([k, T]) => [k, T.n]), val: this.topic, set: v => { this.topic = v; store.set('nl_topic', v); this.newGame(); } },
+      { label: 'Level', opts: [['auto', 'Adjusts itself'], ['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('nl_level', v); this.newGame(); } },
+      { label: 'Round', opts: [['5', '5 questions'], ['10', '10 questions'], ['0', 'Non-stop']], val: this.round, set: v => { this.round = v; store.set('nl_round', v); this.newGame(); } },
+      { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('nl_read', v); } },
+      { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
+    ]);
+  },
+  px(i) { return W * (.075 + .085 * i); },
+  get py() { return H * .69; },
+  next() {
+    let q; for (let k = 0; k < 25; k++) { q = NL_TOPICS[this.topic].make(this.lv); q.key = q.q + '|' + q.s; if (!this.recent.includes(q.key)) break; }
+    this.recent.push(q.key); if (this.recent.length > 5) this.recent.shift();
+    // eleven pads, always with the start and the answer on them
+    const a = Math.min(q.s, q.e), b = Math.max(q.s, q.e); q.lo = b <= 10 ? 0 : clamp(ri(b - 10, a), 0, 10); q.dir = q.e >= q.s ? 1 : -1; q.step = q.step || 1; q.shown = new Set([0, 1]);
+    this.Q = q; this.n++; this.phase = 'ask'; this.qT = 0; this.firstT = null;
+    for (const k of this.kids.values()) this.resetFrog(k);
+    if (this.read === 'on') say(q.say || q.q, { rate: .92 }); sfx.whoosh();
+  },
+  resetFrog(k) { k.n = this.Q.s; k.vis = k.n; k.queue = []; k.hop = null; k.hops = 0; k.arcs = []; k.up = 0; k.done = false; k.miss = 0; k.said = null; k.sq = 1; k.walk = null; k.idle = 0; },
+  addFrog(id, hue) { const k = { id, hue, gone: 0, air: false, lastHop: -9, slow: 0, sizeT: 0 }; if (this.Q) this.resetFrog(k); this.kids.set(id, k); return k; },
+  /* one real jump = shoulders and hips rising together. Lifting the arms raises only the shoulders, so it never counts */
+  track(dt, t) {
+    const seen = new Set();
+    for (const p of people) {
+      if (p.touch || p.lost || !p.pts) continue;
+      const a = p.pts[11], b = p.pts[12], c = p.pts[23], d = p.pts[24]; if (a.v < .3 || b.v < .3) continue;
+      const sh = (a.y + b.y) / 2, hp = c.v > .3 && d.v > .3 ? (c.y + d.y) / 2 : null;
+      let k = this.kids.get(p.id); if (!k) k = this.addFrog(p.id, p.hue);
+      seen.add(p.id); k.p = p; k.gone = 0; k.hue = p.hue;
+      if (k.sh == null) { k.sh = sh; } if (hp != null && k.hp == null) k.hp = hp;
+      const ds = (sh - k.sh) / p.sc, dh = hp != null ? (hp - k.hp) / p.sc : ds, dev = Math.max(ds, dh);   // the smaller rise of the two
+      k.sh += (sh - k.sh) * Math.min(1, dt * (Math.abs(ds) < .18 ? 2 : .15)); if (hp != null) k.hp += (hp - k.hp) * Math.min(1, dt * (Math.abs(dh) < .18 ? 2 : .15));
+      const rise = k.slow - dev; k.slow += (dev - k.slow) * Math.min(1, dt * 4);
+      if (!k.air && dev < -.16 && rise > .07) { k.air = true; k.airT = 0; if (t - k.lastHop > .28) { k.lastHop = t; this.jumped(k); } }
+      else if (k.air) { k.airT += dt; if (dev > -.08) k.air = false; else if (k.airT > .9) { k.air = false; k.sh = sh; if (hp != null) k.hp = hp; } }   // walked closer, not a jump
+      const l = p.pts[15], r = p.pts[16], hands = l.y < sh - p.sc * .55 && r.y < sh - p.sc * .55;
+      k.up = hands && !k.air && t - k.lastHop > .5 ? k.up + dt : Math.max(0, k.up - dt * 3); if (!hands) k.held = false;
+    }
+    const anyone = [...this.kids.values()].some(k => k.p && k.id !== 'board');
+    for (const [id, k] of this.kids) if (id !== 'board' && !seen.has(id)) { k.gone += dt; k.up = 0; if (k.gone > 3) this.kids.delete(id); }
+    if (anyone) this.kids.delete('board'); else if (!this.kids.has('board')) this.addFrog('board', 135);
+  },
+  jumped(k) {
+    if (this.phase !== 'ask' || k.done || k.walk || this.qT < .6) return;
+    const Q = this.Q, to = k.n + Q.dir; if (to < Q.lo || to > Q.lo + 10) return;
+    k.n = to; k.queue.push(to); k.idle = 0;
+  },
+  check(k) {
+    if (k.done || k.hops === 0) return;
+    const Q = this.Q;
+    if (k.n === Q.e) {
+      k.done = true; this.flies++; if (!this.firstT) this.firstT = this.qT; if (!k.miss) this.firsts++; this.tried++;
+      const x = this.px(k.n - Q.lo); this.zaps.push({ k, t: 0, x: x + (x > W * .6 ? -1 : 1) * H * .16, y: this.py - H * .24 });
+      [0, 4, 7, 12].forEach((s, i) => tone(523 * 2 ** (s / 12), .24, { type: 'triangle', vol: .12, at: i * .07 }));
+      this.log(k, !k.miss);
+    } else {
+      k.miss++; k.up = 0; tone(220, .16, { type: 'sine', vol: .12, to: 165 }); tone(165, .2, { type: 'sine', vol: .1, at: .12 });
+      if (k.said == null) k.said = k.n * Q.step;
+      floats.push({ t: `That’s ${k.n * Q.step}. Try again!`, x: clamp(this.px(k.n - Q.lo), W * .18, W * .82), y: this.py - H * .2, hue: 40, size: H * .045, life: 1.8, max: 1.8, light: 76, edge: 'rgba(20,12,40,.7)' });
+      k.back = 1.1;
+    }
+  },
+  log(k, right) { learnLog({ game: 'line', subject: 'math', topic: this.topic, level: this.lv, q: this.Q.q, right, wrong: k.said == null ? null : String(k.said), sec: +this.qT.toFixed(1), mode: k.id === 'board' ? 'touch' : 'jump' }); },
+  update(dt, t) {
+    this.track(dt, t); this.levelUp = Math.max(0, this.levelUp - dt);
+    const taps = []; this.tp = this.tp || new Set(); for (const p of people) if (p.touch && !this.tp.has(p.id)) taps.push(p); this.tp = new Set(people.filter(p => p.touch).map(p => p.id));
+    for (let i = this.zaps.length - 1; i >= 0; i--) { const z = this.zaps[i]; const was = z.t; z.t += dt; if (was < .42 && z.t >= .42) { sfx.pop(1.2); sfx.gold(); burst(z.x, z.y, 52, 26, H * .45, H * .014, .8, H * .4, 25); ring(z.x, z.y, 52, H * .02, H * .12, .4, H * .007); } if (z.t > .8) this.zaps.splice(i, 1); }
+    if (this.phase === 'ready') { const a = Math.ceil(this.pt); this.pt -= dt; if (Math.ceil(this.pt) !== a && this.pt > 0 && this.pt < 3) sfx.tick(); if (this.pt <= 0) { sfx.go(); this.next(); } return; }
+    if (this.phase === 'end') { this.pt += dt; const up = Math.max(0, ...[...this.kids.values()].map(k => k.id === 'board' ? 0 : k.up)); this.again = this.pt > 2 ? up : 0; if (this.again > 1.1 || (this.pt > 1.5 && taps.length)) { sfx.go(); this.newGame(); } return; }
+    const Q = this.Q; this.qT += dt;
+    for (const k of this.kids.values()) {
+      k.idle += dt; k.sq = Math.min(1, k.sq + dt * 4);
+      if (k.back > 0) { k.back -= dt; if (k.back <= 0) { const m = k.miss, s = k.said; this.resetFrog(k); k.miss = m; k.said = s; } continue; }
+      if (!k.hop && k.queue.length) { const to = k.queue.shift(); k.hop = { a: k.vis, b: to, t: 0 }; k.hops++; tone(330 * 2 ** (NL_NOTES[Math.min(10, k.hops - 1)] / 12), .2, { type: 'triangle', vol: .13 }); }
+      if (k.hop) {
+        k.hop.t += dt / (k.queue.length ? .17 : .3);
+        if (k.hop.t >= 1) { k.vis = k.hop.b; k.arcs.push([k.hop.a, k.hop.b]); k.hop = null; k.sq = 0; Q.shown.add(k.vis); const x = this.px(k.vis - Q.lo); ring(x, this.py + H * .012, 190, H * .02, H * .07, .4, H * .004); burst(x, this.py, 195, 6, H * .2, H * .008, .35, H * .5, 20); }
+      }
+      if (k.walk && !k.hop && !k.queue.length) { k.walk = null; this.check(k); }
+      if (this.phase === 'ask' && k.id !== 'board' && k.up > .8 && !k.held && !k.hop && !k.queue.length) { k.held = true; this.check(k); }
+    }
+    const B = this.kids.get('board');
+    if (B && this.phase === 'ask' && !B.done && !B.walk && !(B.back > 0) && this.qT > .4) for (const p of taps) {
+      const i = Math.round((p.cx / W - .075) / .085), to = Q.lo + i; if (i < 0 || i > 10 || Math.abs(p.cy - this.py) > H * .17 || to === B.n) continue;
+      const d = to > B.n ? 1 : -1; for (let v = B.n + d; v !== to + d; v += d) B.queue.push(v); B.n = to; B.walk = true; break;
+    }
+    if (this.phase === 'ask') {
+      const ks = [...this.kids.values()].filter(k => k.gone < 1);
+      if (this.firstT != null && (ks.every(k => k.done) || this.qT - this.firstT > 9)) {
+        this.phase = 'won'; this.pt = 0; for (const k of ks) if (!k.done && k.miss) { this.tried++; this.log(k, false); }
+        if (this.level === 'auto') { const clean = ks.every(k => k.done && !k.miss); if (clean) { this.bad = 0; if (++this.good >= 3 && this.lv < 3) { this.lv++; this.good = 0; this.levelUp = 1.8; } } else { this.good = 0; if (++this.bad >= 2 && this.lv > 1) { this.lv--; this.bad = 0; } } }
+      }
+    } else if (this.phase === 'won') {
+      this.pt += dt;
+      if (this.pt > 2.3) { if (+this.round && this.n >= +this.round) { this.phase = 'end'; this.pt = 0; this.Q = null; sfx.fanfare(); for (let i = 0; i < 7; i++) burst(W * (.1 + i * .13), H * .2, i * 50, 18, H * .6, H * .016, 1.5, H * .8, 30); } else this.next(); }
+    }
+  },
+  drawPond(t) {
+    const y = H * .6, gr = g.createLinearGradient(0, y, 0, H); gr.addColorStop(0, 'rgba(24,110,170,0)'); gr.addColorStop(.18, 'rgba(22,104,168,.6)'); gr.addColorStop(1, 'rgba(8,36,92,.85)');
+    g.globalAlpha = 1; g.fillStyle = gr; g.fillRect(0, y, W, H - y);
+    g.strokeStyle = 'rgba(170,230,255,.16)'; g.lineWidth = Math.max(1.5, H * .0025); g.lineCap = 'round';
+    for (let i = 0; i < 14; i++) { const yy = H * (.66 + (i % 7) * .046), w = W * (.03 + (i * 7 % 5) * .012), x = ((i * .173 + t * .006 * (i % 2 ? 1 : -1)) % 1 + 1) % 1 * W; g.beginPath(); g.moveTo(x - w, yy); g.quadraticCurveTo(x, yy - H * .006 * Math.sin(t + i), x + w, yy); g.stroke(); }
+  },
+  drawPad(x, y, r, lit, bob) {
+    y += bob; g.fillStyle = 'rgba(4,20,50,.4)'; g.beginPath(); g.ellipse(x, y + r * .16, r, r * .4, 0, 0, TAU); g.fill();
+    const gr = g.createLinearGradient(x - r, y - r * .4, x + r * .4, y + r * .4); gr.addColorStop(0, lit ? '#d4ff8a' : '#7fe08a'); gr.addColorStop(1, lit ? '#54c85a' : '#2a9658');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(x, y); g.ellipse(x, y, r, r * .4, 0, -1.15, TAU - 1.5); g.closePath(); g.fill();
+    g.strokeStyle = lit ? 'rgba(250,255,210,.95)' : 'rgba(200,255,210,.5)'; g.lineWidth = Math.max(1.5, r * .04); g.stroke();
+  },
+  draw(t) {
+    for (const p of people) if (!p.touch) drawBody(p, .5, p.hue);
+    this.drawPond(t);
+    const Q = this.Q, edge = 'rgba(10,20,50,.75)', R = W * .085 * .46, y = this.py;
+    if (this.phase === 'end') {
+      const a = Math.min(1, this.pt * 3);
+      text(`${this.flies} ${this.flies === 1 ? 'firefly' : 'fireflies'} caught!`, W / 2, H * .24, H * .1, { color: '#ffe08a', alpha: a, edge });
+      text(`${this.firsts} of ${this.tried} right the first time`, W / 2, H * .36, H * .05, { alpha: a, edge });
+      if (this.pt > 2) text(this.kids.has('board') ? 'Tap to play again' : 'Both hands up to play again', W / 2, H * .52, H * .045 * (1 + .03 * Math.sin(t * 5) + .2 * clamp(this.again, 0, 1)), { color: '#b9ffcf', edge });
+      return;
+    }
+    const lo = Q ? Q.lo : 0, ks = [...this.kids.values()].slice(0, 6);
+    // numbered hops for the pads, drawn like the jumps on a paper number line
+    const here = new Set(ks.filter(k => Q && !k.hop).map(k => k.vis));
+    for (let i = 0; i <= 10; i++) { const v = lo + i, won = this.phase === 'won' && v === Q.e; this.drawPad(this.px(i), y, R, (Q && here.has(v)) || won, Math.sin(t * 1.3 + i) * H * .002); }
+    if (Q) for (const k of ks) {
+      // after two misses, dotted hops show the way
+      if (k.miss >= 2 && !k.done && !(k.back > 0)) { g.setLineDash([H * .006, H * .012]); for (let v = Q.s; v !== Q.e; v += Q.dir) this.arc(v - lo, v + Q.dir - lo, 'rgba(255,255,255,.5)', null); g.setLineDash([]); }
+      const j = ks.indexOf(k); k.arcs.forEach(([a, b], n) => this.arc(a - lo, b - lo, `hsl(${k.hue},100%,74%)`, ks.length < 3 || j === 0 ? n + 1 : null, j));
+    }
+    for (let i = 0; i <= 10; i++) {
+      const v = lo + i, st = Q ? Q.step : 1, hide = st > 1 && !Q.shown.has(v) && this.phase !== 'won', on = here.has(v);
+      text(hide ? '?' : String(v * st), this.px(i), y + R * 1.02, Math.min(R * .95, H * .062), { color: on ? '#fff3b0' : hide ? '#9fc4ee' : '#ffffff', edge });
+    }
+    if (Q) ks.forEach((k, j) => this.drawFrog(k, j, ks, t, R));
+    for (const z of this.zaps) {
+      const f = this.frogAt(z.k, ks), q = clamp(z.t / .42, 0, 1), back = clamp((z.t - .42) / .2, 0, 1), e = q < .55 ? 0 : (q - .55) / .45, r = e * (1 - back);
+      if (z.t < .42) { g.globalCompositeOperation = 'lighter'; dot(52, z.x, z.y, H * .05, .9); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; }
+      if (r > 0) { g.strokeStyle = '#ff7a9c'; g.lineCap = 'round'; g.lineWidth = H * .01; g.beginPath(); g.moveTo(f.x, f.y - f.s * .48); g.lineTo(lerp(f.x, z.x, r), lerp(f.y - f.s * .48, z.y, r)); g.stroke(); }
+    }
+    if (this.phase === 'ready') {
+      text(NL_TOPICS[this.topic].n, W / 2, H * .24, H * .085, { edge }); text(String(clamp(Math.ceil(this.pt), 1, 3)), W / 2, H * .4, H * .13, { alpha: .55 + .45 * (this.pt % 1), edge });
+      text(this.kids.has('board') ? 'Tap a lily pad and your frog hops there.' : 'Jump to hop. Put both hands up when you get to the answer.', W / 2, H * .53, H * .038, { weight: 600, edge }); return;
+    }
+    const won = this.phase === 'won', line = won ? Q.done : Q.q, f = EXP.pop.fit(line, W * .6, H * .13, H * .1), pop = smEase(Math.min(1, this.qT / .35)), bh = H * .165, cy = H * .205;
+    g.font = `700 ${f.size}px ${FONT}`; const bw = Math.max(H * .4, Math.max(...f.lines.map(l => g.measureText(l).width)) + H * .09);
+    g.globalAlpha = 1; g.fillStyle = won ? 'rgba(14,70,48,.85)' : 'rgba(12,18,52,.85)'; g.strokeStyle = won ? 'rgba(140,255,180,.7)' : 'rgba(150,200,255,.4)'; g.lineWidth = Math.max(2, H * .003);
+    g.beginPath(); g.roundRect(W / 2 - bw / 2 * pop, cy - bh / 2, bw * pop, bh, H * .04); g.fill(); g.stroke();
+    if (pop > .6) f.lines.forEach((l, i) => text(l, W / 2, cy + (i - (f.lines.length - 1) / 2) * f.size * 1.12, f.size));
+    const wait = ks.some(k => k.id !== 'board' && !k.done && k.hops > 0 && k.idle > 1.6 && !(k.back > 0)), none = this.qT > 5 && ks.every(k => k.hops === 0);
+    if (this.levelUp > 0) text('Level up!', W / 2, H * .35, H * .06, { color: '#ffe08a', alpha: Math.min(1, this.levelUp * 2), edge });
+    else if (!won && (wait || none)) text(wait ? 'Are you there? Both hands up!' : this.kids.has('board') ? 'Tap the lily pad with the answer' : `Start at ${Q.s * Q.step}. Jump to hop ${Q.dir > 0 ? 'forward' : 'back'}!`, W / 2, H * .335, H * .038, { weight: 600, color: '#ffe08a', edge });
+    g.globalCompositeOperation = 'lighter'; dot(52, W * .065, H * .2, H * .04, .9); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+    text(String(this.flies), W * .09, H * .2, H * .07, { align: 'left', edge }); if (+this.round) text(`${this.n} of ${this.round}`, W * .05, H * .275, H * .026, { weight: 600, color: '#ffe08a', align: 'left' });
+  },
+  arc(a, b, col, n, j = 0) {
+    const x0 = this.px(a), x1 = this.px(b), y = this.py - H * .012, h = H * (.1 + .012 * j); g.strokeStyle = col; g.lineWidth = Math.max(2.5, H * .005); g.lineCap = 'round'; g.globalAlpha = .9;
+    g.beginPath(); g.moveTo(x0, y); g.quadraticCurveTo((x0 + x1) / 2, y - h * 2, x1, y); g.stroke(); g.globalAlpha = 1;
+    if (n) text(String(n), (x0 + x1) / 2, y - h - H * .026, H * .036, { color: col, edge: 'rgba(10,20,50,.75)' });
+  },
+  // frogs sharing a pad stand side by side
+  frogAt(k, ks) {
+    const lo = this.Q ? this.Q.lo : 0, at = k.hop ? lerp(k.hop.a, k.hop.b, clamp(k.hop.t, 0, 1)) : k.vis, with_ = ks.filter(o => !o.hop && !k.hop && o.vis === k.vis), m = with_.length, i = Math.max(0, with_.indexOf(k));
+    const s = W * .085 * .82 * (m > 1 ? .72 : 1) * (ks.length > 1 ? .9 : 1);
+    return { x: this.px(at - lo) + (m > 1 ? (i - (m - 1) / 2) * s * .62 : 0), y: this.py - (k.hop ? Math.sin(Math.PI * clamp(k.hop.t, 0, 1)) * H * .13 : 0), s };
+  },
+  drawFrog(k, j, ks, t, R) {
+    const f = this.frogAt(k, ks), land = k.hop ? 0 : Math.sin(Math.min(1, k.sq) * Math.PI) * .2, happy = k.done ? Math.abs(Math.sin(t * 7 + j)) * H * .02 : 0, st = k.hop ? .1 : 0, breathe = .015 * Math.sin(t * 2.6 + j);
+    const w = f.s * (1 + land - st), h = f.s * (1 - land + st + breathe); g.globalAlpha = k.gone > .6 ? .45 : 1;
+    g.drawImage(frogSprite(k.hue), f.x - w / 2, f.y - h * .93 - happy, w, h); g.globalAlpha = 1;
+    if (k.up > .08 && !k.done && k.hops > 0 && !(k.back > 0)) { g.strokeStyle = '#ffffff'; g.lineCap = 'round'; g.lineWidth = H * .01; g.beginPath(); g.arc(f.x, f.y - h * .48, f.s * .66, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(k.up / .8, 0, 1)); g.stroke(); }
+  }
+};
+
 /* =========================================================
    APP SHELL
    ========================================================= */
 const CARDS = [
+  { id: 'line', cat: 'learn', name: 'Number Line Jump', desc: 'Jump to hop your frog along the number line. Count, add and take away.', art: artLine, tag: 'New' },
   { id: 'pop', cat: 'learn', name: 'Pop the Answer', desc: 'Pop the bubble with the right answer. Math, reading, science or your own questions.', art: artPop, tag: 'New' },
   { id: 'xmas', cat: 'fun', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
   { id: 'silly', cat: 'fun', name: 'Silly Me', desc: 'Googly eyes, floppy ears, funny hats and a giant head. Tip your head to knock the crown off!', art: artSilly, tag: 'New' },
@@ -6419,6 +6627,19 @@ function artPop() {
   <rect x="84" y="14" width="132" height="48" rx="16" fill="#5aa8ff" opacity=".35" filter="url(#paf)"/><rect x="84" y="14" width="132" height="48" rx="16" fill="rgba(20,34,96,.85)" stroke="#9cc8ff" stroke-width="2.5"/>
   <text x="150" y="48" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="29" fill="#fff">7 + 5 = ?</text>
   ${bub(58, 112, 29, 268, 11)}${bub(242, 112, 29, 322, 13)}${bub(150, 126, 33, 150, 12)}<g stroke="#ffe08a" stroke-width="4" stroke-linecap="round">${rays}</g></svg>`;
+}
+function artLine() {
+  // a frog hopping along numbered lily pads
+  const pad = (x, n, on) => `<ellipse cx="${x}" cy="140" rx="25" ry="10" fill="${on ? '#b8f56e' : '#3fb56a'}" stroke="#d6ffd0" stroke-width="2"/><text x="${x}" y="173" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="22" fill="#fff">${n}</text>`;
+  const arc = (x, n) => `<path d="M${x} 130 Q${x + 30} 62 ${x + 60} 130" fill="none" stroke="#7df0c0" stroke-width="4" stroke-linecap="round"/><text x="${x + 30}" y="88" text-anchor="middle" font-family="Fredoka,sans-serif" font-weight="700" font-size="18" fill="#b9ffe0">${n}</text>`;
+  return `<svg viewBox="0 0 300 188"><defs><filter id="nlf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="8"/></filter></defs>
+  <ellipse cx="150" cy="146" rx="138" ry="20" fill="#2a8fd8" opacity=".45" filter="url(#nlf)"/>${arc(30, 1)}${arc(90, 2)}${[3, 4, 5, 6, 7].map((n, i) => pad(30 + i * 60, n, i === 3)).join('')}
+  <path d="M150 130 Q172 60 206 70" fill="none" stroke="#7df0c0" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 9"/>
+  <g transform="translate(212 78)"><ellipse cx="0" cy="0" rx="34" ry="30" fill="#5fd46a" opacity=".6" filter="url(#nlf)"/><ellipse cx="-22" cy="24" rx="13" ry="7" fill="#3fa850" transform="rotate(30 -22 24)"/><ellipse cx="22" cy="24" rx="13" ry="7" fill="#3fa850" transform="rotate(-30 22 24)"/>
+    <ellipse cx="0" cy="8" rx="25" ry="22" fill="#58cf62"/><ellipse cx="0" cy="15" rx="15" ry="13" fill="#d9f7c9"/><ellipse cx="0" cy="-9" rx="27" ry="18" fill="#6ee077"/>
+    <circle cx="-14" cy="-25" r="10" fill="#6ee077"/><circle cx="14" cy="-25" r="10" fill="#6ee077"/><circle cx="-14" cy="-25" r="7" fill="#fff"/><circle cx="14" cy="-25" r="7" fill="#fff"/><circle cx="-13" cy="-24" r="4" fill="#10142c"/><circle cx="13" cy="-24" r="4" fill="#10142c"/>
+    <path d="M-12 -6 Q0 4 12 -6" fill="none" stroke="#1c5c2c" stroke-width="2.6" stroke-linecap="round"/></g>
+  <circle cx="262" cy="34" r="11" fill="#ffe27a" opacity=".5" filter="url(#nlf)"/><circle cx="262" cy="34" r="4.5" fill="#fff3b8"/></svg>`;
 }
 function artXmas() {
   return `<svg viewBox="0 0 300 188"><defs><linearGradient id="xh" x1="0" x2="1"><stop offset="0" stop-color="#0b5a24"/><stop offset=".45" stop-color="#2ac155"/><stop offset="1" stop-color="#0c6d2c"/></linearGradient>
@@ -6578,7 +6799,7 @@ grid.innerHTML = CARDS.map(c => `<button class="card${c.tag === 'Christmas' ? ' 
   <span class="go"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span></button>`).join('');
 // categories: buttons over the cards. The choice stays while you go in and out of activities
 const CATS = [['all', 'All'], ['learn', 'Learn'], ['move', 'Move'], ['create', 'Create'], ['fun', 'Just for fun'], ['tools', 'Class tools'], ['touch', 'No camera needed']];
-const TOUCH_OK = ['pop', 'bubbles', 'strings', 'band', 'paint', 'magic', 'snowball', 'balloons', 'freeze'];   // each one checked with the camera off
+const TOUCH_OK = ['line', 'pop', 'bubbles', 'strings', 'band', 'paint', 'magic', 'snowball', 'balloons', 'freeze'];   // each one checked with the camera off
 function showCat(c) {
   for (const b of $('#cats').children) { const on = b.dataset.cat === c; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   for (const el of grid.children) el.hidden = c !== 'all' && (c === 'touch' ? !TOUCH_OK.includes(el.dataset.id) : CARDS.find(x => x.id === el.dataset.id).cat !== c);
