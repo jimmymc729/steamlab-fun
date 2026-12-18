@@ -2679,20 +2679,23 @@ EXP.snowball = {
     return out;
   },
   /* A throw at the board with no aim line: send it at whatever is in front of the child,
-     judged by the way the arm swung, never by which hand it is: straight ahead goes to the middle of the body,
-     a swing across reaches all the way to that edge. Finds the launch angle that hits it, so a good throw lands. */
-  autoAim(p, x0, y0, lean) {
-    const teams = this.mode === 'teams', mid = (p.pts[11].x + p.pts[12].x) / 2, k = clamp((Math.abs(lean) - .12) / .75, 0, 1);
-    const bias = lerp(mid, lean < 0 ? 0 : W, k);
+     judged by how far the arm swung sideways (in shoulder widths), never by which hand it is. A straight throw always
+     drifts a little, so a small drift still goes straight ahead of the hand; a big swing reaches all the way to that edge.
+     Finds the launch angle that hits it, so a good throw lands. */
+  autoAim(p, x0, y0, travel) {
+    const teams = this.mode === 'teams', k = clamp((Math.abs(travel) - .45) / 1.05, 0, 1), lean = Math.sign(travel) * k;
+    const bias = lerp(x0, travel < 0 ? 0 : W, k);
     let cands = teams
       ? this.kids().filter(k => k.id !== p.id && this.teamOf(k) !== this.teamOf(p)).map(k => ({ x: k.cx, y: k.cy + k.sc * .45, r: k.sc * .35 }))
-      : this.targets().map(o => ({ x: o.x, y: o.y, r: o.r }));
+      : this.targets().filter(o => o.kind !== 'pen').map(o => ({ x: o.x, y: o.y, r: o.r, o: o.o, pull: 0 }));
+    // penguins are only up for a moment, so they are picked first when they are near the throw, even while popping up or ducking
+    if (!teams) for (const q of this.pens) if (q.st === 'rise' || q.st === 'up' || q.st === 'wind' || (q.st === 'down' && q.pop > .3)) cands.push({ ...this.penSpot({ m: q.m, pop: 1 }), o: q, pen: q, pull: W * (.1 + .09 * Math.min(1, k * 4)) });   // a sideways swing is harder to judge, so it gets more help
     if (!cands.length) {
       const side = teams ? (this.teamOf(p) === 'L' ? 1 : -1) : clamp(lean * 1.6, -.7, .7);
       const v = { x: teams ? side * .95 : side, y: teams ? -.3 : -.75 }, l = Math.hypot(v.x, v.y);
       return { dir: { x: v.x / l, y: v.y / l } };
     }
-    const o = cands.sort((a, b) => Math.abs(a.x - bias) - Math.abs(b.x - bias))[0];
+    const o = cands.sort((a, b) => Math.abs(a.x - bias) - (a.pull || 0) - Math.abs(b.x - bias) + (b.pull || 0))[0];
     const tx = o.x + rand(-.25, .25) * o.r, ty = o.y + rand(-.25, .25) * o.r, sgn = tx >= x0 ? 1 : -1;
     let best = null, bd = 1e9, sp = this.speed();
     for (const m of [1, .7, 1.25, .45, 1.55, .25, 1.9]) {   // softer for a target close by, harder for one right across the screen
@@ -2705,7 +2708,8 @@ EXP.snowball = {
       }
       if (bd < o.r * .4) break;
     }
-    return { dir: best, lock: o, sp };
+    if (o.pen) { o.pen.hold = this.life() + .1; if (o.pen.st === 'down') { o.pen.st = 'rise'; o.pen.t = 0; } }   // it stays up to see the snowball coming
+    return { dir: best, lock: o.o, sp };
   },
   armDir(p, h) {
     const e = p.pts[h.side ? 14 : 13], sh = p.pts[h.side ? 12 : 11];
@@ -2717,9 +2721,9 @@ EXP.snowball = {
     if (!hips.length) return H * .75;
     return Math.min(H * .85, Math.max(...hips.map(q => q.y)) + p.sc * .15);   // about hip height: a bend and a reach, not a full squat
   },
-  throwBall(p, h, dx, dy, t, sp) {
+  throwBall(p, h, dx, dy, t, sp, lock) {
     const r0 = H * .03, team = this.mode === 'teams' ? this.teamOf(p) : null;
-    this.balls.push({ x0: h.x, y0: h.y, dx, dy, sp: sp || this.speed(), g: this.grav(), r0, age: 0, owner: p.id, team, rot: rand(0, TAU) });
+    this.balls.push({ x0: h.x, y0: h.y, dx, dy, sp: sp || this.speed(), g: this.grav(), r0, age: 0, lock, owner: p.id, team, rot: rand(0, TAU) });
     sbSfx.toss();
     this.bitsAt(h.x, h.y, 6, H * .25, 1);
   },
@@ -2837,9 +2841,9 @@ EXP.snowball = {
         else this.backT = .5;
       }
       for (const p of this.pens) {
-        p.t += dt;
+        p.t += dt; p.hold = Math.max(0, (p.hold || 0) - dt);
         if (p.st === 'rise') { p.pop = Math.min(1, p.pop + dt * 5); if (p.pop >= 1) { p.st = 'up'; p.t = 0; sbSfx.squeak(); } }
-        else if (p.st === 'up') { if (p.t > p.stay) { p.st = 'down'; } }
+        else if (p.st === 'up') { if (p.t > p.stay && !p.hold) { p.st = 'down'; } }
         else if (p.st === 'wind') {
           if (p.t > (this.pace === 'lively' ? .75 : 1.2)) {
             const kid = kids.find(k => k.id === p.aim);
@@ -2906,9 +2910,9 @@ EXP.snowball = {
         }
         // aiming: an arm held out to the side with a snowball shows the arc, and the throw follows it
         const ad = this.armDir(p, h);
-        const out = ad && sh && sh.v > .3 && Math.hypot(h.x - sh.x, h.y - sh.y) > p.sc * .95;
+        const out = ad && sh && sh.v > .3 && Math.hypot(h.x - sh.x, h.y - sh.y) > p.sc * 1.2;   // a straight arm: a hand wound up by the ear is not aiming
         if (ad && out && Math.abs(ad.x) > .45 && ad.y < .35 && sp < H * .9 && s.ball >= 1) {
-          if (t - s.aimT > .5 || s.aimX == null) { s.aimX = ad.x; s.aimY = ad.y; }
+          if (t - s.aimT > .5 || s.aimX == null) { s.aimX = ad.x; s.aimY = ad.y; s.aim0 = t; }
           else { const ka = 1 - Math.exp(-dt * 12); s.aimX = lerp(s.aimX, ad.x, ka); s.aimY = lerp(s.aimY, ad.y, ka); const l = Math.hypot(s.aimX, s.aimY) || 1; s.aimX /= l; s.aimY /= l; }
           s.aimT = t; s.ax0 = h.x; s.ay0 = h.y;
         }
@@ -2930,20 +2934,19 @@ EXP.snowball = {
             const jx = h.x - s.lastX, jy = h.y - s.lastY, J = Math.hypot(jx, jy);
             if (J > p.sc * .6 && jy > -J * .5) go = { x: jx, y: jy };
           }
-          const high = t - s.upT < .6, rising = my < -D * .5, diving = my > D * .6 && h.y > this.scoopLine(p) - p.sc * .3;
-          if (!go && !rising && !diving && D > p.sc * (high ? .5 : .9)) go = { x: mx, y: my };
+          const high = t - s.upT < .6, rising = my < -D * .5, diving = my > D * .6 && h.y > this.scoopLine(p) - p.sc * .3 && !(high && sp > p.sc * 3);
+          if (!go && !rising && !diving && D > p.sc * (high ? (my > 0 ? .4 : .5) : .9)) go = { x: mx, y: my };
         }
         // the start of a swing says little about where it is going: follow it for a moment before letting go
-        if (go) s.swing = { t, x: h.x - go.x, y: h.y - go.y, aim: s.aimOK ? { x: s.aimX, y: s.aimY, x0: s.ax0, y0: s.ay0 } : null };
-        const sw = s.swing, mid = (p.pts[11].x + p.pts[12].x) / 2;
+        if (go) s.swing = { t, x: h.x - go.x, y: h.y - go.y, aim: s.aimOK && t - s.aim0 > .4 && this.predict(s.ax0, s.ay0, s.aimX, s.aimY, H * .03, p).hit ? { x: s.aimX, y: s.aimY, x0: s.ax0, y0: s.ay0 } : null };
+        const sw = s.swing, late = sw ? t - sw.t : 0, mid = (p.pts[11].x + p.pts[12].x) / 2;
         // an arm held out one way that then swings past the body is thrown the way it swung, not where it was held
         const crossed = sw && sw.aim && Math.sign(h.x - mid) === -Math.sign(sw.aim.x);
-        if (armed && sw && t - sw.t >= .07 && (crossed || !sw.aim || sp < p.sc * 3 || t - sw.t > .2)) {
-          const gx = h.x - sw.x, gy = h.y - sw.y, L = Math.hypot(gx, gy) || 1;
-          let dir, x0 = h.x, y0 = h.y, v;
+        if (armed && sw && (late > .2 || (late >= .07 && sp < p.sc * 3) || (late > .12 && (crossed || !sw.aim)))) {
+          let dir, x0 = h.x, y0 = h.y, v, lock;
           if (sw.aim && !crossed) { dir = sw.aim; x0 = sw.aim.x0; y0 = sw.aim.y0; }
-          else { const A = this.autoAim(p, h.x, h.y, gx / L); dir = A.dir; v = A.sp; }
-          this.throwBall(p, { x: x0, y: y0 }, dir.x, dir.y, t, v);
+          else { const A = this.autoAim(p, h.x, h.y, (h.x - sw.x) / p.sc); dir = A.dir; v = A.sp; lock = A.lock; }
+          this.throwBall(p, { x: x0, y: y0 }, dir.x, dir.y, t, v, lock);
           s.swing = null; s.ball = 0; s.cd = .3; s.aimT = -9; s.aimOK = false; s.pred = null; s.hist = [{ t, x: h.x, y: h.y }];
         }
         s.lastX = h.x; s.lastY = h.y; s.lastT = t;
@@ -2957,7 +2960,10 @@ EXP.snowball = {
       const b = this.balls[i]; b.age += dt; b.rot += dt * 9;
       const q = this.ballAt(b, b.age);
       let done = false;
+      // a throw meant for one target sails past the others
+      const meant = b.lock && tg.some(o => o.o === b.lock);
       if (b.age >= this.reach()) for (const o of tg) {
+        if (meant && o.o !== b.lock) continue;
         if ((o.kind === 'man' && o.o.st !== 'up') || (o.kind === 'pen' && o.o.st === 'hit') || (o.kind === 'flake' && this.flake !== o.o)) continue;
         if (Math.hypot(q.x - o.x, q.y - o.y) < o.r + q.r + sl) { this.hitTarget(o, q.x, q.y, t, b.team); done = true; break; }
       }
