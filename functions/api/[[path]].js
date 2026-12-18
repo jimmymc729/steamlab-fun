@@ -1,4 +1,4 @@
-/* MoveIt.fun teacher accounts. Runs as a Cloudflare Pages Function at /api/...
+/* Moveit.fun teacher accounts. Runs as a Cloudflare Pages Function at /api/...
    Settings: DB (D1 database), RESEND_API_KEY (secret), FROM_EMAIL, ALLOWED_EMAILS (comma list, or * for everyone).
    Rules this file keeps: only teachers sign in, students are numbers, and any field not listed in clean() is thrown away. */
 const MIN = 60e3, DAY = 864e5;
@@ -190,9 +190,9 @@ async function sendCode(env, email, code) {
   const r = await fetch('https://api.resend.com/emails', {
     method: 'POST', headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      from: env.FROM_EMAIL || 'MoveIt.fun <signin@moveit.fun>', to: [email], subject: `${code} is your MoveIt.fun code`,
-      text: `Your MoveIt.fun sign-in code is ${code}\n\nType it on the screen where you’re signing in. It works for 10 minutes.\n\nIf you didn’t ask for this, you can ignore this email.`,
-      html: `<div style="font-family:system-ui,sans-serif;font-size:17px;color:#141a2e;max-width:460px"><p>Your MoveIt.fun sign-in code is</p><p style="font-size:38px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>Type it on the screen where you’re signing in. It works for 10 minutes.</p><p style="color:#5a6480;font-size:14px">If you didn’t ask for this, you can ignore this email.</p></div>`
+      from: env.FROM_EMAIL || 'Moveit.fun <signin@moveit.fun>', to: [email], subject: `${code} is your Moveit.fun code`,
+      text: `Your Moveit.fun sign-in code is ${code}\n\nType it on the screen where you’re signing in. It works for 10 minutes.\n\nIf you didn’t ask for this, you can ignore this email.`,
+      html: `<div style="font-family:system-ui,sans-serif;font-size:17px;color:#141a2e;max-width:460px"><p>Your Moveit.fun sign-in code is</p><p style="font-size:38px;font-weight:700;letter-spacing:6px;margin:12px 0">${code}</p><p>Type it on the screen where you’re signing in. It works for 10 minutes.</p><p style="color:#5a6480;font-size:14px">If you didn’t ask for this, you can ignore this email.</p></div>`
     })
   });
   return r.ok;
