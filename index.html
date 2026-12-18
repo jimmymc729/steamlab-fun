@@ -163,7 +163,11 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .clS.good{background:rgba(70,220,130,.2);color:#a6ffc8}.clS.mid{background:rgba(255,205,90,.2);color:#ffe29a}.clS.low{background:rgba(255,130,90,.22);color:#ffc4ab}
 .clCard{display:flex;flex-direction:column;gap:8px;padding:16px 18px;border-radius:18px;background:rgba(255,255,255,.05);font-size:17px}.clDots{display:flex;gap:5px;flex-wrap:wrap}.clDots u{width:16px;height:16px;border-radius:50%;border:2px solid #ff9d76}.clDots u.y{background:#4fdc8a;border-color:#4fdc8a}
 .clMiss{display:flex;flex-wrap:wrap;gap:6px 14px;color:#d6e2ff}.clNone{padding:20px 0;font-size:18px;color:var(--dim)}
-.acWho{font-size:19px}.acState{font-size:18px;font-weight:600;color:#a6ffc8}.acLead{font-size:19px}.acSteps{padding-left:24px;margin:8px 0 12px;font-size:17px;line-height:1.6;color:#d6e2ff}.acList{padding-left:22px;font-size:17px;line-height:1.7;color:#d6e2ff}.acIn{max-width:420px}.acStay{display:flex;align-items:center;gap:10px;font-size:17px;min-height:44px}#cls .qHelp a{color:#9cc4ff}.acOK{max-width:620px;line-height:1.35}#cls .acStay input{width:24px;height:24px;flex:none}#cls .acCode{font-size:30px;letter-spacing:8px;max-width:230px}.chip:disabled{opacity:.6}
+.acWho{font-size:19px}.acState{font-size:18px;font-weight:600;color:#a6ffc8}.acState.bad{color:#ffd9a0}.acLead{font-size:19px}
+#cls .pnBox{width:min(520px,100%);align-items:center;text-align:center;outline:none}.pnBox .qHead{align-self:stretch}.pnBox .qMsg{flex:none;text-align:center}.pnBox .qBtns{justify-content:center}
+.pnDots{display:flex;gap:18px;justify-content:center}.pnDots u{width:24px;height:24px;border-radius:50%;border:3px solid #9cb4f0;transition:background .12s,transform .12s}.pnDots u.y{background:#5fd4ff;border-color:#5fd4ff;transform:scale(1.15)}
+.pnPad{display:grid;width:100%;grid-template-columns:repeat(3,minmax(0,92px));gap:10px;justify-content:center}.pnPad button{height:66px;border-radius:20px;font-size:30px;font-weight:700;background:linear-gradient(160deg,rgba(70,110,230,.5),rgba(80,50,170,.5));border:1px solid rgba(160,200,255,.35)}.pnPad button:active{transform:scale(.94)}
+.acSteps{padding-left:24px;margin:8px 0 12px;font-size:17px;line-height:1.6;color:#d6e2ff}.acList{padding-left:22px;font-size:17px;line-height:1.7;color:#d6e2ff}.acIn{max-width:420px}.acStay{display:flex;align-items:center;gap:10px;font-size:17px;min-height:44px}#cls .qHelp a{color:#9cc4ff}.acOK{max-width:620px;line-height:1.35}#cls .acStay input{width:24px;height:24px;flex:none}#cls .acCode{font-size:30px;letter-spacing:8px;max-width:230px}.chip:disabled{opacity:.6}
 .clFoot{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:12px;font-size:15px;color:var(--dim)}
 .whGrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}.whGrid button{min-height:72px;padding:8px 12px;border-radius:20px;font-size:25px;font-weight:700;background:linear-gradient(160deg,rgba(70,110,230,.5),rgba(80,50,170,.5));border:1px solid rgba(160,200,255,.35);overflow-wrap:anywhere}.whGrid button:active{transform:scale(.96)}
 .whFoot{display:flex;justify-content:center;position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;padding:12px 0 18px}.whFoot .chip{font-size:20px;padding:14px 30px}
@@ -7266,12 +7270,13 @@ const acct = {
       this.st.after = r.after; this.put(); more = r.more;
     }
   },
-  show(s) { this.state = s; const el = $('#cls .acState'); if (el) el.textContent = this.line(); },
+  show(s) { this.state = s; const el = $('#cls .acState'); if (el) { el.textContent = this.line(); el.classList.toggle('bad', this.bad()); } },
+  bad() { return !!this.state && this.state !== 'Saving…'; },
   line() { const n = this.waiting().length; return this.state === 'Saving…' ? this.state : n ? `${n} ${n === 1 ? 'answer is' : 'answers are'} saved here and waiting to go online${this.state ? `. ${this.state}` : ''}` : this.state || (this.earlier().length ? 'New answers are saved online by themselves' : 'Everything is saved online'); },
   begin(email) { const old = this.st.who === email ? this.st : {}; this.st = { in: true, who: email, after: old.after || 0, forget: old.forget || [] }; this.put(); },
   /* a class already tied to someone else's account must not be mixed into this one */
   clash(email) { return !!this.st.who && this.st.who !== email && myClass.get().kids.some(k => k.sid); },
-  clear() { clearTimeout(this.timer); this.st = {}; for (const k of ['class1', 'class1_log', 'acct']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} },
+  clear() { clearTimeout(this.timer); this.st = {}; for (const k of ['class1', 'class1_log', 'class1_pin', 'acct']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} },
   async out(wipe) { if (this.busy) await this.busy; await this.api('signout', {}); this.st.in = false; this.put(); if (wipe) this.clear(); },
   /* after the online account is deleted: what's here goes back to being only on this device */
   forgetAll() { clearTimeout(this.timer); this.st = {}; this.put(); const c = myClass.get(); for (const k of c.kids) delete k.sid; myClass.put(c); myClass.keep(myClass.log().map(({ id, up, ...e }) => e)); },
@@ -7316,8 +7321,23 @@ const dataReport = {
     a.href = URL.createObjectURL(new Blob([this.csv(kids, L)], { type: 'text/csv;charset=utf-8' })); a.download = `moveit-data-${who}-${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);   // the link is never added to the page, so the Google tag doesn't see the file name
   }
 };
+/* PIN for My class: on unless the teacher skips it. It stops students peeking. It isn't strong security, because names are still in this browser.
+   Nothing saved yet means the teacher hasn't chosen, so My class asks */
+const classPin = {
+  get() { try { const p = JSON.parse(store.get('class1_pin', 'null')); if (p && typeof p === 'object') return p; } catch (e) {} return null; },
+  put(p) { store.set('class1_pin', JSON.stringify(p)); },
+  on() { const p = this.get(); return !!(p && p.h); },
+  mix(s, n) { let h = 2166136261; for (const c of s + n) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0).toString(36); },
+  set(n) { const s = acct.rid(); this.put({ s, h: this.mix(s, n) }); },
+  off() { this.put({ off: 1 }); },
+  clear() { try { localStorage.removeItem('motionlab_class1_pin'); } catch (e) {} },
+  wait() { const p = this.get(); return p && p.until ? Math.max(0, Math.min(30, Math.ceil((p.until - Date.now()) / 1000))) : 0; },
+  /* five wrong tries, then a 30-second wait */
+  try(n) { const p = this.get(); if (!p || !p.h) return true; if (this.wait()) return false; const ok = p.h === this.mix(p.s, n); p.n = ok ? 0 : (p.n || 0) + 1; delete p.until; if (p.n >= 5) { p.n = 0; p.until = Date.now() + 30000; } this.put(p); return ok; }
+};
 function openClass(tab = 'names', kidId = null) {
   const ed = $('#cls'); let sure = null, msg = '', draft = '', mail = '', step = 'email', wait = false, stay = false, agree = false;
+  let gate = classPin.on() ? 'lock' : myClass.get().kids.length && !classPin.get() ? 'set' : '', pin = '', first = '', idle = 0, tick = 0;
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
   const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = '<div class="qBtns"><button class="clPlay" data-game="line">Play now<small>Number Line Jump</small></button><button class="clPlay" data-game="reach">Play now<small>Reach &amp; Balance</small></button></div>';
   const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Tap Play now, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>
@@ -7327,7 +7347,9 @@ function openClass(tab = 'names', kidId = null) {
       ${c.kids.length ? `<div class="clNames">${c.kids.map(k => `<div class="clKid"><input maxlength="24" aria-label="Name" data-id="${k.id}" value="${esc(k.name)}"><button class="qDel" data-del="${k.id}" aria-label="Remove ${esc(k.name)}">${sure === k.id ? 'Remove?' : '×'}</button></div>`).join('')}</div>
       ${sure && sure !== 'all' ? '<p class="qHelp">Tap “Remove?” again to take this name off the list and delete its data.</p>' : ''}
       <div class="chips clAsk"><span>Ask who’s playing</span><button class="chip${c.ask !== false ? ' on' : ''}" data-ask="1">On</button><button class="chip${c.ask === false ? ' on' : ''}" data-ask="0">Off</button></div>
-      <p class="qHelp">When it’s on, Number Line Jump and Reach &amp; Balance ask for a name before they start. You can always choose “Just play.”</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
+      <p class="qHelp">When it’s on, Number Line Jump and Reach &amp; Balance ask for a name before they start. You can always choose “Just play.”</p>
+      <div class="chips clAsk"><span>PIN lock</span><button class="chip${classPin.on() ? ' on' : ''}" data-pin="1">On</button><button class="chip${classPin.on() ? '' : ' on'}" data-pin="0">Off</button>${classPin.on() ? '<button class="chip solo" data-pin="new">Change PIN</button>' : ''}</div>
+      <p class="qHelp">When it’s on, My class asks for your PIN each time it opens. Games never ask for it.</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
   const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first. Data shows up here after someone plays.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(g => `<span class="clSub"><small>${g.n}</small>${g.skills.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('')}</span>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
       <div class="clKey"><i class="clS good">Got it</i><i class="clS mid">Getting there</i><i class="clS low">Needs practice</i><i class="clS new">Just started</i></div>${L.length ? '' : play}<p class="qHelp">Right on the first try, or goals met, out of the last 10. Tap a name to see more.</p>`;
   const one = (k, L) => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(g => `<h4 class="clHd">${g.n}</h4>` + g.skills.map(s => {
@@ -7335,7 +7357,7 @@ function openClass(tab = 'names', kidId = null) {
     return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${s.sub === 'move' ? `Met the goal ${s.ok} of the last ${s.of} tries.` : `${s.ok} of the last ${s.of} right on the first try.`}</p>${s.sub === 'move' ? myClass.sides(s.all).map(x => `<p><b>${x.side === 'left' ? 'Left' : 'Right'}:</b> ${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}</p>`).join('') : ''}${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Missed:</b> ${miss.map(e => `<span>${esc(e.q)}${e.wrong != null ? ` (landed on ${esc(e.wrong)})` : ''}</span>`).join('')}</p>` : ''}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p>' + play}`; };
   const many = n => `${n} ${n === 1 ? 'answer' : 'answers'}`;
   const account = c => {
-    if (acct.on()) { const old = acct.earlier().length, unnamed = c.kids.filter(k => k.name === 'Student ' + k.sid).length; return `<p class="acWho">Signed in as <b>${esc(acct.mask(acct.st.who))}</b></p><p class="acState" role="status">${esc(acct.line())}</p>
+    if (acct.on()) { const old = acct.earlier().length, unnamed = c.kids.filter(k => k.name === 'Student ' + k.sid).length; return `<p class="acWho">Signed in as <b>${esc(acct.mask(acct.st.who))}</b></p><p class="acState${acct.bad() ? ' bad' : ''}" role="status">${esc(acct.line())}</p>
       ${unnamed ? `<p class="qHelp">${unnamed === 1 ? '1 student has' : `${unnamed} students have`} no name on this device yet. Load your names file below, or type the names in the Names tab.</p>` : ''}
       ${old ? `<div class="qBtns"><button class="chip on acOld">Save ${many(old)} from before you signed in</button></div>` : ''}
       <h4 class="clHd">Use your class on another device</h4><p class="qHelp">To protect students, only numbers are saved online. Another device shows “Student 123456” until you give it the names. Only using this device? You can skip this, or save a file as a backup.</p>
@@ -7363,7 +7385,51 @@ function openClass(tab = 'names', kidId = null) {
     if (b.classList.contains('acSave')) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([acct.names()], { type: 'application/json' })); a.download = 'MoveIt class names.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); msg = 'Saved to your downloads. You don’t need to open the file. It has student names in it, so keep it private.'; return; }
     if (b.classList.contains('acOut')) return run(() => acct.out(false));
   };
+  const PIN_T = { lock: 'Type your PIN', set: 'Choose a 4-digit PIN', again: 'Type it again' }, dots = () => [0, 1, 2, 3].map(i => `<u class="${i < pin.length ? 'y' : ''}"></u>`).join('');
+  const pad = () => `<h3>${PIN_T[gate]}</h3>${gate === 'set' ? `<p class="qHelp">It keeps students out of My class. Games never ask for it. ${acct.st.who ? 'If you forget it, we can email you a code.' : 'Write it down somewhere safe. If you forget it, you’ll have to delete this class and start again.'}</p>` : ''}
+      <div class="pnDots" role="img" aria-label="${pin.length} of 4 numbers typed">${dots()}</div><span class="qMsg clMsg pnMsg" role="status">${esc(msg)}</span>
+      <div class="pnPad">${[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => `<button data-n="${n}">${n}</button>`).join('')}<span></span><button data-n="0">0</button><button class="pnBack" aria-label="Erase">⌫</button></div>
+      <div class="qBtns">${gate === 'lock' ? '<button class="chip solo pnForgot">I forgot my PIN</button>' : gate === 'set' ? classPin.on() ? '<button class="chip solo pnKeep">Keep my old PIN</button>' : '<button class="chip solo pnSkip">Skip, no PIN</button>' : '<button class="chip solo pnRedo">Start over</button>'}</div>`;
+  const forgot = () => `<h3>Forgot your PIN?</h3>${acct.st.who ? step === 'code' ? `<p>We emailed a 6-digit code to <b>${esc(acct.mask(acct.st.who))}</b>. If it doesn’t come, check spam.</p><label class="clLab acIn">Code<input class="acCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="6-digit code"></label><div class="qBtns"><button class="chip on pnCode"${wait ? ' disabled' : ''}>${wait ? 'Checking…' : 'Continue'}</button><button class="chip solo pnResend">Send a new code</button></div>`
+      : `<p>We can email a code to <b>${esc(acct.mask(acct.st.who))}</b>. Then you can choose a new PIN.</p><div class="qBtns"><button class="chip on pnSend"${wait ? ' disabled' : ''}>${wait ? 'Sending…' : 'Email me a code'}</button></div>` : ''}
+      <span class="qMsg clMsg" role="status">${esc(msg)}</span>
+      <h4 class="clHd">${acct.st.who ? 'Can’t get the email?' : 'Start again'}</h4><p class="qHelp">You can delete the class on this device and start again. ${acct.st.who ? 'Results already saved online stay in your account.' : 'Its names and data can’t be brought back.'}</p>
+      <label class="clLab acIn">To delete it, type DELETE<input class="pnWord" autocomplete="off" autocapitalize="characters" maxlength="10"></label><div class="qBtns"><button class="chip solo pnDel">Delete class on this device</button><button class="chip solo pnLock">Back</button></div>`;
+  /* locks by itself after three minutes without a touch */
+  const bump = () => { clearTimeout(idle); if (!gate && classPin.on()) idle = setTimeout(() => { if (!ed.classList.contains('on')) return; keep(); sure = null; msg = ''; pin = ''; gate = 'lock'; paint(); }, 180000); };
+  const shut = () => { clearTimeout(idle); clearTimeout(tick); ed.classList.remove('on'); ed.innerHTML = ''; };
+  const held = () => { clearTimeout(tick); const w = gate === 'lock' ? classPin.wait() : 0; if (w) { msg = `Too many tries. Wait ${w} ${w === 1 ? 'second' : 'seconds'}.`; const m = ed.querySelector('.pnMsg'); if (m) m.textContent = msg; tick = setTimeout(() => { if (!held()) { msg = ''; refresh(); } }, 500); } return w; };
+  const press = n => {
+    if (held() || pin.length > 3) return; if (n == null) pin = pin.slice(0, -1); else pin += n; msg = '';
+    const d = ed.querySelector('.pnDots'); d.innerHTML = dots(); d.setAttribute('aria-label', `${pin.length} of 4 numbers typed`); ed.querySelector('.pnMsg').textContent = ''; if (pin.length < 4) return;
+    setTimeout(() => {   // a beat, so the last dot is seen
+      if (pin.length < 4 || !ed.classList.contains('on')) return; const p = pin; pin = '';
+      if (gate === 'lock') { if (classPin.try(p)) gate = ''; else if (!held()) msg = 'That’s not it. Try again.'; }
+      else if (gate === 'set') { first = p; gate = 'again'; }
+      else if (gate === 'again') { if (p === first) { classPin.set(p); gate = ''; msg = 'PIN saved. My class will ask for it next time.'; } else { gate = 'set'; msg = 'Those didn’t match. Choose your PIN again.'; } first = ''; }
+      paint(); bump();
+    }, 160);
+  };
+  const gateTap = b => {
+    const run = async f => { wait = true; paint(); try { await f(); } catch (x) { msg = x.message; } wait = false; refresh(); bump(); }, is = x => b.classList.contains(x);
+    if (b.dataset.n) return press(b.dataset.n); if (is('pnBack')) return press(null);
+    msg = ''; pin = '';
+    if (is('pnSkip')) { classPin.off(); gate = ''; msg = 'No PIN set. You can turn it on below any time.'; }
+    else if (is('pnKeep')) gate = '';
+    else if (is('pnRedo')) { first = ''; gate = 'set'; }
+    else if (is('pnForgot')) { step = 'email'; gate = 'forgot'; }
+    else if (is('pnLock')) gate = 'lock';
+    else if (is('pnResend')) step = 'email';
+    else if (is('pnSend')) return run(async () => { await acct.api('code', { email: acct.st.who }); step = 'code'; });
+    else if (is('pnCode')) { const code = ed.querySelector('.acCode').value; return run(async () => { await acct.api('signin', { email: acct.st.who, code, stay: false }); acct.begin(acct.st.who); classPin.clear(); step = 'email'; gate = 'set'; acct.soon(200); }); }
+    else if (is('pnDel')) {
+      if (ed.querySelector('.pnWord').value.trim().toUpperCase() !== 'DELETE') msg = 'Type DELETE in the box first.';
+      else { if (acct.st.who) acct.api('signout', {}).catch(() => {}); acct.clear(); gate = ''; step = 'email'; tab = 'names'; kidId = null; msg = 'The class on this device is deleted.'; }
+    }
+    paint(); bump();
+  };
   const paint = () => {
+    if (gate) { ed.innerHTML = `<div class="qBox pnBox" tabindex="-1" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>${gate === 'forgot' ? forgot() : pad()}</div>`; if (gate !== 'forgot') ed.firstChild.focus({ preventScroll: true }); held(); return; }
     const c = myClass.get(), L = tab === 'res' ? myClass.log() : [], k = kidId && c.kids.find(x => x.id === kidId);
     ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
       <div class="qSets"><button class="chip${tab === 'names' ? ' on' : ''}" data-tab="names">Names</button><button class="chip${tab === 'res' ? ' on' : ''}" data-tab="res">Data</button>${ACCT_READY ? `<button class="chip${tab === 'acct' ? ' on' : ''}" data-tab="acct">Account</button>` : ''}</div>
@@ -7380,11 +7446,16 @@ function openClass(tab = 'names', kidId = null) {
   if (acct.on()) acct.sync().then(refreshList);
   function refreshList() { if (ed.classList.contains('on') && tab !== 'names' && ed.querySelector('.qBox') && !sure) paint(); }
   paint(); ed.classList.add('on');
-  ed.onkeydown = e => { if (e.key === 'Enter' && e.target.matches('.acMail,.acCode')) ed.querySelector('.acSend,.acIn2')?.click(); };
+  ed.oninput = bump; bump();
+  ed.onkeydown = e => {
+    bump(); if (gate && gate !== 'forgot') { if (/^\d$/.test(e.key)) { e.preventDefault(); press(e.key); } else if (e.key === 'Backspace') { e.preventDefault(); press(null); } return; }
+    if (e.key === 'Enter' && gate && e.target.matches('.acCode')) { ed.querySelector('.pnCode').click(); return; }
+    if (e.key === 'Enter' && e.target.matches('.acMail,.acCode')) ed.querySelector('.acSend,.acIn2')?.click();
+  };
   ed.onclick = e => {
-    const b = e.target.closest('button'); if (!b) return; keep(); const was = sure; sure = null; msg = '';
-    if (b.classList.contains('clX')) { ed.classList.remove('on'); ed.innerHTML = ''; return; }
-    if (b.classList.contains('clPlay')) { ed.classList.remove('on'); ed.innerHTML = ''; const G = EXP[b.dataset.game]; open(b.dataset.game); if (!G.choosing) G.pickName('Who’s playing?'); return; }
+    const b = e.target.closest('button'); if (!b) return; if (b.classList.contains('clX')) { keep(); shut(); return; } if (gate) { gateTap(b); return; }
+    keep(); const was = sure; sure = null; msg = ''; bump();
+    if (b.classList.contains('clPlay')) { shut(); const G = EXP[b.dataset.game]; open(b.dataset.game); if (!G.choosing) G.pickName('Who’s playing?'); return; }
     const c = myClass.get();
     if (b.dataset.rep) { const ks = kidId ? c.kids.filter(k => k.id === kidId) : c.kids, L = myClass.log(); dataReport[b.dataset.rep === 'csv' ? 'save' : 'print'](ks, L); return; }
     if (b.classList.contains('acLoad')) { ed.querySelector('.acFile').click(); return; }
@@ -7399,13 +7470,14 @@ function openClass(tab = 'names', kidId = null) {
     else if (b.dataset.kid) kidId = b.dataset.kid;
     else if (b.classList.contains('clBack')) kidId = null;
     else if (b.dataset.ask) { c.ask = b.dataset.ask === '1'; myClass.put(c); }
+    else if (b.dataset.pin) { if (b.dataset.pin === '0') { classPin.off(); msg = 'PIN lock is off.'; } else if (b.dataset.pin === 'new' || !classPin.on()) { pin = first = ''; gate = 'set'; } }
     else if (b.classList.contains('clAdd')) {
       const got = myClass.parse(draft), same = []; let n = 0;
       for (const nm of got) { if (c.kids.some(k => k.name.toLowerCase() === nm.toLowerCase())) same.push(nm); else if (c.kids.length < 60) { c.kids.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: nm }); n++; } }
-      myClass.put(c); draft = ''; msg = !got.length ? 'Type a name first.' : (n ? `Added ${n} ${n === 1 ? 'name' : 'names'}. ` : '') + (same.length ? `${same[0]} is already on the list. Add an initial to tell them apart.` : '');
+      myClass.put(c); draft = ''; msg = !got.length ? 'Type a name first.' : (n ? `Added ${n} ${n === 1 ? 'name' : 'names'}. ` : '') + (same.length ? `${same[0]} is already on the list. Add an initial to tell them apart.` : ''); if (n && !classPin.get()) { gate = 'set'; msg = ''; }
     }
     else if (b.dataset.del) { if (was === b.dataset.del) { const gone = c.kids.find(k => k.id === was); if (gone && gone.sid && acct.st.who) { (acct.st.forget = acct.st.forget || []).push(gone.sid); acct.put(); acct.soon(100); } c.kids = c.kids.filter(k => k.id !== was); myClass.put(c); store.set('class1_log', JSON.stringify(myClass.log().filter(x => x.kid !== was))); } else sure = b.dataset.del; }
-    else if (b.classList.contains('clWipe')) { if (was === 'all') { for (const k of ['class1', 'class1_log']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} if (acct.st.who) { acct.st = {}; acct.put(); } } else sure = 'all'; }
+    else if (b.classList.contains('clWipe')) { if (was === 'all') { for (const k of ['class1', 'class1_log', 'class1_pin']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} if (acct.st.who) { acct.st = {}; acct.put(); } } else sure = 'all'; }
     const box = ed.querySelector('.qBox'), y = box ? box.scrollTop : 0; paint(); ed.querySelector('.qBox').scrollTop = b.dataset.tab || b.dataset.kid ? 0 : y;
   };
   ed.onchange = e => { if (e.target.matches('.acFile')) { const f = e.target.files[0]; if (f) f.text().then(t => { const n = acct.loadNames(t); msg = n == null ? 'That isn’t a MoveIt names file.' : `Loaded ${n} ${n === 1 ? 'name' : 'names'}.`; refresh(); }); return; } keep(); };
