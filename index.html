@@ -6406,13 +6406,13 @@ EXP.pop = {
 };
 
 /* the little character that shows children what to do. x, y = between the shoulders, sc = shoulder width, v = joint angles; parts named in `on` turn yellow */
-function drawBuddy(x, y, sc, v, { on = '', dim = 0, a = 1, legs = [] } = {}) {
+function drawBuddy(x, y, sc, v, { on = '', dim = 0, a = 1, legs = [], hot = '#ffd84a' } = {}) {
   const o = { x, y }, P = Array.from({ length: 33 }, () => ({ x, y, v: 0 })), put = (i, q) => { P[i] = { x: q.x, y: q.y, v: 1 }; return P[i]; };
   for (const [d, S, E, Wr, Hp, K, A, n] of [[-1, 11, 13, 15, 23, 25, 27, 0], [1, 12, 14, 16, 24, 26, 28, 2]]) {
     put(Wr, cmPoint(put(E, cmPoint(put(S, { x: x + d * sc / 2, y: o.y }), v[n], sc * .82)), v[n + 1], sc * .78));
     put(A, cmPoint(put(K, cmPoint(put(Hp, { x: x + d * sc * .34, y: o.y + sc * 1.35 }), v[4 + n], sc * 1.15)), v[5 + n], sc * 1.1));
   }
-  const ink = '#0c1336', Y = '#ffd84a', body = `rgb(${Math.round(lerp(122, 78, dim))},${Math.round(lerp(158, 100, dim))},${Math.round(lerp(255, 175, dim))})`, pale = `rgb(${Math.round(lerp(214, 150, dim))},${Math.round(lerp(228, 170, dim))},${Math.round(lerp(255, 215, dim))})`, pants = `rgb(${Math.round(lerp(72, 52, dim))},${Math.round(lerp(96, 68, dim))},${Math.round(lerp(196, 135, dim))})`;
+  const ink = '#0c1336', Y = hot, body = `rgb(${Math.round(lerp(122, 78, dim))},${Math.round(lerp(158, 100, dim))},${Math.round(lerp(255, 175, dim))})`, pale = `rgb(${Math.round(lerp(214, 150, dim))},${Math.round(lerp(228, 170, dim))},${Math.round(lerp(255, 215, dim))})`, pants = `rgb(${Math.round(lerp(72, 52, dim))},${Math.round(lerp(96, 68, dim))},${Math.round(lerp(196, 135, dim))})`;
   g.globalAlpha = a; g.lineCap = g.lineJoin = 'round';
   const line = (ix, w, col) => { for (const [lw, cl] of [[w + sc * .1, ink], [w, col]]) { g.strokeStyle = cl; g.lineWidth = lw; g.beginPath(); ix.forEach((k, i) => i ? g.lineTo(P[k].x, P[k].y) : g.moveTo(P[k].x, P[k].y)); g.stroke(); } }, ball = (q, r, col) => { g.fillStyle = ink; g.beginPath(); g.arc(q.x, q.y, r + sc * .05, 0, TAU); g.fill(); g.fillStyle = col; g.beginPath(); g.arc(q.x, q.y, r, 0, TAU); g.fill(); };
   const legOn = k => on === 'legs' && legs.includes(k);
@@ -6971,6 +6971,161 @@ EXP.letters = {
   }
 };
 
+/* ---------- Reach & Balance ----------
+   Catch stars with the hand whose color matches, then stand on one foot while a tower of stars lights up.
+   Saves what occupational and physical therapists look for: which side, crossing the middle of the body, how high an arm goes, and seconds on one foot.
+   All of it is an estimate from the camera. */
+const RB_MOVES = {
+  up: { n: 'Reaching up', t: 'reach up high!', at: [[.3, -1.35], [.25, -1.5], [.2, -1.62]] },
+  out: { n: 'Reaching out', t: 'reach out wide!', at: [[1.3, -.2], [1.42, -.25], [1.55, -.3]] },
+  across: { n: 'Reaching across', t: 'reach across!', at: [[-1.3, .4], [-1.45, .15], [-1.58, -.05]] }
+}, RB_HUE = { left: 192, right: 30 }, RB_R = [.52, .44, .38], RB_HOLD = [.25, .6, 1.2], RB_GOAL = [5, 10, 20];
+function rbStar(x, y, r, hue, a = 1, off = false) {
+  if (r <= 0) return; g.globalAlpha = a; g.lineJoin = 'round'; g.beginPath();
+  for (let i = 0; i < 10; i++) { const q = -Math.PI / 2 + i * Math.PI / 5, R = i % 2 ? r * .52 : r; g.lineTo(x + Math.cos(q) * R, y + Math.sin(q) * R); } g.closePath();
+  if (off) { g.strokeStyle = 'rgba(190,210,255,.4)'; g.fillStyle = 'rgba(12,18,52,.5)'; g.lineWidth = Math.max(1.5, r * .13); g.fill(); g.stroke(); g.globalAlpha = 1; return; }
+  const q = g.createLinearGradient(x, y - r, x, y + r); q.addColorStop(0, `hsl(${hue},100%,88%)`); q.addColorStop(.55, `hsl(${hue},100%,64%)`); q.addColorStop(1, `hsl(${hue},95%,50%)`);
+  g.fillStyle = q; g.strokeStyle = `hsl(${hue},100%,${hue === RB_HUE.right ? 80 : 84}%)`; g.lineWidth = r * .2; g.stroke(); g.fill(); g.globalAlpha = 1;
+}
+EXP.reach = {
+  title: 'Reach & Balance',
+  mode: store.get('rb_mode', 'mix'), level: store.get('rb_level', '1'), read: store.get('rb_read', 'on'),
+  start() { this.kids = new Map(); this.who = null; this.lock = null; this.choosing = false; this.newGame(true); this.controls(); if (myClass.on()) this.pickName('Who’s playing?'); },
+  stop() { this.choosing = false; this.who = null; shutWho(); },
+  pickName: EXP.line.pickName, only: EXP.line.only,
+  newGame(first) {
+    const sides = ['left', 'right'], set = () => shuffle(Object.keys(RB_MOVES).flatMap(m => sides.map(side => ({ m, side })))), bal = side => ({ m: 'bal', side }), [a, b] = shuffle(sides), R = set();
+    this.tasks = this.mode === 'reach' ? [...R, ...set()] : this.mode === 'balance' ? [bal(a), bal(b), bal(a), bal(b)] : [...R.slice(0, 3), bal(a), ...R.slice(3), bal(b)];
+    this.phase = 'ready'; this.pt = first === true ? 7 : 4.5; this.i = -1; this.T = null; this.got = []; this.stars = 0; this.best = {}; this.fly = []; this.saved = 0; this.again = 0; this.kids.forEach(k => this.clear(k));
+  },
+  controls() {
+    setControls([
+      { label: 'Practice', opts: [['mix', 'Both'], ['reach', 'Reaching'], ['balance', 'Balance']], val: this.mode, set: v => { this.mode = v; store.set('rb_mode', v); this.newGame(); } },
+      { label: 'Level', opts: [['1', 'Easy'], ['2', 'Medium'], ['3', 'Hard']], val: this.level, set: v => { this.level = v; store.set('rb_level', v); this.newGame(); } },
+      { label: 'Read aloud', opts: [['on', 'On'], ['off', 'Off']], val: this.read, set: v => { this.read = v; store.set('rb_read', v); } },
+      ...(myClass.on() ? [{ button: this.who ? 'Next player' : 'Pick a name', on: () => this.pickName('Who’s next?') }] : []),
+      { button: 'Skip', on: () => { if (this.phase === 'ask') this.next(); } }, { button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } }
+    ]);
+  },
+  get lv() { return +this.level - 1; },
+  clear(k) { Object.assign(k, { done: false, hold: 0, wr: 0, wrong: false, hint: 0, deg: 0, seenT: 0, on: false, up: 0, off: 0, tries: 0, other: 0, nofeet: 0, ax: null }); },
+  line(T) { return T.m === 'bal' ? `Stand on your ${T.side} foot` : `${T.side === 'left' ? 'Left' : 'Right'} hand, ${RB_MOVES[T.m].t}`; },
+  next() {
+    this.i++; this.kids.forEach(k => this.clear(k));
+    if (this.i >= this.tasks.length) { this.phase = 'end'; this.pt = 0; this.T = null; sfx.fanfare(); for (let i = 0; i < 7; i++) burst(W * (.1 + i * .13), H * .2, i * 50, 18, H * .6, H * .016, 1.5, H * .8, 30); return; }
+    this.T = this.tasks[this.i]; this.phase = 'ask'; this.qT = 0; this.endT = null; if (this.read === 'on') say(this.line(this.T), { rate: .9 }); sfx.whoosh();
+  },
+  /* where a body part is. The picture works like a mirror, so a child's left side is on the left of the screen */
+  pt_(k, side, i) { return k.p.pts[i + ((side === 'left') === mirror ? 0 : 1)]; },
+  hand(k, side) { const e = this.pt_(k, side, 13), w = this.pt_(k, side, 15); return { x: w.x + (w.x - e.x) * .25, y: w.y + (w.y - e.y) * .25, v: w.v }; },
+  log(k, right, v, u) {
+    const T = this.T, bal = T.m === 'bal', e = { game: 'reach', subject: 'move', topic: bal ? 'One-foot balance' : RB_MOVES[T.m].n, level: +this.level, q: bal ? `${T.side} foot, ${RB_GOAL[this.lv]} seconds` : `${T.side} hand`, right, wrong: null, sec: +this.qT.toFixed(1), mode: 'camera', side: T.side };
+    if (v != null) { e.v = v; e.u = u; } learnLog(e); if (this.who) { myClass.add(this.who.id, e); this.saved = 2; }
+  },
+  win(k, x, y) {
+    k.done = true; this.stars++; const hue = RB_HUE[this.T.side]; this.fly.push({ x, y, hue, t: 0, i: this.i }); this.got[this.i] = this.got[this.i] || 0;
+    [0, 4, 7, 12].forEach((s, i) => tone(523 * 2 ** (s / 12), .24, { type: 'triangle', vol: .12, at: i * .07 })); sfx.pop(1.2); burst(x, y, hue, 34, H * .6, H * .015, .9, H * .4, 30); ring(x, y, hue, H * .03, H * .16, .5, H * .009);
+  },
+  reaching(k, dt) {
+    const T = this.T, L = this.lv, sc = k.p.sc, S = this.pt_(k, T.side, 11), O = this.pt_(k, T.side === 'left' ? 'right' : 'left', 11), hd = this.hand(k, T.side), ot = this.hand(k, T.side === 'left' ? 'right' : 'left'), [ax, ay] = RB_MOVES[T.m].at[L], s = Math.sign(S.x - O.x) || 1;
+    // the star stays put while a child leans, but follows if they walk
+    const X = S.x + s * ax * sc, Y = S.y + ay * sc; if (k.ax == null) { k.ax = X; k.ay = Y; } else { const far = Math.hypot(X - k.ax, Y - k.ay) > sc * .7, z = Math.min(1, dt * (far ? 5 : .7)); k.ax += (X - k.ax) * z; k.ay += (Y - k.ay) * z; }
+    const x = clamp(k.ax, H * .06, W - H * .06), y = Math.max(H * .08, k.ay), r = sc * RB_R[L], near = h => h.v > .3 && Math.hypot(h.x - x, h.y - y) < r; k.tx = x; k.ty = y; k.r = r;
+    if (T.m === 'up' && hd.v > .5) { const dx = hd.x - S.x, dy = hd.y - S.y, d = Math.acos(clamp(dy / (Math.hypot(dx, dy) || 1), -1, 1)) * 180 / Math.PI; k.degs = (k.degs ?? d) + (d - (k.degs ?? d)) * Math.min(1, dt * 10); k.deg = Math.max(k.deg, k.degs); }
+    if (this.qT < .5) return;
+    k.hold = near(hd) ? k.hold + dt : Math.max(0, k.hold - dt * 2);
+    k.wr = near(ot) && !near(hd) ? k.wr + dt : 0; if (k.wr > .5) { k.wrong = true; k.hint = 1.5; }
+    if (k.hold > RB_HOLD[L]) { this.log(k, !k.wrong, T.m === 'up' ? Math.round(k.deg) : null, '°'); this.win(k, x, y); }
+  },
+  balancing(k, dt) {
+    const T = this.T, goal = RB_GOAL[this.lv], oth = T.side === 'left' ? 'right' : 'left', sc = k.p.sc, A = this.pt_(k, T.side, 27), B = this.pt_(k, oth, 27), Ka = this.pt_(k, T.side, 25), Kb = this.pt_(k, oth, 25);
+    const feet = A.v > .4 && B.v > .4, knees = Ka.v > .4 && Kb.v > .4; if (!feet && !knees) { k.nofeet += dt; return; } k.nofeet = 0;
+    const d = feet ? (A.y - B.y) / sc : (Ka.y - Kb.y) / sc * 1.5, up = d > (k.on ? .17 : .3); k.other = d < -.3 ? k.other + dt : 0; if (this.qT < .6) return;
+    if (!k.on) { if (up && (k.off += dt) > .12) { k.on = true; k.up = 0; k.off = 0; } else if (!up) k.off = 0; return; }
+    if (up) {
+      k.off = 0; const was = Math.floor(k.up); k.up += dt; this.best[T.side] = Math.max(this.best[T.side] || 0, Math.min(goal, k.up));
+      const n = Math.floor(k.up); if (n > was) { tone(330 * 2 ** (NL_NOTES[Math.min(10, Math.floor((n - 1) * 10 / goal))] / 12), .22, { type: 'triangle', vol: .13 }); const c = this.tower(k), q = c.at(n - 1); burst(q.x, q.y, RB_HUE[T.side], 8, H * .25, H * .009, .5, H * .3, 20); }
+      if (k.up >= goal) { this.log(k, true, goal, 's'); const c = this.tower(k).at(goal - 1); this.win(k, c.x, c.y); }
+    } else if ((k.off += dt) > .25) {   // the foot came down
+      k.on = false; k.off = 0; if (k.up >= 1) { k.tries++; this.log(k, false, +k.up.toFixed(1), 's'); k.last = k.up; k.lastT = 2; tone(220, .16, { type: 'sine', vol: .1, to: 175 }); if (k.tries >= 3) k.done = true; } k.up = 0;
+    }
+  },
+  /* the stars that light up, one for each second, from the floor to the shoulders */
+  tower(k) {
+    const n = RB_GOAL[this.lv], P = k.p.pts, sc = k.p.sc, s = this.T.side === 'left' ? -1 : 1, y0 = Math.min(H * .84, k.p.cy + sc * 3), y1 = Math.max(H * .22, (P[11].y + P[12].y) / 2 - sc * .6), x = clamp(k.p.cx + s * sc * 2, W * .03, W * .97);
+    return { x, y0, y1, n, r: Math.min(H * .03, (y0 - y1) / n * .42), at: i => ({ x, y: lerp(y0, y1, n > 1 ? i / (n - 1) : 0) }) };
+  },
+  update(dt, t) {
+    if (this.choosing) return; this.saved = Math.max(0, this.saved - dt);
+    let ps = people.filter(p => !p.touch && !p.lost && p.pts && p.pts[11].v > .3 && p.pts[12].v > .3); if (this.who) ps = this.only(ps, dt);
+    const seen = new Set(); for (const p of ps) { let k = this.kids.get(p.id); if (!k) { k = { id: p.id, up2: 0 }; this.clear(k); this.kids.set(p.id, k); } k.p = p; k.gone = 0; seen.add(p.id); const m = (p.pts[11].y + p.pts[12].y) / 2 - p.sc * .55; k.up2 = p.pts[15].y < m && p.pts[16].y < m ? k.up2 + dt : Math.max(0, k.up2 - dt * 3); }
+    for (const [id, k] of this.kids) if (!seen.has(id)) { k.gone += dt; k.up2 = 0; if (k.gone > (this.who ? 8 : 2)) this.kids.delete(id); }
+    for (let i = this.fly.length - 1; i >= 0; i--) { const f = this.fly[i], was = f.t; f.t += dt; if (was < .75 && f.t >= .75) { this.got[f.i] = f.hue; const q = this.slot(f.i); sfx.chime(880); ring(q.x, q.y, f.hue, H * .01, H * .06, .35, H * .005); this.fly.splice(i, 1); } }
+    if (this.phase === 'ready') { const a = Math.ceil(this.pt); this.pt -= dt; if (Math.ceil(this.pt) !== a && this.pt > 0 && this.pt < 3) sfx.tick(); if (this.pt <= 0) { sfx.go(); this.next(); } return; }
+    const ks = [...this.kids.values()].filter(k => k.gone < .4);
+    if (this.phase === 'end') { this.pt += dt; this.again = this.pt > 2 ? Math.max(0, ...ks.map(k => k.up2)) : 0; if (this.again > 1.1) { sfx.go(); this.newGame(); } else if (this.who && this.pt > 10 && !(this.again > 0)) this.pickName('Who’s next?'); return; }
+    if (this.endT != null) { this.endT += dt; if (this.endT > 1.1) this.next(); return; }
+    if (!ks.length) return;   // the clock waits while nobody is there
+    this.qT += dt; const bal = this.T.m === 'bal';
+    for (const k of ks) { k.seenT += dt; k.hint = Math.max(0, k.hint - dt); k.lastT = Math.max(0, (k.lastT || 0) - dt); if (!k.done) bal ? this.balancing(k, dt) : this.reaching(k, dt); }
+    const late = bal ? !ks.some(k => k.on) && this.qT > 18 + RB_GOAL[this.lv] * 3 : this.qT > 12;
+    if (ks.every(k => k.done) || late) { if (late && !bal) for (const k of ks) if (!k.done && k.seenT > 6) this.log(k, false, this.T.m === 'up' && k.deg ? Math.round(k.deg) : null, '°'); this.endT = 0; }
+  },
+  slot(i) { const n = this.tasks.length, r = Math.min(H * .02, W * .2 / n / 2.3), x0 = H * .02 + r * 1.4; return { x: x0 + i * r * 2.5, y: H * .2, r }; },
+  /* the character showing what to do */
+  how(T, x, y, w, h, t, label, glow = 0) {
+    const z = q => { q = clamp(q, 0, 1); return q * q * (3 - 2 * q); }, q = t % 3, k = z((q - .3) / .6) * (1 - z((q - 2.6) / .35)), hue = RB_HUE[T.side], j = T.side === 'left' ? 0 : 2, A = [100, 95, 80, 85, 97, 92, 83, 88], to = (i, v) => { A[i] = lerp(A[i], v, k); }, lf = T.side === 'left', sc = Math.min(w * .2, h * .125);
+    if (T.m === 'up') { to(j, lf ? 258 : -78); to(j + 1, lf ? 262 : -82); } else if (T.m === 'out') { to(j, lf ? 186 : -6); to(j + 1, lf ? 190 : -10); } else if (T.m === 'across') { to(j, lf ? 32 : 148); to(j + 1, lf ? 6 : 174); }
+    else { const l = lf ? 6 : 4; to(0, 150); to(1, 160); to(2, 30); to(3, 20); to(l, lf ? 40 : 140); to(l + 1, lf ? 112 : 68); }
+    EXP.letters.card(x, y, w, h, T.m === 'bal' ? 50 : hue, 1, glow); const sy = y - h * .2, bal = T.m === 'bal';
+    const P = drawBuddy(x + (bal ? (lf ? 1 : -1) * sc * .3 : 0), sy, sc, A, { on: k < .05 ? '' : bal ? 'legs' : lf ? 'L' : 'R', legs: [lf ? 6 : 4], hot: bal ? '#ffd84a' : `hsl(${hue},100%,64%)` });
+    if (bal) { const n = 4, s = lf ? -1 : 1; for (let i = 0; i < n; i++) rbStar(x + s * sc * 2.1, sy + sc * (3 - i * .85), sc * .24, hue, 1, !(k > .9 && q - .9 > i * .35)); }
+    else { const Wr = P[lf ? 15 : 16], [ax, ay] = RB_MOVES[T.m].at[0], s = lf ? -1 : 1, hit = k > .95; const r = sc * (hit ? .5 : .34 + .03 * Math.sin(t * 6)); rbStar(hit ? Wr.x : x + s * sc * .5 + s * ax * sc, hit ? Wr.y - sc * .1 : sy + ay * sc, r, hue); }
+    EXP.pop.words(label, x, y + h * .39, w * .9, h * .18, h * .075, { weight: 700, color: bal ? '#ffe08a' : `hsl(${hue},100%,80%)` });
+  },
+  draw(t) {
+    const edge = 'rgba(10,20,50,.75)', T = this.T; for (const p of people) if (!p.touch && (!this.who || p.id === this.lock)) drawBody(p, .5, p.hue); if (this.choosing) return;
+    const ks = [...this.kids.values()].filter(k => k.gone < .4);
+    if (this.phase === 'ready') {
+      text({ mix: 'Reach & Balance', reach: 'Reaching', balance: 'Balance' }[this.mode], W / 2, H * .17, H * .075, { edge });
+      const all = this.mode === 'balance' ? [['bal', 'left', 'Stand on one foot']] : [['up', 'left', 'Use the hand that matches'], ['across', 'right', 'Reach across'], ...(this.mode === 'mix' ? [['bal', 'left', 'Stand on one foot']] : [])], w = Math.min(H * .3, W * .24);
+      all.forEach(([m, side, l], i) => this.how({ m, side }, W / 2 + (i - (all.length - 1) / 2) * w * 1.12, H * .5, w, H * .5, t, l));
+      if (this.pt <= 3) text(String(clamp(Math.ceil(this.pt), 1, 3)), W * .92, H * .4, H * .13, { alpha: .55 + .45 * (this.pt % 1), edge }); text('Make some space around you', W / 2, H * .82, H * .036, { weight: 600, color: '#ffe08a', edge }); return;
+    }
+    if (this.phase === 'end') {
+      const a = Math.min(1, this.pt * 3), sec = v => `${Math.floor(v)} ${Math.floor(v) === 1 ? 'second' : 'seconds'}`, B = ['left', 'right'].filter(s => this.best[s] >= 1);
+      text(this.who ? `${this.who.name} caught ${this.stars} ${this.stars === 1 ? 'star' : 'stars'}!` : `${this.stars} ${this.stars === 1 ? 'star' : 'stars'} caught!`, W / 2, H * .24, H * .1, { color: '#ffe08a', alpha: a, edge });
+      if (B.length) text('Longest balance: ' + B.map(s => `${s} foot ${sec(this.best[s])}`).join(', '), W / 2, H * .355, H * .043, { alpha: a, edge });
+      if (this.who) text(`✓ Saved for ${this.who.name}`, W / 2, H * .43, H * .036, { weight: 600, color: '#9dffbd', alpha: a, edge });
+      if (this.pt > 2) text('Both hands up to play again', W / 2, H * .52, H * .045 * (1 + .03 * Math.sin(t * 5) + .2 * clamp(this.again, 0, 1)), { color: '#b9ffcf', edge }); return;
+    }
+    if (!T) return; const bal = T.m === 'bal', hue = RB_HUE[T.side], cw = Math.min(H * .36, W * .22);
+    this.tasks.forEach((_, i) => { const q = this.slot(i), h = this.got[i]; rbStar(q.x, q.y, q.r * (i === this.i ? 1.1 + .12 * Math.sin(t * 5) : 1), h || 50, i === this.i || h ? 1 : .7, !h); });
+    this.how(T, cw / 2 + H * .02, H * .52, cw, H * .54, this.qT, this.line(T), ks.some(k => k.on || k.hold > 0) ? 1 : 0);
+    if (this.who) text(this.saved > 0 ? `✓ Saved for ${this.who.name}` : `Playing as ${this.who.name}`, H * .02, H * .83, H * .03, { weight: 600, color: this.saved > 0 ? '#9dffbd' : '#ffffff', align: 'left', edge });
+    for (const k of ks) {
+      const sc = k.p.sc, cx = clamp(k.p.cx, W * .3, W * .8);
+      if (!bal) {
+        for (const s of ['left', 'right']) { const h = this.hand(k, s); if (h.v < .3) continue; const on = s === T.side && !k.done; g.globalCompositeOperation = 'lighter'; dot(RB_HUE[s], h.x, h.y, sc * (on ? .62 : .4), on ? .9 : .4); g.globalCompositeOperation = 'source-over'; g.globalAlpha = on ? 1 : .45; g.strokeStyle = `hsl(${RB_HUE[s]},100%,72%)`; g.lineWidth = Math.max(3, sc * .07); g.beginPath(); g.arc(h.x, h.y, sc * .28, 0, TAU); g.stroke(); g.globalAlpha = 1; }
+        if (k.done || k.tx == null || this.endT != null) continue; const h = this.hand(k, T.side), d = Math.hypot(h.x - k.tx, h.y - k.ty), pop = clamp(this.qT / .3, 0, 1);
+        if (h.v > .3 && d > k.r) { g.setLineDash([1, sc * .2]); g.lineCap = 'round'; g.strokeStyle = `hsla(${hue},100%,85%,.8)`; g.lineWidth = Math.max(4, sc * .08); g.beginPath(); g.moveTo(h.x, h.y); g.lineTo(k.tx, k.ty); g.stroke(); g.setLineDash([]); }
+        g.globalCompositeOperation = 'lighter'; dot(hue, k.tx, k.ty, k.r * 2, .7); g.globalCompositeOperation = 'source-over'; rbStar(k.tx, k.ty, k.r * pop * (1 + .06 * Math.sin(t * 5) + .25 * clamp(k.hold / RB_HOLD[this.lv], 0, 1)), hue);
+        if (k.hold > 0) { g.strokeStyle = '#fff'; g.lineWidth = H * .009; g.lineCap = 'round'; g.beginPath(); g.arc(k.tx, k.ty, k.r * 1.5, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(k.hold / RB_HOLD[this.lv], 0, 1)); g.stroke(); }
+        if (k.hint > 0) text(`Use your ${T.side} hand!`, cx, Math.min(H * .84, k.p.cy + sc * 1.2), H * .045, { color: `hsl(${hue},100%,82%)`, edge });
+      } else if (this.endT == null && !k.done) {
+        const c = this.tower(k), full = Math.floor(k.up); for (let i = 0; i < c.n; i++) { const q = c.at(i), on = i < full, now = k.on && i === full; rbStar(q.x, q.y, c.r * (on ? 1 : now ? .75 + .25 * (k.up % 1) : .75), hue, 1, !on); }
+        if (k.on) text(String(full), c.x, c.y1 - H * .06, H * .085, { color: `hsl(${hue},100%,85%)`, edge });
+        else {   // which foot to lift
+          const B = this.pt_(k, T.side === 'left' ? 'right' : 'left', 27); if (B.v > .4) { const b = Math.sin(t * 5) * sc * .12, x = B.x, y = B.y - sc * .25 + b; g.strokeStyle = g.fillStyle = '#ffd84a'; g.lineCap = 'round'; g.lineWidth = sc * .13; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y - sc * .55); g.stroke(); g.beginPath(); g.moveTo(x, y - sc * 1); g.lineTo(x - sc * .28, y - sc * .55); g.lineTo(x + sc * .28, y - sc * .55); g.closePath(); g.fill(); }
+        }
+        const msg = k.nofeet > 1.5 ? 'Step back so I can see your feet' : k.other > .6 && !k.on ? 'Try the other foot!' : k.lastT > 0 && !k.on ? `${Math.floor(k.last)} ${Math.floor(k.last) === 1 ? 'second' : 'seconds'}! Try again` : ''; if (msg) text(msg, cx, Math.max(H * .17, (k.p.pts[11].y + k.p.pts[12].y) / 2 - sc * 2), H * .05, { color: '#ffe08a', edge });
+      }
+    }
+    for (const f of this.fly) { const q = clamp((f.t - .2) / .55, 0, 1), u = q * q * (3 - 2 * q), e = this.slot(f.i); rbStar(lerp(f.x, e.x, u), lerp(f.y, e.y, u) - Math.sin(u * Math.PI) * H * .08, lerp(H * .05, e.r, u), f.hue); }
+    if (!ks.length) text(camOK ? 'Stand where the camera can see you' : 'This one needs the camera', W / 2, H * .55, H * .045, { weight: 600, edge });
+  }
+};
+
 /* ---------- My class (optional) ----------
    First names and data, saved only in this browser. Nothing here shows up in a game until a teacher has added names.
    Names are never spoken aloud or sent anywhere (some browser voices work over the internet). */
@@ -6990,6 +7145,8 @@ const myClass = {
     const S = this.skills(L), known = CL_SUBJECTS.map(x => x[0]);
     return [...CL_SUBJECTS, ['other', 'Other']].map(([id, n]) => ({ n, skills: S.filter(s => id === 'other' ? !known.includes(s.sub) : s.sub === id) })).filter(x => x.skills.length);
   },
+  /* left and right, for movement skills: goals met and the best seconds or angle */
+  sides(L) { return ['left', 'right'].map(side => { const a = L.filter(e => e.side === side), v = a.filter(e => e.v != null); return { side, of: a.length, ok: a.filter(e => e.right).length, best: v.length ? Math.max(...v.map(e => e.v)) + (v[0].u === 's' ? ' seconds' : v[0].u) : '' }; }).filter(x => x.of); },
   /* totals for each day played, newest first */
   days(L) { const m = new Map(); for (const e of L) { const d = new Date(e.t).toDateString(), x = m.get(d) || { t: e.t, ok: 0, of: 0 }; x.of++; if (e.right) x.ok++; m.set(d, x); } return [...m.values()].sort((a, b) => b.t - a.t); },
   /* one line per skill: the last ten answers decide how it's going */
@@ -7014,7 +7171,8 @@ const dataReport = {
       table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border:1px solid #c9cfdf}th{background:#eef1fb;-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}.t td{font-weight:700}small{color:#4a5370}@page{margin:15mm}
       </style></head><body>${pages.map(([k, l]) => { const T = l.map(e => e.t); return `<section><header><h1>${esc(k.name)}</h1><p>MoveIt.fun data report<br>${this.day(Math.min(...T))} to ${this.day(Math.max(...T))}</p></header>
       <div class="w"><b>Goal</b><i></i></div><div class="w"><i></i></div>
-      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length; return `<div class="sk"><h3>${esc(s.n)} <span>${s.ok} of the last ${s.of} right on the first try</span></h3><table><tr><th>Date</th><th>Level</th><th>Right on first try</th><th>Percent</th></tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td></tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td></tr></table></div>`; }).join('')).join('')}
+      ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.sub === 'move', lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${mv ? `Met the goal ${s.ok} of the last ${s.of} tries` : `${s.ok} of the last ${s.of} right on the first try`}</span></h3><table><tr><th>Date</th><th>Level</th><th>${mv ? 'Goal met' : 'Right on first try'}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div>`; }).join('')).join('')}
+      ${l.some(e => e.subject === 'move') ? '<small>Seconds and angles are estimates from a camera, not clinical measurements. Balance stops at the goal time.</small>' : ''}
       <div class="w"><b>Notes</b><i></i></div><div class="w"><i></i></div><div class="w"><i></i></div></section>`; }).join('')}</body></html>`;
   },
   print(kids, L) {
@@ -7024,8 +7182,8 @@ const dataReport = {
   },
   csv(kids, L) {
     const LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' }, sub = new Map(CL_SUBJECTS), cell = v => { v = String(v ?? ''); if (/^[=+\-@\t]/.test(v)) v = "'" + v; return /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }, two = n => String(n).padStart(2, '0');
-    const rows = kids.flatMap(k => L.filter(e => e.kid === k.id).map(e => { const d = new Date(e.t); return [k.name, `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, `${two(d.getHours())}:${two(d.getMinutes())}`, sub.get(e.subject) || 'Other', myClass.skill(e), LV[e.level] || '', e.q, e.right ? 'Yes' : 'No', e.wrong, e.sec]; }));
-    return '\ufeff' + [['Name', 'Date', 'Time', 'Subject', 'Skill', 'Level', 'Question', 'Right on first try', 'First wrong answer', 'Seconds'], ...rows].map(r => r.map(cell).join(',')).join('\r\n');
+    const rows = kids.flatMap(k => L.filter(e => e.kid === k.id).map(e => { const d = new Date(e.t); return [k.name, `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, `${two(d.getHours())}:${two(d.getMinutes())}`, sub.get(e.subject) || 'Other', myClass.skill(e), LV[e.level] || '', e.q, e.right ? 'Yes' : 'No', e.wrong, e.sec, e.side, e.v, e.u === 's' ? 'seconds' : e.v != null ? 'degrees' : '']; }));
+    return '\ufeff' + [['Name', 'Date', 'Time', 'Subject', 'Skill', 'Level', 'Question', 'Right on first try or goal met', 'First wrong answer', 'Seconds taken', 'Side', 'Measured', 'Unit'], ...rows].map(r => r.map(cell).join(',')).join('\r\n');
   },
   save(kids, L) {
     const d = new Date(), a = document.createElement('a'), who = kids.length === 1 ? kids[0].name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '') || 'student' : 'class';
@@ -7035,20 +7193,20 @@ const dataReport = {
 function openClass(tab = 'names', kidId = null) {
   const ed = $('#cls'); let sure = null, msg = '', draft = '';
   const X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>', LV = { 1: 'Easy', 2: 'Medium', 3: 'Hard' };
-  const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  const day = t => new Date(t).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), play = '<div class="qBtns"><button class="clPlay" data-game="line">Play now<small>Number Line Jump</small></button><button class="clPlay" data-game="reach">Play now<small>Reach &amp; Balance</small></button></div>';
   const names = c => `<ol class="clHow"><li class="${c.kids.length ? 'ok' : 'now'}"><b>1</b>Add names</li><li class="${c.kids.length ? 'now' : ''}"><b>2</b>Tap Play now, then tap a name</li><li><b>3</b>Answers save by themselves. Look in Data</li></ol>
-      ${c.kids.length ? '<button class="clPlay">Play now<small>Number Line Jump</small></button>' : ''}
+      ${c.kids.length ? play : ''}
       <label class="clLab">Add first names or nicknames, one on each line<textarea class="clNew" rows="3" aria-label="Add names" placeholder="Maya&#10;Leo&#10;Sam">${esc(draft)}</textarea></label>
       <div class="qBtns"><button class="chip on clAdd">Add names</button><span class="qMsg clMsg" role="status">${esc(msg)}</span></div>
       ${c.kids.length ? `<div class="clNames">${c.kids.map(k => `<div class="clKid"><input maxlength="24" aria-label="Name" data-id="${k.id}" value="${esc(k.name)}"><button class="qDel" data-del="${k.id}" aria-label="Remove ${esc(k.name)}">${sure === k.id ? 'Remove?' : '×'}</button></div>`).join('')}</div>
       ${sure && sure !== 'all' ? '<p class="qHelp">Tap “Remove?” again to take this name off the list and delete its data.</p>' : ''}
       <div class="chips clAsk"><span>Ask who’s playing</span><button class="chip${c.ask !== false ? ' on' : ''}" data-ask="1">On</button><button class="chip${c.ask === false ? ' on' : ''}" data-ask="0">Off</button></div>
-      <p class="qHelp">When it’s on, Number Line Jump asks for a name before it starts. You can always choose “Just play.”</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
+      <p class="qHelp">When it’s on, Number Line Jump and Reach &amp; Balance ask for a name before they start. You can always choose “Just play.”</p>` : '<p class="qHelp">This is optional. Every activity works without it.</p>'}`;
   const list = (c, L) => !c.kids.length ? '<p class="clNone">Add some names first. Data shows up here after someone plays.</p>' : `<div class="clRows">${c.kids.map(k => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<button class="clRow" data-kid="${k.id}"><b>${esc(k.name)}</b><span>${S.length ? S.map(g => `<span class="clSub"><small>${g.n}</small>${g.skills.map(s => `<i class="clS ${s.c}">${esc(s.n)} <em>${s.ok} of ${s.of}</em></i>`).join('')}</span>`).join('') : '<small>No answers yet</small>'}</span></button>`; }).join('')}</div>
-      <div class="clKey"><i class="clS good">Got it</i><i class="clS mid">Getting there</i><i class="clS low">Needs practice</i><i class="clS new">Just started</i></div>${L.length ? '' : '<button class="clPlay">Play now<small>Number Line Jump</small></button>'}<p class="qHelp">Right on the first try, out of the last 10 questions. Tap a name to see more.</p>`;
+      <div class="clKey"><i class="clS good">Got it</i><i class="clS mid">Getting there</i><i class="clS low">Needs practice</i><i class="clS new">Just started</i></div>${L.length ? '' : play}<p class="qHelp">Right on the first try, or goals met, out of the last 10. Tap a name to see more.</p>`;
   const one = (k, L) => { const S = myClass.subjects(L.filter(e => e.kid === k.id)); return `<div class="qBtns"><button class="chip solo clBack">‹ Everyone</button><h3>${esc(k.name)}</h3></div>${S.length ? S.map(g => `<h4 class="clHd">${g.n}</h4>` + g.skills.map(s => {
-    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.all.filter(e => !e.right).slice(-6).reverse(), D = myClass.days(s.all);
-    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${s.ok} of the last ${s.of} right on the first try.</p>${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Missed:</b> ${miss.map(e => `<span>${esc(e.q)}${e.wrong != null ? ` (landed on ${esc(e.wrong)})` : ''}</span>`).join('')}</p>` : ''}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p><button class="clPlay">Play now<small>Number Line Jump</small></button>'}`; };
+    const lv = [1, 2, 3].map(v => [v, s.all.filter(e => e.level === v)]).filter(x => x[1].length).map(([v, a]) => `${LV[v]}: ${a.filter(e => e.right).length} of ${a.length}`).join(' &nbsp;·&nbsp; '), miss = s.sub === 'move' ? [] : s.all.filter(e => !e.right).slice(-6).reverse(), D = myClass.days(s.all);
+    return `<div class="clCard"><h4>${esc(s.n)} <i class="clS ${s.c}">${s.word}</i></h4><div class="clDots" aria-hidden="true">${s.all.slice(-20).map(e => `<u class="${e.right ? 'y' : ''}"></u>`).join('')}</div><p>${s.sub === 'move' ? `Met the goal ${s.ok} of the last ${s.of} tries.` : `${s.ok} of the last ${s.of} right on the first try.`}</p>${s.sub === 'move' ? myClass.sides(s.all).map(x => `<p><b>${x.side === 'left' ? 'Left' : 'Right'}:</b> ${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}</p>`).join('') : ''}${lv ? `<p>${lv}</p>` : ''}<p class="clMiss"><b>By day:</b> ${D.slice(0, 6).map(d => `<span>${day(d.t)}: ${d.ok} of ${d.of}</span>`).join('')}</p>${miss.length ? `<p class="clMiss"><b>Missed:</b> ${miss.map(e => `<span>${esc(e.q)}${e.wrong != null ? ` (landed on ${esc(e.wrong)})` : ''}</span>`).join('')}</p>` : ''}</div>`; }).join('')).join('') : '<p class="clNone">No answers yet.</p>' + play}`; };
   const paint = () => {
     const c = myClass.get(), L = tab === 'res' ? myClass.log() : [], k = kidId && c.kids.find(x => x.id === kidId);
     ed.innerHTML = `<div class="qBox" role="dialog" aria-label="My class"><div class="qHead"><h2>My class</h2><button class="ib clX" aria-label="Close">${X}</button></div>
@@ -7066,7 +7224,7 @@ function openClass(tab = 'names', kidId = null) {
   ed.onclick = e => {
     const b = e.target.closest('button'); if (!b) return; keep(); const was = sure; sure = null; msg = '';
     if (b.classList.contains('clX')) { ed.classList.remove('on'); ed.innerHTML = ''; return; }
-    if (b.classList.contains('clPlay')) { ed.classList.remove('on'); ed.innerHTML = ''; open('line'); if (!EXP.line.choosing) EXP.line.pickName('Who’s jumping?'); return; }
+    if (b.classList.contains('clPlay')) { ed.classList.remove('on'); ed.innerHTML = ''; const G = EXP[b.dataset.game]; open(b.dataset.game); if (!G.choosing) G.pickName('Who’s playing?'); return; }
     const c = myClass.get();
     if (b.dataset.rep) { const ks = kidId ? c.kids.filter(k => k.id === kidId) : c.kids, L = myClass.log(); dataReport[b.dataset.rep === 'csv' ? 'save' : 'print'](ks, L); return; }
     if (b.dataset.tab) { tab = b.dataset.tab; kidId = null; }
@@ -7099,6 +7257,7 @@ function shutWho() { $('#who').classList.remove('on'); $('#who').innerHTML = '';
    ========================================================= */
 const CARDS = [
   { id: 'letters', cat: 'learn', name: 'Body Letters', desc: 'Make letters with your whole body and spell words together.', art: artLetters, tag: 'New' },
+  { id: 'reach', cat: 'move', name: 'Reach & Balance', desc: 'Catch stars high, wide and across your body. Then balance on one foot.', art: artReach, tag: 'New' },
   { id: 'line', cat: 'learn', name: 'Number Line Jump', desc: 'Jump to hop your frog along the number line. Count, add and take away.', art: artLine, tag: 'New' },
   { id: 'pop', cat: 'learn', name: 'Pop the Answer', desc: 'Pop the bubble with the right answer. Math, reading, science or your own questions.', art: artPop, tag: 'New' },
   { id: 'xmas', cat: 'fun', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
@@ -7170,6 +7329,15 @@ function artLine() {
     <circle cx="-14" cy="-25" r="10" fill="#6ee077"/><circle cx="14" cy="-25" r="10" fill="#6ee077"/><circle cx="-14" cy="-25" r="7" fill="#fff"/><circle cx="14" cy="-25" r="7" fill="#fff"/><circle cx="-13" cy="-24" r="4" fill="#10142c"/><circle cx="13" cy="-24" r="4" fill="#10142c"/>
     <path d="M-12 -6 Q0 4 12 -6" fill="none" stroke="#1c5c2c" stroke-width="2.6" stroke-linecap="round"/></g>
   <circle cx="262" cy="34" r="11" fill="#ffe27a" opacity=".5" filter="url(#nlf)"/><circle cx="262" cy="34" r="4.5" fill="#fff3b8"/></svg>`;
+}
+function artReach() {
+  // a child on one foot, catching a star with each hand, next to a tower of stars
+  const star = (x, y, r, c) => `<path d="${Array.from({ length: 10 }, (_, i) => { const q = -Math.PI / 2 + i * Math.PI / 5, R = i % 2 ? r * .52 : r; return (i ? 'L' : 'M') + (x + Math.cos(q) * R).toFixed(1) + ' ' + (y + Math.sin(q) * R).toFixed(1); }).join('')}Z" fill="${c}" stroke="${c}" stroke-width="${r * .22}" stroke-linejoin="round"/>`;
+  const body = 'M132 82 L168 82 M150 82 L150 122 M132 82 L112 60 L104 34 M168 82 L192 74 L216 62 M150 122 L146 148 L144 174 M150 122 L174 134 L162 154';
+  return `<svg viewBox="0 0 300 188"><defs><filter id="rbf" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="7"/></filter></defs>
+  <g filter="url(#rbf)" opacity=".8">${star(100, 22, 18, '#37cdff')}${star(230, 54, 18, '#ffa53d')}</g>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round"><path d="${body}" stroke="#8f7bff" stroke-width="15" opacity=".75" filter="url(#rbf)"/><path d="${body}" stroke="#a996ff" stroke-width="10"/><path d="${body}" stroke="#fff" stroke-width="3" opacity=".9"/></g><circle cx="150" cy="58" r="12" fill="#c9bcff"/>
+  ${star(100, 22, 14, '#6fdcff')}${star(230, 54, 14, '#ffbc66')}${[0, 1, 2, 3].map(i => star(60, 164 - i * 25, 8, i < 3 ? '#ffe27a' : '#5b6aa8')).join('')}</svg>`;
 }
 function artLetters() {
   // three children spelling C A T with their bodies
