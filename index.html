@@ -4463,9 +4463,9 @@ function sharpMask(vw, vh) {
   e.putImageData(img, 0, 0);
   return edgeCv;
 }
-function drawCutout(moon = true) {
+function cutPeople(moon) {
   const vw = frameCv.width, vh = frameCv.height;
-  if (!vw) return;
+  if (!vw) return null;
   if (personCv.width !== vw || personCv.height !== vh) { personCv.width = vw; personCv.height = vh; }
   const p = personCtx;
   p.globalCompositeOperation = 'copy'; p.drawImage(frameCv, 0, 0, vw, vh);
@@ -4473,6 +4473,10 @@ function drawCutout(moon = true) {
   p.imageSmoothingEnabled = true; p.drawImage(sharpMask(vw, vh), 0, 0, vw, vh);
   if (moon) { p.globalCompositeOperation = 'source-atop'; p.fillStyle = 'rgba(120,150,255,.06)'; p.fillRect(0, 0, vw, vh); }   // cool moonlight to match the scene
   p.globalCompositeOperation = 'source-over';
+  return personCv;
+}
+function drawCutout(moon = true) {
+  if (!cutPeople(moon)) return;
   const m = camMap();
   g.save(); flipX();
   g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high';
@@ -7763,7 +7767,7 @@ function sgStars(x, n, seed, yMax) { const r = sgRng(seed); for (let i = 0; i < 
 function sgBirds(g, t, n, y, col) { g.strokeStyle = col; g.lineWidth = .008; g.lineCap = 'round'; for (let i = 0; i < n; i++) { const x = ((t * .045 + i * .13) % 2.4) - 1.2, yy = y + Math.sin(i * 2.1) * .06, f = Math.sin(t * 6 + i) * .016; g.beginPath(); g.moveTo(x - .035, yy - .012 - f); g.quadraticCurveTo(x - .012, yy - .016, x, yy); g.quadraticCurveTo(x + .012, yy - .016, x + .035, yy - .012 - f); g.stroke(); } }
 
 const SG_SCENES = {
-  winter: { name: 'Winter', bits: 'snow', n: 950, haze: ['#a9c4ee', '#5b7fbd'],
+  winter: { name: 'Winter', stand: [.04, .76, 'rgba(60,90,210,.08)'], bits: 'snow', n: 950, haze: ['#a9c4ee', '#5b7fbd'],
     base(x) {
       x.fillStyle = sgLin(x, 0, -1, 0, .5, '#0b1440', '#233a86', '#6a74c4', '#f0b6c8'); x.fillRect(-1, -1, 2, 2); sgStars(x, 90, 4, -.1);
       sgGlow(x, -.46, -.55, .42, '225,235,255', .5); x.fillStyle = sgRad(x, -.49, -.58, .13, '#ffffff', '#f4f1ff', '#cfd6f4'); x.beginPath(); x.arc(-.46, -.55, .1, 0, TAU); x.fill();
@@ -7813,7 +7817,7 @@ const SG_SCENES = {
       g.globalAlpha = 1;
     } },
 
-  spring: { name: 'Spring', bits: 'petal', n: 480, haze: ['#ffd3e2', '#d987b0'],
+  spring: { name: 'Spring', stand: [.4, .78, 'rgba(255,190,200,.08)'], bits: 'petal', n: 480, haze: ['#ffd3e2', '#d987b0'],
     base(x) {
       x.fillStyle = sgLin(x, 0, -1, 0, .45, '#7cc4f2', '#b5e0fa', '#ffe3ea', '#ffd9c2'); x.fillRect(-1, -1, 2, 2); sgGlow(x, -.5, -.3, .6, '255,250,220', .9);
       const cloud = (a, b, s) => { for (const [dx, dy, q] of [[-.13, .02, .07], [-.05, -.02, .095], [.05, -.005, .08], [.13, .025, .055]]) { x.fillStyle = sgRad(x, a + dx * s, b + (dy - .03) * s, q * s * 1.3, '#ffffff', 'rgba(255,255,255,.92)', 'rgba(255,255,255,0)'); x.beginPath(); x.arc(a + dx * s, b + dy * s, q * s * 1.3, 0, TAU); x.fill(); } }; cloud(-.12, -.62, 1.1); cloud(.62, -.46, .8);
@@ -7838,7 +7842,7 @@ const SG_SCENES = {
       fur(hx + .066, hy - .03, .019, .019); fur(hx + .016, hy - .045, .058 * br, .046 * br); fur(hx - .028, hy - .158, .0115, .04, -.22); fur(hx - .058, hy - .155, .0115, .04, -.42); g.fillStyle = '#f7b2bd'; g.beginPath(); g.ellipse(hx - .028, hy - .155, .005, .028, -.22, 0, TAU); g.fill(); fur(hx - .045, hy - .095, .034, .031); fur(hx - .03, hy - .008, .025, .011); g.fillStyle = '#2d2230'; g.beginPath(); g.arc(hx - .054, hy - .1, .0058, 0, TAU); g.fill(); g.fillStyle = '#f08a9c'; g.beginPath(); g.arc(hx - .078, hy - .089, .0048, 0, TAU); g.fill(); g.globalAlpha = 1;
     } },
 
-  summer: { name: 'Summer', bits: 'glitter', n: 620, haze: ['#ffe7a8', '#e59a4e'],
+  summer: { name: 'Summer', stand: [.44, .77, 'rgba(255,160,80,.1)'], bits: 'glitter', n: 620, haze: ['#ffe7a8', '#e59a4e'],
     base(x) {
       x.fillStyle = sgLin(x, 0, -1, 0, .12, '#3f6fd0', '#7fa6ea', '#ffc5a0', '#ff9f6e', '#ffd98c'); x.fillRect(-1, -1, 2, 2); sgGlow(x, .12, .02, .75, '255,226,150', .95); x.fillStyle = sgRad(x, .12, 0, .16, '#fffdf0', '#fff0b0', '#ffd166'); x.beginPath(); x.arc(.12, 0, .14, 0, TAU); x.fill();
       for (const [a, b, w] of [[-.55, -.42, .34], [.5, -.56, .3], [.66, -.28, .22], [-.2, -.66, .2]]) { x.fillStyle = 'rgba(255,214,200,.55)'; x.beginPath(); x.ellipse(a, b, w, .022, 0, 0, TAU); x.fill(); x.fillStyle = 'rgba(255,240,225,.6)'; x.beginPath(); x.ellipse(a - .05, b - .018, w * .6, .02, 0, 0, TAU); x.fill(); }
@@ -7870,7 +7874,7 @@ const SG_SCENES = {
       const cx = -.5 + Math.sin(t * .22) * .16 + .95 * 0, cy = .81, w = Math.sin(t * 9) * .006; g.globalAlpha = Math.min(1, a * 2); g.fillStyle = 'rgba(120,70,40,.3)'; g.beginPath(); g.ellipse(cx, cy + .03, .062, .01, 0, 0, TAU); g.fill(); g.strokeStyle = '#d8452f'; g.lineWidth = .009; g.lineCap = 'round'; for (const s of [-1, 1]) for (let i = 0; i < 3; i++) { g.beginPath(); g.moveTo(cx + s * .03, cy + .006); g.lineTo(cx + s * (.052 + i * .008), cy + .002 + i * .006); g.lineTo(cx + s * (.06 + i * .007), cy + .03 + (i % 2 ? w : -w)); g.stroke(); } g.fillStyle = sgRad(g, cx - .012, cy - .018, .06, '#ff9a6b', '#ee5a3c', '#c93a2a'); g.beginPath(); g.ellipse(cx, cy, .045, .029, 0, 0, TAU); g.fill(); for (const s of [-1, 1]) { g.beginPath(); g.moveTo(cx + s * .038, cy - .01); g.lineTo(cx + s * .064, cy - .03); g.stroke(); g.fillStyle = '#ee5a3c'; g.beginPath(); g.arc(cx + s * .069, cy - .042, .0165, 0, TAU); g.fill(); g.beginPath(); g.moveTo(cx + s * .013, cy - .02); g.lineTo(cx + s * .015, cy - .042); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx + s * .015, cy - .046, .0095, 0, TAU); g.fill(); g.fillStyle = '#231a2c'; g.beginPath(); g.arc(cx + s * .015, cy - .046, .005, 0, TAU); g.fill(); } g.globalAlpha = 1;
     } },
 
-  fall: { name: 'Fall', bits: 'leaf', n: 330, haze: ['#ffcf8a', '#c86a34'],
+  fall: { name: 'Fall', stand: [-.32, .79, 'rgba(255,140,60,.1)'], bits: 'leaf', n: 330, haze: ['#ffcf8a', '#c86a34'],
     base(x) {
       x.fillStyle = sgLin(x, 0, -1, 0, .4, '#3a2c6e', '#8a4f8c', '#e8825e', '#ffc776'); x.fillRect(-1, -1, 2, 2); sgStars(x, 45, 12, -.45); sgGlow(x, .52, -.16, .6, '255,226,170', .75); x.fillStyle = sgRad(x, .49, -.2, .2, '#fff8e4', '#ffe6b4', '#ffc983'); x.beginPath(); x.arc(.52, -.16, .16, 0, TAU); x.fill();
       sgHills(x, .1, .05, 2, sgLin(x, 0, 0, 0, .5, '#b5627a', '#8a4a6a')); sgHills(x, .2, .045, 7, sgLin(x, 0, .1, 0, .6, '#b4583e', '#7c3a3c'));
@@ -7910,13 +7914,13 @@ function sgBit(kind) {
 }
 const SG_ORDER = ['winter', 'spring', 'summer', 'fall'], SG_SETTLE = { short: 15, mid: 30, long: 60 };
 EXP.globe = {
-  title: 'Snow Globe', crowd: true, scene: store.get('sg_scene', 'mix'), len: SG_SETTLE[store.get('sg_len', 'mid')] ? store.get('sg_len', 'mid') : 'mid', box: store.get('sg_box', 'on'),
+  title: 'Snow Globe', crowd: true, wantSeg: true, scene: store.get('sg_scene', 'mix'), len: SG_SETTLE[store.get('sg_len', 'mid')] ? store.get('sg_len', 'mid') : 'mid', box: store.get('sg_box', 'on'),
   start() {
     if (this.scene !== 'mix' && !SG_SCENES[this.scene]) this.scene = 'mix';
     this.key = this.scene === 'mix' ? SG_ORDER[[0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 0][new Date().getMonth()]] : this.scene;
-    this.E = 0; this.tilt = 0; this.glow = 0; this.resize(); this.fill(); this.again(); this.controls();
+    this.E = 0; this.tilt = 0; this.glow = 0; this.mini = null; this.cutT = -1; if (camOK) initSeg(); this.resize(); this.fill(); this.again(); this.controls();
   },
-  stop() { this.L = null; this.glass = null; },
+  stop() { this.L = null; this.glass = null; this.miniCv = null; },
   resize() { this.R = Math.min(H * .345, W * .4); this.cx = W / 2; this.cy = H * .47; this.L = null; this.glass = null; },
   controls() {
     setControls([
@@ -7940,6 +7944,7 @@ EXP.globe = {
   update(dt, t) {
     if (!this.bits) return;
     this.pt += dt;
+    if (camOK && camView !== 'off' && this.m < .9) { if (segState === 'idle') initSeg(); if (!(t - this.cutT < .06)) { this.cutT = t; segmentFrame(performance.now()); } }   // cut the players out of the picture, for the tiny copies (15 times a second is plenty at that size)
     const ps = this.crew(), act = ps.map(p => clamp((p.motion - .45) / 2.6, 0, 1)).sort((a, b) => b - a);
     // how hard the group is shaking: mostly the busiest half, so a few shy children don't hold it back
     const top = act.slice(0, Math.max(1, Math.ceil(act.length / 2))), e = act.length ? top.reduce((a, b) => a + b, 0) / top.length : 0;
@@ -7964,7 +7969,7 @@ EXP.globe = {
       if (this.m <= 0) { this.phase = 'done'; this.pt = 0; this.want = 0; [0, 4, 7, 12, 16, 19, 24].forEach((s, i) => tone(392 * 2 ** (s / 12), 2.2, { vol: .075, at: i * .13 })); }
     } else {
       this.glow = Math.min(1, this.glow + dt / 2.2); if (this.key === 'spring') SG_SCENES.spring.hop = clamp((this.pt - 1.2) / 3.2, 0, 1);
-      this.want = this.pt > 4 && this.E > .3 ? this.want + dt : Math.max(0, this.want - dt); if (this.want > .9) { this.again(); this.charge = .1; }
+      this.want = this.pt > 4 && this.E > .5 ? this.want + dt : Math.max(0, this.want - dt); if (this.want > 1.1) { this.again(); this.charge = .1; }
     }
     this.tilt += (Math.sin(t * 13) * this.E * .075 * (this.phase === 'settle' ? .25 : 1) - this.tilt) * Math.min(1, dt * 14);
     this.flakes(dt, t);
@@ -8008,6 +8013,43 @@ EXP.globe = {
     y.save(); y.translate(R * .5, -R * .7); y.rotate(.62); y.fillStyle = sgRad(y, 0, 0, R * .12, 'rgba(255,255,255,.75)', 'rgba(255,255,255,0)'); y.scale(1, .45); y.fillRect(-R * .12, -R * .12, R * .24, R * .24); y.restore();
     y.strokeStyle = 'rgba(255,255,255,.28)'; y.lineWidth = R * .018; y.lineCap = 'round'; y.beginPath(); y.arc(0, 0, R * .925, Math.PI * .12, Math.PI * .34); y.stroke(); this.glass = c2;
   },
+  /* ---- tiny live copies of the players, standing in the scene ---- */
+  cut() { return camView !== 'off' && camOK && video.readyState >= 2 && maskReady && segState === 'ready' ? cutPeople(false) : null; },
+  drawMini(t) {
+    const ps = this.crew().filter(p => p.pts && p.pts.length > 28 && p.sc > 0); this.minis = ps.length; if (!ps.length) return;
+    // one size for the whole group, so everyone keeps their place next to each other
+    let x0 = 1e9, x1 = -1e9, top = 1e9, foot = -1e9, cutOff = 0;
+    for (const p of ps) {
+      const P = p.pts, sh = (P[11].y + P[12].y) / 2, an = [27, 28, 31, 32].filter(i => P[i].v > .45).map(i => P[i].y), f = an.length ? Math.max(...an) + p.sc * .12 : sh + p.sc * 3.9;
+      if (f > H * 1.02) cutOff = 1; foot = Math.max(foot, Math.min(f, H)); top = Math.min(top, (P[0].v > .3 ? P[0].y : sh - p.sc * .9) - p.sc * .75); x0 = Math.min(x0, p.cx - p.sc * .9); x1 = Math.max(x1, p.cx + p.sc * .9);
+    }
+    const S = SG_SCENES[this.key], tall = Math.max(foot - top, H * .12), wide = Math.max(1, x1 - x0), k = Math.min((ps.length < 3 ? .5 : .43) / tall, 1.12 / wide), A = this.mini || (this.mini = { k, cx: (x0 + x1) / 2, foot, off: cutOff }), q = this.miniT ? Math.min(1, (t - this.miniT) * 2.5) : 1; this.miniT = t;
+    A.k += (k - A.k) * q; A.cx += ((x0 + x1) / 2 - A.cx) * q; A.foot += (foot - A.foot) * q; A.off += (cutOff - A.off) * q;
+    const px = Math.max(64, Math.round(this.R * 2 * DPR)); if (!this.miniCv || this.miniCv.width !== px) { this.miniCv = document.createElement('canvas'); this.miniCv.width = this.miniCv.height = px; }
+    const [sx, fy, tint] = S.stand, gx = clamp(sx * (1 - clamp(wide * A.k / 1.12, 0, 1)) + (A.cx / W - .5) * .22, -.6, .6), x = this.miniCv.getContext('2d'); x.setTransform(1, 0, 0, 1, 0, 0); x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, px, px);
+    const at = (a, b) => [gx + (a - A.cx) * A.k, fy + (b - A.foot) * A.k], pic = this.cut();
+    x.setTransform(px / 2, 0, 0, px / 2, px / 2, px / 2); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high';
+    if (pic) { const m = this.map ? this.map() : camMap(), [a, b] = at(0, 0); x.save(); x.translate(a, b); x.scale(A.k, A.k); if (mirror) { x.translate(W, 0); x.scale(-1, 1); } x.drawImage(pic, m.ox, m.oy, m.dw, m.dh); x.restore(); }
+    else for (const p of [...ps].sort((a, b) => a.sc - b.sc)) this.puppet(x, p.pts.map(o => { const [a, b] = at(o.x, o.y); return { x: a, y: b, v: o.v }; }), p.sc * A.k, p.hue);
+    // the light of the scene falls on them, and legs the camera can't see fade into the ground
+    x.globalCompositeOperation = 'source-atop'; x.fillStyle = tint; x.fillRect(-1, -1, 2, 2);
+    if (A.off > .02) { x.globalCompositeOperation = 'destination-out'; x.fillStyle = sgLin(x, 0, fy - .09, 0, fy, 'rgba(0,0,0,0)', `rgba(0,0,0,${A.off})`); x.fillRect(-1, fy - .09, 2, 1); }
+    x.globalCompositeOperation = 'source-over';
+    g.fillStyle = 'rgba(20,20,50,.3)'; for (const p of ps) { const an = [27, 28].filter(i => p.pts[i].v > .45).map(i => p.pts[i].y), [a, b] = at(p.cx, an.length ? Math.max(...an) + p.sc * .12 : A.foot); g.beginPath(); g.ellipse(a, Math.min(b, fy) - .004, Math.max(.03, p.sc * A.k * .75), .014, 0, 0, TAU); g.fill(); }
+    g.drawImage(this.miniCv, -1, -1, 2, 2);
+  },
+  /* a little bundled-up figure that copies the player, for when the camera picture is hidden or still loading */
+  puppet(x, P, s, hue) {
+    const ok = (...i) => i.every(j => P[j].v > .3), mid = (a, b) => ({ x: (P[a].x + P[b].x) / 2, y: (P[a].y + P[b].y) / 2 }); if (!ok(11, 12)) return;
+    const sh = mid(11, 12), hip = ok(23, 24) ? mid(23, 24) : { x: sh.x, y: sh.y + s * 1.5 }, limb = (pts, w, c) => { x.strokeStyle = c; x.lineWidth = w; x.lineCap = x.lineJoin = 'round'; x.beginPath(); pts.forEach((o, i) => i ? x.lineTo(o.x, o.y) : x.moveTo(o.x, o.y)); x.stroke(); }, coat = `hsl(${hue},72%,56%)`, dark = `hsl(${hue},62%,42%)`, skin = '#ffd15c';
+    for (const [a, b, c] of [[23, 25, 27], [24, 26, 28]]) if (ok(a, b)) { limb(ok(c) ? [P[a], P[b], P[c]] : [P[a], P[b]], s * .42, '#33406f'); if (ok(c)) limb([P[c], { x: P[c].x + (a === 23 ? .12 : -.12) * s, y: P[c].y + .04 * s }], s * .4, '#4a2c2a'); }
+    x.lineJoin = 'round'; x.lineWidth = s * .5; x.strokeStyle = x.fillStyle = coat; x.beginPath(); x.moveTo(P[11].x, P[11].y + s * .2); x.lineTo(P[12].x, P[12].y + s * .2); x.lineTo(hip.x - s * .32, hip.y); x.lineTo(hip.x + s * .32, hip.y); x.closePath(); x.stroke(); x.fill();
+    for (const [a, b, c] of [[11, 13, 15], [12, 14, 16]]) if (ok(b)) { limb(ok(c) ? [P[a], P[b], P[c]] : [P[a], P[b]], s * .34, dark); if (ok(c)) { x.fillStyle = skin; x.beginPath(); x.arc(P[c].x, P[c].y, s * .2, 0, TAU); x.fill(); } }
+    const hx = P[0].v > .3 ? P[0].x : sh.x, hy = P[0].v > .3 ? P[0].y - s * .12 : sh.y - s * .95, r = s * .58; x.fillStyle = skin; x.beginPath(); x.arc(hx, hy, r, 0, TAU); x.fill();
+    x.fillStyle = '#2a1d2c'; for (const d of [-.2, .2]) { x.beginPath(); x.arc(hx + d * s, hy + .08 * s, s * .065, 0, TAU); x.fill(); } x.strokeStyle = '#8a3b3b'; x.lineWidth = s * .055; x.beginPath(); x.arc(hx, hy + .14 * s, s * .2, .35, Math.PI - .35); x.stroke();
+    if (this.key === 'summer' || this.key === 'spring') { x.fillStyle = '#f0cf8a'; x.beginPath(); x.arc(hx, hy - .14 * s, r * .92, Math.PI, 0); x.closePath(); x.fill(); x.fillStyle = dark; x.fillRect(hx - r * .92, hy - .3 * s, r * 1.84, s * .15); x.fillStyle = '#e3b968'; x.beginPath(); x.ellipse(hx, hy - .13 * s, r * 1.6, s * .11, 0, 0, TAU); x.fill(); }
+    else { x.fillStyle = dark; x.beginPath(); x.arc(hx, hy - .04 * s, r * 1.04, Math.PI, 0); x.closePath(); x.fill(); x.fillStyle = '#fff7ea'; rr(x, hx - r * 1.1, hy - .16 * s, r * 2.2, s * .2, s * .1); x.fill(); x.beginPath(); x.arc(hx, hy - r * 1.12, s * .17, 0, TAU); x.fill(); }
+  },
   draw(t) {
     if (!this.bits) return; if (!this.L || this.L.key !== this.key) this.build(); if (!this.glass) this.buildGlass();
     const R = this.R, S = SG_SCENES[this.key], ps = this.crew(), shake = this.phase === 'shake', m = this.m, haze = clamp(m * 1.22 - .1, 0, 1);
@@ -8019,21 +8061,24 @@ EXP.globe = {
     g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip(); g.scale(R, R);
     g.drawImage(this.L.base, -1, -1, 2, 2); const cap = clamp(1 - m * 1.15, 0, 1); if (cap > 0) { g.globalAlpha = cap; g.drawImage(this.L.cap, -1, -1, 2, 2); } if (gl > 0) { g.globalAlpha = gl; g.drawImage(this.L.lit, -1, -1, 2, 2); }
     g.globalAlpha = 1; S.live(g, t, gl); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-    if (haze > 0) { g.globalAlpha = haze * .97; g.fillStyle = sgRad(g, 0, -.1, 1.15, S.haze[0], S.haze[1]); g.fillRect(-1, -1, 2, 2); g.globalAlpha = 1; }
-    // flakes: the ones lying down, then the ones in the air
+    // flakes lying on the ground go behind the little people, flakes in the air go in front
     const im = sgBit(S.bits), turn = S.bits === 'petal' || S.bits === 'leaf', sz = { snow: .0155, petal: .021, leaf: .027, glitter: .017 }[S.bits], lift = clamp(1 - haze * 1.3, 0, 1);
-    for (const b of this.bits) {
+    const flakes = down => { for (const b of this.bits) {
+      if (b.rest !== down) continue;
       let a = b.rest ? (S.bits === 'snow' ? .55 : .95) * lift : b.f, s = sz * b.z; if (a < .02) continue; if (S.bits === 'glitter') { const w = .5 + .5 * Math.sin(t * 5 + b.ph * 9); a *= .35 + .65 * w; s *= .75 + .5 * w; }
       g.globalAlpha = a; const pic = im[b.k % im.length];
       if (turn) { g.save(); g.translate(b.x, b.y); g.rotate(b.a); g.scale(1, b.rest ? .55 : .35 + .65 * Math.abs(Math.sin(b.a * 1.7 + b.ph))); g.drawImage(pic, -s, -s, s * 2, s * 2); g.restore(); } else g.drawImage(pic, b.x - s, b.y - s * (b.rest ? .6 : 1), s * 2, s * (b.rest ? 1.2 : 2));
-    }
+    } g.globalAlpha = 1; };
+    flakes(true); if (haze < .97) this.drawMini(t); else this.minis = 0;
+    if (haze > 0) { g.globalAlpha = haze * .97; g.fillStyle = sgRad(g, 0, -.1, 1.15, S.haze[0], S.haze[1]); g.fillRect(-1, -1, 2, 2); g.globalAlpha = 1; }
+    flakes(false);
     g.globalAlpha = 1; g.restore();
     // the players show faintly inside the storm
-    if (haze > .05) { g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip(); g.rotate(-this.tilt); g.translate(-this.cx - this.tilt * R * .5, -this.cy); for (const p of ps) drawBody(p, .5 * haze, shake ? p.hue : p.motion > .7 ? 32 : 200, 80); g.restore(); }
+    if (haze > .05) { g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip(); g.rotate(-this.tilt); g.translate(-this.cx - this.tilt * R * .5, -this.cy); for (const p of ps) drawBody(p, (shake ? .5 : .5 * clamp(haze * 2 - 1, 0, 1)) * haze, shake ? p.hue : p.motion > .7 ? 32 : 200, 80); g.restore(); }
     g.drawImage(this.glass, -this.gw / 2, -this.gh / 2 + R * .06, this.gw, this.gh);
     // a thin ring shows how far along: gold while shaking, blue while it settles
     const f = shake ? this.charge : this.phase === 'settle' ? 1 - m : 0; g.lineCap = 'round'; g.lineWidth = R * .022; if (this.phase !== 'done') { g.strokeStyle = 'rgba(190,215,255,.14)'; g.beginPath(); g.arc(0, 0, R * 1.045, Math.PI * .78, Math.PI * 2.22); g.stroke(); if (f > .005) { g.strokeStyle = shake ? '#ffd65a' : '#9fe0ff'; g.beginPath(); g.arc(0, 0, R * 1.045, Math.PI * .78, Math.PI * (.78 + 1.44 * f)); g.stroke(); } }
-    const say1 = shake ? { winter: 'Make a snowstorm!', spring: 'Swirl the petals!', summer: 'Make it sparkle!', fall: 'Swirl the leaves!' }[this.key] : this.phase === 'settle' ? (this.hush > 0 ? 'Slow down…' : this.m < .25 ? 'Almost there…' : 'Stay very still…') : this.pt > 5 ? 'Shake to play again' : 'You did it!';
+    const say1 = shake ? { winter: 'Make a snowstorm!', spring: 'Swirl the petals!', summer: 'Make it sparkle!', fall: 'Swirl the leaves!' }[this.key] : this.phase === 'settle' ? (this.hush > 0 ? 'Slow down…' : this.m < .25 ? 'Almost there…' : 'Stay very still…') : this.minis ? (this.pt < 3.5 ? 'There you are!' : this.pt < 9 ? 'Wave at tiny you!' : 'Shake to play again') : this.pt > 5 ? 'Shake to play again' : 'You did it!';
     text(say1, 0, this.plaque, R * .088, { weight: 600, color: shake ? '#ffe28a' : '#e6f3ff' }); g.restore();
     const edge = 'rgba(20,30,80,.6)';
     if (shake && (this.E < .25 || this.pt < 2.5)) text('Shake it up!', this.cx, this.cy, R * .25 * (1 + .04 * Math.sin(t * 7)), { edge, alpha: Math.min(1, this.pt * 2.5) });
@@ -8045,7 +8090,7 @@ EXP.globe = {
    APP SHELL
    ========================================================= */
 const CARDS = [
-  { id: 'globe', cat: 'tools', name: 'Snow Globe', desc: 'Shake it up together, then freeze and watch a tiny world appear. Good for settling down.', art: artGlobe, tag: 'New' },
+  { id: 'globe', cat: 'tools', name: 'Snow Globe', desc: 'Shake it up together, then freeze and watch a tiny world appear with you inside. Good for settling down.', art: artGlobe, tag: 'New' },
   { id: 'letters', cat: 'learn', name: 'Body Letters', desc: 'Make letters with your whole body and spell words together.', art: artLetters, tag: 'New' },
   { id: 'reach', cat: 'move', name: 'Reach & Balance', desc: 'Catch stars high, wide and across your body. Then balance on one foot.', art: artReach, tag: 'New' },
   { id: 'line', cat: 'learn', name: 'Number Line Jump', desc: 'Jump to hop your frog along the number line. Count, add and take away.', art: artLine, tag: 'New' },
