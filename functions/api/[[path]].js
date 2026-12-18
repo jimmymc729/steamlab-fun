@@ -1,5 +1,6 @@
 /* Moveit.fun teacher accounts. Runs as a Cloudflare Pages Function at /api/...
-   Settings: DB (D1 database), RESEND_API_KEY (secret), FROM_EMAIL, ALLOWED_EMAILS (comma list, or * for everyone).
+   Settings: DB (D1 database), RESEND_API_KEY (secret), FROM_EMAIL, ALLOWED_EMAILS (comma list, or * for everyone),
+   NOTIFY_EMAIL (who hears about new teachers, hello@moveit.fun if not set).
    Rules this file keeps: only teachers sign in, students are numbers, and any field not listed in clean() is thrown away. */
 const MIN = 60e3, DAY = 864e5;
 const KEEP = 400 * DAY;                         // results, and accounts nobody uses, are erased after this long
@@ -7,7 +8,8 @@ const CODE_LIFE = 10 * MIN, CODE_TRIES = 5;
 const MAX_ROWS = 200, MAX_STORED = 60000, PAGE = 500;
 const COOKIE = '__Host-moveit';
 
-export async function onRequest({ request, env }) {
+export async function onRequest(context) {
+  const { request, env } = context;
   try {
     const path = new URL(request.url).pathname.replace(/^\/api\/?/, '').replace(/\/$/, '');
     const go = ROUTES[`${request.method} ${path}`];
@@ -17,7 +19,7 @@ export async function onRequest({ request, env }) {
       if (request.headers.get('Origin') !== new URL(request.url).origin) throw oops(403, 'Please use moveit.fun.');
       if (!/^application\/json/i.test(request.headers.get('Content-Type') || '')) throw oops(415, 'Wrong kind of request.');
     }
-    return await go(request, env);
+    return await go(request, env, context);
   } catch (e) {
     if (e.status) return json({ error: e.message }, e.status);
     console.error('api', e && e.message);       // never log the request: it can hold an email address
@@ -46,7 +48,7 @@ const ROUTES = {
     return json({ ok: true });
   },
 
-  async 'POST signin'(request, env) {
+  async 'POST signin'(request, env, context) {
     const now = Date.now(), b = await body(request), email = cleanEmail(b.email), code = String(b.code || '').replace(/\D/g, ''), db = env.DB;
     if (code.length !== 6) throw oops(400, 'The code has 6 numbers.');
     // count the try first, in one step, so many guesses at once can't slip past the limit
@@ -57,10 +59,11 @@ const ROUTES = {
     const took = await db.prepare('UPDATE codes SET used = 1 WHERE id = ? AND used = 0 RETURNING id').bind(row.id).first();
     if (!took || !allowed(env, email)) throw oops(400, 'That code has run out. Ask for a new one.');
     await db.prepare('INSERT INTO teachers (id, email, created, seen) VALUES (?1, ?2, ?3, ?3) ON CONFLICT (email) DO UPDATE SET seen = ?3').bind(token(), email, now).run();
-    const me = await db.prepare('SELECT id FROM teachers WHERE email = ?').bind(email).first();
+    const me = await db.prepare('SELECT id, created FROM teachers WHERE email = ?').bind(email).first();
     const tok = token(), life = b.stay === true ? 30 * DAY : DAY / 2;
     await db.prepare('INSERT INTO sessions (token_hash, teacher, expires) VALUES (?, ?, ?)').bind(await sha(tok), me.id, now + life).run();
     await tidy(env, now);
+    if (me.created === now) { const p = newTeacher(env, email, now).catch(() => {}); if (context.waitUntil) context.waitUntil(p); else await p; }   // a new account. Signing in never waits for this or fails because of it
     return json({ ok: true }, 200, `${COOKIE}=${tok}; Path=/; Secure; HttpOnly; SameSite=Strict${b.stay === true ? `; Max-Age=${life / 1000}` : ''}`);
   },
 
@@ -185,6 +188,17 @@ async function hmac(env, s) { const k = await crypto.subtle.importKey('raw', enc
 const token = () => hex(crypto.getRandomValues(new Uint8Array(24)));
 function sixDigits() { const a = new Uint32Array(1); do crypto.getRandomValues(a); while (a[0] >= 4294000000); return String(a[0] % 1e6).padStart(6, '0'); }
 function same(a, b) { if (a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; }
+/* tells the site owner about a new teacher: how many there are and the part of the address after the @, never the whole address.
+   At most 20 a day, so sign-in codes always have room in the daily email limit */
+async function newTeacher(env, email, now) {
+  const n = await env.DB.prepare('SELECT COUNT(*) AS total, SUM(created > ?) AS today FROM teachers').bind(now - DAY).first();
+  if (n.today > 20) return;
+  const at = email.split('@').pop(), text = `A new teacher made a Moveit.fun account.\n\nEmail ends in: ${at}\nTeachers so far: ${n.total}${n.today === 20 ? '\n\nThat’s 20 in one day, so these emails will pause until tomorrow.' : ''}`;
+  await fetch('https://api.resend.com/emails', {
+    method: 'POST', headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: env.FROM_EMAIL || 'Moveit.fun <signin@moveit.fun>', to: [env.NOTIFY_EMAIL || 'hello@moveit.fun'], subject: `New teacher on Moveit.fun (${n.total} so far)`, text })
+  });
+}
 async function sendCode(env, email, code) {
   if (!env.RESEND_API_KEY) return false;
   const r = await fetch('https://api.resend.com/emails', {
