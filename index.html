@@ -1527,6 +1527,349 @@ EXP.jump = {
   }
 };
 
+/* ---------- Copy Me ----------
+   A glowing coach strikes a pose and the children copy it. Each child gets a faint guide of the pose drawn
+   on their own body; their figure turns from orange to green as they get closer, and holding the match scores.
+   Angles are in screen degrees (0 = right, 90 = down, -90 = up, 180 = left), for the arm and leg on the
+   screen's left (L) and right (R): [upper arm, forearm] and [thigh, shin]. */
+const CM_STAND_LEGS = [[97, 92], [83, 88]];
+const CM_SETS = {
+  silly: [
+    { name: 'Hands up!', L: [-110, -100], R: [-70, -80] },
+    { name: 'Airplane', L: [180, 180], R: [0, 0] },
+    { name: 'Muscles', L: [180, -90], R: [0, -90] },
+    { name: 'Robot', L: [100, -90], R: [80, -90] },
+    { name: 'Teapot', L: [130, 40], R: [-25, -50] },
+    { name: 'Hands on your head', L: [-135, -20], R: [-45, -160] },
+    { name: 'Star', L: [-150, -150], R: [-30, -30], lg: [[118, 118], [62, 62]] },
+    { name: 'Flamingo', L: [180, 180], R: [0, 0], lg: [[97, 92], [15, 100]] },
+    { name: 'Touchdown', L: [-95, -95], R: [-85, -85] },
+    { name: 'Wave hello', L: [100, 95], R: [-20, -95] }
+  ],
+  hero: [
+    { name: 'Super punch!', L: [130, 40], R: [-80, -80] },
+    { name: 'Power pose', L: [130, 40], R: [50, 140], lg: [[115, 95], [65, 85]] },
+    { name: 'Up, up and away!', L: [150, 150], R: [-45, -45] },
+    { name: 'Lightning bolt', L: [-135, -135], R: [45, 45] },
+    { name: 'Shoot a beam', L: [100, 95], R: [0, 0] },
+    { name: 'Flex!', L: [180, -90], R: [0, -90], lg: [[110, 95], [70, 85]] },
+    { name: 'Hero landing', L: [135, 135], R: [80, 85], lg: [[150, 90], [45, 95]] },
+    { name: 'Victory', L: [-130, -130], R: [-50, -50] }
+  ],
+  animals: [
+    { name: 'Bird wings', L: [165, 165], R: [15, 15] },
+    { name: 'Bunny ears', L: [-120, -80], R: [-60, -100] },
+    { name: 'Crab claws', L: [150, -90], R: [30, -90] },
+    { name: 'Bear claws', L: [120, -120], R: [60, -60] },
+    { name: 'Giraffe', L: [-95, -95], R: [-85, -85] },
+    { name: 'Flamingo', L: [165, 165], R: [15, 15], lg: [[97, 92], [15, 100]] },
+    { name: 'Penguin', L: [135, 135], R: [45, 45] },
+    { name: 'Octopus', L: [160, 200], R: [20, -20], lg: [[115, 100], [65, 80]] }
+  ],
+  yoga: [
+    { name: 'Mountain', L: [-100, -95], R: [-80, -85] },
+    { name: 'Tree', L: [-120, -60], R: [-60, -120], lg: [[97, 92], [30, 150]] },
+    { name: 'Warrior', L: [180, 180], R: [0, 0], lg: [[125, 95], [45, 95]] },
+    { name: 'Side bend', L: [-150, -170], R: [-120, -150] },
+    { name: 'Goddess', L: [180, -90], R: [0, -90], lg: [[130, 95], [50, 85]] },
+    { name: 'Star', L: [-150, -150], R: [-30, -30], lg: [[118, 118], [62, 62]] },
+    { name: 'Eagle wings', L: [150, 150], R: [30, 30] }
+  ],
+  letters: [
+    { name: 'Y', L: [-130, -130], R: [-50, -50] },
+    { name: 'T', L: [180, 180], R: [0, 0] },
+    { name: 'I', L: [-95, -95], R: [-85, -85] },
+    { name: 'L', L: [-90, -90], R: [0, 0] },
+    { name: 'X', L: [-135, -135], R: [-45, -45], lg: [[120, 120], [60, 60]] },
+    { name: 'K', L: [100, 95], R: [-45, -45], lg: [[97, 92], [55, 55]] },
+    { name: 'A', L: [-120, -45], R: [-60, -135], lg: [[115, 115], [65, 65]] },
+    { name: 'O', L: [-150, -30], R: [-30, -150] }
+  ]
+};
+CM_SETS.mix = [].concat(CM_SETS.silly, CM_SETS.hero, CM_SETS.animals, CM_SETS.yoga);
+const CM_SPEED = { slow: 7, medium: 5, fast: 3.5 };
+const cmAng = (A, B) => Math.atan2(B.y - A.y, B.x - A.x) * 180 / Math.PI;
+const cmDiff = (a, b) => Math.abs(((a - b) % 360 + 540) % 360 - 180);
+const cmLerpA = (a, b, k) => a + (((b - a) % 360 + 540) % 360 - 180) * k;
+const cmPoint = (o, deg, len) => ({ x: o.x + Math.cos(deg * D2R) * len, y: o.y + Math.sin(deg * D2R) * len });
+// a pose as 8 angles: L upper, L fore, R upper, R fore, L thigh, L shin, R thigh, R shin
+const cmVec = P => [P.L[0], P.L[1], P.R[0], P.R[1], ...(P.lg || CM_STAND_LEGS).flat()];
+
+/* measure a child's limb angles, arms and legs sorted by which is on the screen's left */
+function cmMeasure(p) {
+  const P = p.pts, ok = i => P[i] && P[i].v > .3;
+  const sh = P[11].x <= P[12].x ? [11, 12] : [12, 11];
+  const arm = s => s === 11 ? [11, 13, 15] : [12, 14, 16];
+  const hip = P[23].x <= P[24].x ? [23, 24] : [24, 23];
+  const leg = h => h === 23 ? [23, 25, 27] : [24, 26, 28];
+  const out = { a: [], legs: null };
+  for (const s of sh) { const [a, b, c] = arm(s); out.a.push(ok(a) && ok(b) ? cmAng(P[a], P[b]) : null, ok(b) && ok(c) ? cmAng(P[b], P[c]) : null); }
+  const lv = i => P[i] && P[i].v > .5;
+  if (hip.every(h => leg(h).every(lv))) { out.legs = []; for (const h of hip) { const [a, b, c] = leg(h); out.legs.push(cmAng(P[a], P[b]), cmAng(P[b], P[c])); } }
+  return out;
+}
+/* how well measured angles match a pose vector, 0..1 */
+function cmScore(m, vec, useLegs) {
+  const seg = d => d == null ? 0 : clamp((55 - d) / 35, 0, 1);
+  let s = 0, w = 0;
+  for (let i = 0; i < 4; i++) { s += seg(m.a[i] == null ? null : cmDiff(m.a[i], vec[i])); w += 1; }
+  if (useLegs && m.legs) for (let i = 0; i < 4; i++) { const ww = i % 2 ? .5 : .8; s += seg(cmDiff(m.legs[i], vec[4 + i])) * ww; w += ww; }
+  return s / w;
+}
+/* a glowing stick figure; o = middle of the shoulders, sc = shoulder width */
+function cmFigure(o, sc, v, hue, a, light = 66) {
+  const shL = { x: o.x - sc / 2, y: o.y }, shR = { x: o.x + sc / 2, y: o.y };
+  const hipM = { x: o.x, y: o.y + sc * 1.35 }, hL = { x: hipM.x - sc * .34, y: hipM.y }, hR = { x: hipM.x + sc * .34, y: hipM.y };
+  const eL = cmPoint(shL, v[0], sc * .82), wL = cmPoint(eL, v[1], sc * .78), eR = cmPoint(shR, v[2], sc * .82), wR = cmPoint(eR, v[3], sc * .78);
+  const kL = cmPoint(hL, v[4], sc * 1.15), aL = cmPoint(kL, v[5], sc * 1.1), kR = cmPoint(hR, v[6], sc * 1.15), aR = cmPoint(kR, v[7], sc * 1.1);
+  const lines = [[shL, shR], [shL, hL], [shR, hR], [hL, hR], [shL, eL], [eL, wL], [shR, eR], [eR, wR], [hL, kL], [kL, aL], [hR, kR], [kR, aR]];
+  g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath(); for (const [A, B] of lines) { g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); }
+  g.strokeStyle = `hsla(${hue},100%,${light - 10}%,${a * .2})`; g.lineWidth = sc * .42; g.stroke();
+  g.strokeStyle = `hsla(${hue},100%,${light}%,${a * .4})`; g.lineWidth = sc * .2; g.stroke();
+  g.strokeStyle = `hsla(${hue},100%,${light + 20}%,${a * .95})`; g.lineWidth = Math.max(2, sc * .06); g.stroke();
+  dot(hue, o.x, o.y - sc * .8, sc * .8, a * .55);
+  g.strokeStyle = `hsla(${hue},100%,${light + 20}%,${a * .9})`; g.lineWidth = Math.max(2, sc * .05);
+  g.beginPath(); g.arc(o.x, o.y - sc * .8, sc * .36, 0, TAU); g.stroke();
+  for (const q of [wL, wR]) dot(hue, q.x, q.y, sc * .3, a * .9);
+  g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
+  return { wL, wR, aL, aR };
+}
+
+/* the pose guide drawn on a child: a thin dashed outline with hollow circles where the hands go */
+function cmGuide(o, sc, v, a, hue = 200) {
+  const shL = { x: o.x - sc / 2, y: o.y }, shR = { x: o.x + sc / 2, y: o.y };
+  const hipM = { x: o.x, y: o.y + sc * 1.35 }, hL = { x: hipM.x - sc * .34, y: hipM.y }, hR = { x: hipM.x + sc * .34, y: hipM.y };
+  const eL = cmPoint(shL, v[0], sc * .82), wL = cmPoint(eL, v[1], sc * .78), eR = cmPoint(shR, v[2], sc * .82), wR = cmPoint(eR, v[3], sc * .78);
+  const kL = cmPoint(hL, v[4], sc * 1.15), aL = cmPoint(kL, v[5], sc * 1.1), kR = cmPoint(hR, v[6], sc * 1.15), aR = cmPoint(kR, v[7], sc * 1.1);
+  g.save(); g.lineCap = 'round'; g.lineJoin = 'round';
+  g.setLineDash([sc * .14, sc * .12]); g.lineDashOffset = -performance.now() / 40;
+  g.strokeStyle = `hsla(${hue},100%,85%,${a})`; g.lineWidth = Math.max(2, sc * .055);
+  g.beginPath();
+  for (const [A, B] of [[shL, eL], [eL, wL], [shR, eR], [eR, wR], [hL, kL], [kL, aL], [hR, kR], [kR, aR]]) { g.moveTo(A.x, A.y); g.lineTo(B.x, B.y); }
+  g.stroke(); g.setLineDash([]);
+  g.lineWidth = Math.max(2, sc * .045);
+  for (const q of [wL, wR]) { g.beginPath(); g.arc(q.x, q.y, sc * .22, 0, TAU); g.stroke(); }
+  g.restore();
+}
+EXP.copy = {
+  title: 'Copy Me',
+  mode: store.get('cm_mode', 'class'), set: store.get('cm_set', 'silly'), speed: store.get('cm_speed', 'medium'), round: store.get('cm_round', '10'),
+  music: store.get('cm_music', 'pop'), call: store.get('cm_call', 'on'),
+  start() { this.best = +store.get('cm_best', '0') || 0; this.kids = new Map(); this.newGame(); this.controls(); },
+  stop() { Music.stop(); },
+  newGame() {
+    Music.stop();
+    this.phase = 'ready'; this.pt = 3.5; this.score = 0; this.shown = 0; this.n = 0; this.pose = null; this.deck = []; this.lastBar = -1;
+    this.sync = 0; this.lead = 0; this.leadT = 0;
+    this.coach = cmVec({ L: [100, 95], R: [80, 85] });
+    for (const k of this.kids.values()) { k.done = false; k.hold = 0; }
+  },
+  controls() {
+    const list = [
+      { label: 'Play', opts: [['class', 'Copy the coach'], ['dance', 'Dance along'], ['partners', 'Partners']], val: this.mode,
+        set: v => { this.mode = v; store.set('cm_mode', v); this.newGame(); this.controls(); } }
+    ];
+    if (this.mode !== 'partners') list.push(
+      { label: 'Poses', opts: [['silly', 'Silly'], ['hero', 'Superhero'], ['animals', 'Animals'], ['yoga', 'Yoga'], ['letters', 'Letters'], ['mix', 'Mix']], val: this.set,
+        set: v => { this.set = v; store.set('cm_set', v); this.deck = []; } });
+    if (this.mode === 'class') list.push(
+      { label: 'Time for each pose', opts: [['slow', 'Slow'], ['medium', 'Medium'], ['fast', 'Fast']], val: this.speed,
+        set: v => { this.speed = v; store.set('cm_speed', v); } });
+    if (this.mode !== 'partners') list.push(
+      { label: 'Round', opts: [['10', '10 poses'], ['20', '20 poses'], ['0', 'Non-stop']], val: this.round,
+        set: v => { this.round = v; store.set('cm_round', v); this.newGame(); } });
+    list.push(
+      { label: 'Music', opts: [['pop', 'Pop'], ['disco', 'Disco'], ['arcade', 'Arcade'], ['hiphop', 'Hip-hop'], ...(this.mode === 'dance' ? [] : [['off', 'Off']])], val: this.mode === 'dance' && this.music === 'off' ? 'pop' : this.music,
+        set: v => { this.music = v; store.set('cm_music', v); if (this.phase === 'play') { Music.stop(); const s = this.song(); if (s) Music.start(s); this.lastBar = -1; } } });
+    if (this.mode !== 'partners') list.push(
+      { label: 'Say the poses', opts: [['on', 'On'], ['off', 'Off']], val: this.call, set: v => { this.call = v; store.set('cm_call', v); } });
+    list.push({ button: 'New game', on: () => { this.newGame(); sfx.whoosh(); } });
+    setControls(list);
+  },
+  song() { return this.music === 'off' ? (this.mode === 'dance' ? 'pop' : null) : this.music; },
+  players() { return people.filter(p => !p.touch && !p.lost && p.pts).sort((a, b) => a.cx - b.cx); },
+  kid(p) {
+    let k = this.kids.get(p.id);
+    if (!k) { k = { done: false, hold: 0, score: 0, sm: 0, flash: 0, seen: 0 }; this.kids.set(p.id, k); }
+    return k;
+  },
+  nextPose() {
+    if (!this.deck.length) {
+      const all = CM_SETS[this.set].slice();
+      for (let i = all.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [all[i], all[j]] = [all[j], all[i]]; }
+      if (this.pose && all[0].name === this.pose.name) all.push(all.shift());
+      this.deck = all;
+    }
+    this.pose = this.deck.shift(); this.vec = cmVec(this.pose); this.n++;
+    this.poseT = 0; this.dur = this.mode === 'dance' ? 99 : CM_SPEED[this.speed]; this.allT = 0;
+    for (const k of this.kids.values()) { k.done = false; k.hold = 0; }
+    if (this.call === 'on') say(this.pose.name.replace('!', ''), { rate: 1.1 });
+    tone(660, .1, { type: 'triangle', vol: .08 }); tone(990, .14, { type: 'triangle', vol: .06, at: .06 });
+  },
+  finish() {
+    this.phase = 'end'; this.pt = 0; this.pose = null; Music.stop(); sfx.fanfare();
+    if (this.score > this.best) { this.best = this.score; store.set('cm_best', String(this.best)); this.newBest = true; } else this.newBest = false;
+    for (let i = 0; i < 7; i++) burst(W * (.1 + i * .13), H * .2, i * 50, 18, H * .6, H * .016, 1.5, H * .8, 30);
+  },
+  matched(p, k) {
+    k.done = true; k.flash = .7; this.score++;
+    const done = this.players().filter(q => this.kid(q).done).length;
+    const f = 523 * 2 ** ([0, 4, 7, 12, 16, 19, 24][Math.min(6, done - 1)] / 12);
+    tone(f, .18, { type: 'triangle', vol: .13 }); tone(f * 1.5, .25, { type: 'sine', vol: .07, at: .06 });
+    const y = p.pts[11].y;
+    burst(p.cx, y, 135, 22, H * .5, H * .013, .7, H * .3, 30);
+    ring(p.cx, y, 135, p.sc * .4, p.sc * 2.2, .5, H * .007);
+    floats.push({ t: 'Got it!', x: p.cx, y: y - p.sc * 1.9, hue: 135, size: H * .05, life: 1, max: 1, light: 72, edge: 'rgba(10,30,20,.7)' });
+  },
+  update(dt, t) {
+    const kids = this.players(), len = +this.round;
+    for (const p of kids) { const k = this.kid(p); k.seen = t; k.m = cmMeasure(p); k.flash = Math.max(0, k.flash - dt); }
+    for (const [id, k] of this.kids) if (t - k.seen > 3) this.kids.delete(id);
+    // the coach moves smoothly to each new pose
+    const target = this.pose ? this.vec : cmVec({ L: [100, 95], R: [80, 85] });
+    const kk = 1 - Math.exp(-dt * 7);
+    this.coach = this.coach.map((a, i) => cmLerpA(a, target[i], kk));
+
+    if (this.mode === 'partners') return this.updatePartners(dt, t, kids);
+
+    if (this.phase === 'ready') {
+      this.pt -= dt;
+      if (Math.ceil(this.pt) !== Math.ceil(this.pt + dt) && this.pt < 3 && this.pt > 0) sfx.tick();
+      if (this.pt <= 0) { this.phase = 'play'; sfx.go(); const s = this.song(); if (s) Music.start(s); this.lastBar = -1; this.nextPose(); }
+      return;
+    }
+    if (this.phase === 'end') { this.pt += dt; return; }
+    this.poseT += dt;
+    // judge each child against the pose as it stands (after the coach has mostly arrived)
+    for (const p of kids) {
+      const k = this.kid(p);
+      k.score = cmScore(k.m, this.vec, !!this.pose.lg);
+      k.sm += (k.score - k.sm) * Math.min(1, dt * 10);
+      if (k.done || this.poseT < .45) continue;
+      k.hold = k.score > .76 ? k.hold + dt : Math.max(0, k.hold - dt * 2);
+      if (k.hold > .3) this.matched(p, k);
+    }
+    let next = false;
+    if (this.mode === 'dance') {
+      // a new pose every two bars of the music
+      if (Music.playing) {
+        const bar = Math.floor(Music.beat() / 8);
+        if (this.lastBar < 0) this.lastBar = bar;
+        else if (bar !== this.lastBar) { this.lastBar = bar; next = true; }
+      } else if (this.poseT >= 4.2) next = true;   // sound off: keep the same steady pace
+    } else {
+      // everyone got it: move on soon, no waiting around
+      if (kids.length && kids.every(p => this.kid(p).done)) { this.allT += dt; if (this.allT > .8) next = true; }
+      if (this.poseT >= this.dur) next = true;
+    }
+    if (next) {
+      if (len && this.n >= len) this.finish();
+      else this.nextPose();
+    }
+    this.shown += (this.score - this.shown) * Math.min(1, dt * 10);
+  },
+  /* partners: side-by-side pairs; one leads and the other copies, swapping every 20 seconds */
+  updatePartners(dt, t, kids) {
+    this.phase = 'play'; this.leadT += dt;
+    if (this.leadT > 20) { this.leadT = 0; this.lead = 1 - this.lead; sfx.whoosh(); if (kids.length >= 2) say('Swap leaders!', { rate: 1.1 }); }
+    this.pairs = [];
+    for (let i = 0; i + 1 < kids.length; i += 2) {
+      const A = kids[i + this.lead], B = kids[i + 1 - this.lead];
+      const kA = this.kid(A), kB = this.kid(B);
+      const lv = [...kA.m.a.map((a, j) => a == null ? [100, 95, 80, 85][j] : a), ...(kA.m.legs || CM_STAND_LEGS.flat())];
+      kB.score = cmScore(kB.m, lv, !!(kA.m.legs && kB.m.legs)); kB.sm += (kB.score - kB.sm) * Math.min(1, dt * 8);
+      kA.sm += (1 - kA.sm) * Math.min(1, dt * 8);
+      const P = { lead: A, follow: B, vec: lv, k: kB };
+      kB.syncT = (kB.syncT || 0) + (kB.score > .72 ? dt : 0);
+      if (kB.score > .72) { kB.tick = (kB.tick || 0) + dt; if (kB.tick > 1) { kB.tick = 0; this.score++; tone(784 + (this.score % 5) * 98, .14, { type: 'triangle', vol: .09 }); burst(B.cx, B.pts[11].y, 135, 8, H * .25, H * .01, .5, 0, 0); } }
+      this.pairs.push(P);
+    }
+    this.shown += (this.score - this.shown) * Math.min(1, dt * 10);
+  },
+  draw(t) {
+    const kids = this.players(), beat = Music.playing ? Math.pow(1 - (Music.beat() % 1), 3) : 0;
+    if (this.mode === 'partners') return this.drawPartners(t, kids);
+    // each child: their own figure (orange to green as they get closer) and a guide of the pose on them
+    for (const p of kids) {
+      const k = this.kid(p), sh = { x: (p.pts[11].x + p.pts[12].x) / 2, y: (p.pts[11].y + p.pts[12].y) / 2 };
+      const hue = k.done ? 135 : lerp(18, 135, clamp((k.sm - .35) / .5, 0, 1));
+      if (this.pose && this.phase === 'play' && !k.done) cmGuide(sh, p.sc, this.coach, .75 + .2 * beat);
+      drawBody(p, 1 + k.flash * .5, hue);
+      drawHands(p, 1, hue);
+      if (this.pose && this.phase === 'play' && !k.done) {
+        // a ring that fills while the match is held
+        const r = p.sc * .45, y = p.pts[11].y - p.sc * 2.15;
+        g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = Math.max(3, H * .006); g.beginPath(); g.arc(p.cx, y, r, 0, TAU); g.stroke();
+        g.strokeStyle = `hsl(${hue},100%,65%)`; g.beginPath(); g.arc(p.cx, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * clamp(k.sm, 0, 1)); g.stroke();
+      } else if (k.done && this.phase === 'play') text('✓', p.cx, p.pts[11].y - p.sc * 2.15, p.sc * .9, { color: '#8dffb0' });
+    }
+    for (const p of people) if (p.touch) drawHands(p, 1, 200);
+    // the coach on a glass card
+    const cw = Math.min(W * .2, H * .36), ch = cw * 1.35, cx = W - cw / 2 - W * .02, cy = H * .5;
+    g.fillStyle = 'rgba(10,16,44,.55)'; g.strokeStyle = 'rgba(140,190,255,.25)'; g.lineWidth = 2;
+    g.beginPath(); g.roundRect(cx - cw / 2, cy - ch / 2, cw, ch, H * .025); g.fill(); g.stroke();
+    const csc = ch / 5.6, bob = beat * csc * .06;
+    cmFigure({ x: cx, y: cy - ch * .12 + bob }, csc, this.coach, 195, 1, 66);
+    text('Coach', cx, cy - ch / 2 + H * .03, H * .026, { weight: 600, color: '#b8d4ff' });
+    // pose name and time left
+    if (this.phase === 'play' && this.pose) {
+      const pop = smEase(Math.min(1, this.poseT / .35));
+      text(this.pose.name, W / 2, H * .13, H * .075 * (.6 + .4 * pop), { color: '#ffffff', edge: 'rgba(10,20,50,.7)' });
+      const left = this.mode === 'dance' ? (Music.playing ? 1 - ((Music.beat() / 8) % 1) : 1 - clamp(this.poseT / 4.2, 0, 1)) : 1 - clamp(this.poseT / this.dur, 0, 1);
+      const bw = W * .22; g.fillStyle = 'rgba(255,255,255,.15)'; g.fillRect(W / 2 - bw / 2, H * .18, bw, H * .008);
+      g.fillStyle = left < .25 ? '#ffb38a' : '#8fd2ff'; g.fillRect(W / 2 - bw / 2, H * .18, bw * left, H * .008);
+      const done = kids.filter(p => this.kid(p).done).length;
+      if (kids.length) text(`${done} of ${kids.length} got it`, W / 2, H * .225, H * .028, { weight: 600, color: done === kids.length ? '#8dffb0' : '#d6e2ff' });
+    }
+    if (this.phase !== 'end') {
+      text(String(Math.round(this.shown)), W * .06, H * .2, H * .08, { align: 'left' });
+      text('shapes copied', W * .06, H * .255, H * .026, { weight: 500, color: '#d6e2ff', align: 'left' });
+      if (+this.round && this.phase === 'play') text(`Pose ${this.n} of ${this.round}`, W * .06, H * .3, H * .026, { weight: 600, color: '#ffe08a', align: 'left' });
+    }
+    if (this.phase === 'ready') {
+      const n = Math.ceil(this.pt);
+      text(n > 3 ? 'Copy the coach!' : String(n), W / 2, H * .42, H * (n > 3 ? .08 : .16), { color: '#ffffff', alpha: .55 + .45 * (this.pt % 1), edge: 'rgba(10,20,50,.7)' });
+      text('Match the shape and hold it. Your body turns green when you have it.', W / 2, H * .9, H * .032, { weight: 600, color: '#ffffff', edge: 'rgba(10,20,50,.7)' });
+    } else if (this.phase === 'end') {
+      const a = Math.min(1, this.pt * 3);
+      text('Great copying!', W / 2, H * .3, H * .09, { color: '#ffe08a', alpha: a, edge: 'rgba(10,20,50,.7)' });
+      text(`${this.score} shapes copied`, W / 2, H * .42, H * .07, { color: '#ffffff', alpha: a, edge: 'rgba(10,20,50,.7)' });
+      if (this.newBest && this.score) text('New best!', W / 2, H * .51, H * .045, { color: '#8dffb0', alpha: a * (.8 + .2 * Math.sin(this.pt * 5)), edge: 'rgba(10,20,50,.7)' });
+      if (this.pt > 2) text('Press New game to play again', W / 2, H * .9, H * .032, { weight: 600, color: '#ffffff', alpha: Math.min(1, (this.pt - 2) * 2), edge: 'rgba(10,20,50,.7)' });
+    }
+    if (!kids.length && this.phase !== 'end' && camOK && poseState === 'ready') text('Stand where the camera can see you', W / 2, H * .5, H * .04, { weight: 600, color: '#d6e2ff' });
+  },
+  drawPartners(t, kids) {
+    const pairs = this.pairs || [];
+    for (const P of pairs) {
+      const B = P.follow, A = P.lead, k = P.k;
+      const sh = { x: (B.pts[11].x + B.pts[12].x) / 2, y: (B.pts[11].y + B.pts[12].y) / 2 };
+      const hue = lerp(18, 135, clamp((k.sm - .35) / .45, 0, 1));
+      cmGuide(sh, B.sc, P.vec, .75);
+      drawBody(A, .9, 48); drawHands(A, 1, 48);
+      drawBody(B, .8, hue); drawHands(B, 1, hue);
+      text('Leader', A.cx, A.pts[11].y - A.sc * 1.8, H * .035, { color: '#ffe08a', edge: 'rgba(30,20,0,.6)' });
+      text('Copy!', B.cx, B.pts[11].y - B.sc * 1.8, H * .035, { color: `hsl(${hue},100%,72%)`, edge: 'rgba(10,20,40,.6)' });
+      // a sync meter between them
+      const mx = (A.cx + B.cx) / 2, my = Math.min(A.pts[11].y, B.pts[11].y) - Math.max(A.sc, B.sc) * 2.6, bw = Math.abs(A.cx - B.cx) * .6;
+      g.fillStyle = 'rgba(255,255,255,.15)'; g.beginPath(); g.roundRect(mx - bw / 2, my, bw, H * .018, H * .009); g.fill();
+      g.fillStyle = `hsl(${hue},100%,60%)`; g.beginPath(); g.roundRect(mx - bw / 2, my, bw * clamp(k.sm, 0, 1), H * .018, H * .009); g.fill();
+      text(k.sm > .72 ? 'In sync!' : 'Sync', mx, my - H * .02, H * .028, { weight: 600, color: k.sm > .72 ? '#8dffb0' : '#d6e2ff' });
+    }
+    // anyone without a partner just glows
+    const paired = new Set(pairs.flatMap(P => [P.lead, P.follow]));
+    for (const p of kids) if (!paired.has(p)) { drawBody(p, .6); drawHands(p); }
+    text(String(Math.round(this.shown)), W * .06, H * .2, H * .08, { align: 'left' });
+    text('seconds in sync', W * .06, H * .255, H * .026, { weight: 500, color: '#d6e2ff', align: 'left' });
+    if (kids.length < 2) text('Partners needs two people side by side', W / 2, H * .5, H * .045, { weight: 600, color: '#ffffff', edge: 'rgba(10,20,50,.7)' });
+    else {
+      const s = Math.ceil(20 - this.leadT);
+      text(`Leader: make slow shapes. Partner: copy them! Swap in ${s}`, W / 2, H * .13, H * .034, { weight: 600, color: '#ffffff', edge: 'rgba(10,20,50,.7)' });
+    }
+  }
+};
+
 /* ---------- Shape Wall ---------- */
 // Arm directions for the arm on the left and the right of the screen: [upper arm, forearm] in degrees
 // (0 = right, 90 = down, -90 = up). l = legs [thigh, shin]; lean tilts the body (minus = top to the left);
@@ -5578,6 +5921,7 @@ EXP.silly = {
 const CARDS = [
   { id: 'xmas', name: 'Christmas Dress-Up', desc: 'Turn into an elf, a reindeer or Santa.', art: artXmas, tag: 'Christmas' },
   { id: 'silly', name: 'Silly Me', desc: 'Googly eyes, floppy ears, funny hats and a giant head. Tip your head to knock the crown off!', art: artSilly, tag: 'New' },
+  { id: 'copy', name: 'Copy Me', desc: 'Copy the coach’s shape and hold it. Dance along, or take turns leading with a partner.', art: artCopy, tag: 'New' },
   { id: 'jump', name: 'Jump & Duck', desc: 'Jump over the low barriers and duck under the high ones.', art: artJump, tag: 'New' },
   { id: 'balloons', name: 'Balloon Keep-Up', desc: 'Bop the balloons with your hands, head and knees. Keep them off the floor.', art: artBalloons, tag: 'New' },
   { id: 'snowball', name: 'Snowball Fight', desc: 'Scoop up snow and throw it at snowmen, penguins or the other team.', art: artSnowball, tag: 'New' },
@@ -5607,6 +5951,20 @@ function artSilly() {
   <circle cx="150" cy="130" r="11" fill="url(#smn)"/>
   <path d="M150 146 C140 140 128 146 122 140 C118 136 121 132 125 135 C123 140 134 152 150 148 C166 152 177 140 175 135 C179 132 182 136 178 140 C172 146 160 140 150 146 Z" fill="#4a2c18"/>
   <path d="M136 160 Q150 170 164 160" fill="none" stroke="#e4c4ff" stroke-width="3" stroke-linecap="round"/></svg>`;
+}
+function artCopy() {
+  // a cyan coach in a star pose and a child copying it, turning green
+  const fig = (x, y, s, c, arms) => `<g stroke="${c}" stroke-width="${5 * s}" stroke-linecap="round" fill="none">
+    <circle cx="${x}" cy="${y - 30 * s}" r="${11 * s}" fill="${c}" opacity=".9"/>
+    <line x1="${x}" y1="${y - 16 * s}" x2="${x}" y2="${y + 22 * s}"/>
+    <path d="M${x} ${y - 10 * s} ${arms}"/>
+    <path d="M${x} ${y + 22 * s} L${x - 18 * s} ${y + 56 * s} M${x} ${y + 22 * s} L${x + 18 * s} ${y + 56 * s}"/></g>`;
+  return `<svg viewBox="0 0 300 188"><defs><filter id="cmf" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="6"/></filter></defs>
+  <g filter="url(#cmf)" opacity=".7">${fig(95, 92, 1.1, '#36c8ff', 'M95 81 L60 50 M95 81 L130 50')}${fig(205, 92, 1.1, '#5cf07a', 'M205 81 L170 50 M205 81 L240 50')}</g>
+  ${fig(95, 92, 1.1, '#bfeaff', 'M95 81 L60 50 M95 81 L130 50')}
+  ${fig(205, 92, 1.1, '#c8ffd6', 'M205 81 L170 50 M205 81 L240 50')}
+  <g fill="#ffe08a"><path d="M150 40 l4 10 10 4 -10 4 -4 10 -4 -10 -10 -4 10 -4z"/><circle cx="160" cy="112" r="3"/><circle cx="140" cy="128" r="2.5"/></g>
+  <path d="M138 92 l7 7 15 -16" fill="none" stroke="#8dffb0" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" opacity=".0"/></svg>`;
 }
 function artXmas() {
   return `<svg viewBox="0 0 300 188"><defs><linearGradient id="xh" x1="0" x2="1"><stop offset="0" stop-color="#0b5a24"/><stop offset=".45" stop-color="#2ac155"/><stop offset="1" stop-color="#0c6d2c"/></linearGradient>
