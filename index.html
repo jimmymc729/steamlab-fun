@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<!-- Google tag (Analytics: MoveIt.fun). Visit counts only: the ad settings are refused before the tag loads -->
+<!-- Google tag (Analytics: Moveit.fun). Visit counts only: the ad settings are refused before the tag loads -->
 <script>
   window.dataLayer = window.dataLayer || [];
   function gtag(){dataLayer.push(arguments);}
@@ -12,13 +12,13 @@
 <script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TWNTDQ7W"></script>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>MoveIt.fun | Move your body to play</title>
+<title>Moveit.fun | Move your body to play</title>
 <meta name="description" content="Free camera movement games for the classroom board. Pop color bubbles, play music strings, freeze dance and turn into elves. Works in the browser, no install.">
 <link rel="canonical" href="https://moveit.fun/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <meta property="og:type" content="website">
-<meta property="og:site_name" content="MoveIt.fun">
-<meta property="og:title" content="MoveIt.fun | Move your body to play">
+<meta property="og:site_name" content="Moveit.fun">
+<meta property="og:title" content="Moveit.fun | Move your body to play">
 <meta property="og:description" content="Free camera movement games for the classroom board. Works in the browser, no install.">
 <meta property="og:url" content="https://moveit.fun/">
 <meta name="theme-color" content="#050817">
@@ -183,7 +183,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 <!-- ===== HUB ===== -->
 <div id="hub">
   <div class="bar">
-    <a class="logo" href="https://moveit.fun/"><img src="favicon.svg" alt=""><b style="font-weight:inherit">MoveIt<span>.fun</span></b></a>
+    <a class="logo" href="https://moveit.fun/"><img src="favicon.svg" alt=""><b style="font-weight:inherit">Moveit<span>.fun</span></b></a>
     <div class="spacer"></div>
     <div class="pill" id="status"><b></b><span>Starting the camera…</span></div>
     <button class="ib txt" id="hubClass" title="My class" aria-label="My class"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6.5 6.5-6.5s6.5 2.5 6.5 6.5M16 4.8a3.5 3.5 0 010 6.4M18.5 14.2c2 .9 3 3 3 5.8"/></svg><span>My class</span></button>
@@ -7327,7 +7327,7 @@ const dataReport = {
       header{display:flex;justify-content:space-between;align-items:flex-end;border-bottom:3px solid #3b5bdb;padding-bottom:8px}h1{font-size:26px;margin:0}header p{margin:0;text-align:right;color:#4a5370}
       .w{display:flex;gap:10px;align-items:flex-end;margin:16px 0 0}.w i{flex:1;border-bottom:1px solid #8a93ad;height:20px}h2{font-size:18px;margin:20px 0 4px;color:#2b44a8}.sk{break-inside:avoid;margin:0 0 16px}h3{font-size:15px;margin:10px 0 4px}h3 span{font-weight:400;color:#4a5370}
       table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:5px 8px;border:1px solid #c9cfdf}th{background:#eef1fb;-webkit-print-color-adjust:exact;print-color-adjust:exact}tr{break-inside:avoid}.t td{font-weight:700}small{color:#4a5370}@page{margin:15mm}
-      </style></head><body>${pages.map(([k, l]) => { const T = l.map(e => e.t); return `<section><header><h1>${esc(k.name)}</h1><p>MoveIt.fun data report<br>${this.day(Math.min(...T))} to ${this.day(Math.max(...T))}</p></header>
+      </style></head><body>${pages.map(([k, l]) => { const T = l.map(e => e.t); return `<section><header><h1>${esc(k.name)}</h1><p>Moveit.fun data report<br>${this.day(Math.min(...T))} to ${this.day(Math.max(...T))}</p></header>
       <div class="w"><b>Goal</b><i></i></div><div class="w"><i></i></div>
       ${myClass.subjects(l).map(g => `<h2>${g.n}</h2>` + g.skills.map(s => { const ok = s.all.filter(e => e.right).length, mv = s.sub === 'move', lr = a => mv ? ['left', 'right'].map(q => { const x = myClass.sides(a).find(z => z.side === q); return `<td>${x ? `${x.ok} of ${x.of}${x.best ? `, best ${x.best}` : ''}` : ''}</td>`; }).join('') : ''; return `<div class="sk"><h3>${esc(s.n)} <span>${myClass.how(s)}</span></h3><table><tr><th>Date</th><th>Level</th><th>${mv ? 'Goal met' : s.n === 'Making letters' ? `Made within ${BL_TIME} seconds` : 'Right on first try'}</th><th>Percent</th>${mv ? '<th>Left</th><th>Right</th>' : ''}</tr>${myClass.days(s.all).reverse().map(d => { const a = s.all.filter(e => new Date(e.t).toDateString() === new Date(d.t).toDateString()), lv = [...new Set(a.map(e => e.level).filter(Boolean))].sort().map(v => LV[v] || v).join(', '); return `<tr><td>${this.day(d.t)}</td><td>${lv}</td><td>${d.ok} of ${d.of}</td><td>${pc(d.ok, d.of)}</td>${lr(a)}</tr>`; }).join('')}<tr class="t"><td>Total</td><td></td><td>${ok} of ${s.all.length}</td><td>${pc(ok, s.all.length)}</td>${lr(s.all)}</tr></table></div>`; }).join('')).join('')}
       ${l.some(e => e.subject === 'move') ? '<small>Seconds and angles are estimates from a camera, not clinical measurements. Balance stops at the goal time.</small>' : ''}${l.some(e => e.game === 'letters') ? '<small>In Body Letters, students make letters with their whole body, so this also depends on movement.</small>' : ''}
@@ -7335,7 +7335,7 @@ const dataReport = {
   },
   print(kids, L) {
     document.querySelector('#repFrame')?.remove(); const f = document.createElement('iframe'); f.id = 'repFrame'; f.setAttribute('aria-hidden', 'true'); f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0'; document.body.appendChild(f);
-    const d = f.contentDocument; d.open(); d.write(this.html(kids, L)); d.close(); const was = document.title; document.title = 'MoveIt data report';   // no names in the title: the Google tag can read it
+    const d = f.contentDocument; d.open(); d.write(this.html(kids, L)); d.close(); const was = document.title; document.title = 'Moveit data report';   // no names in the title: the Google tag can read it
     setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); document.title = was; setTimeout(() => f.remove(), 60000); }, 150);
   },
   csv(kids, L) {
@@ -7409,7 +7409,7 @@ function openClass(tab = 'names', kidId = null) {
     if (b.classList.contains('acBack')) { step = 'email'; return; }
     if (b.classList.contains('acIn2')) { const code = ed.querySelector('.acCode').value; return run(async () => { await acct.api('signin', { email: mail, code, stay }); acct.begin(mail); step = 'email'; mail = ''; await acct.sync(); }); }
     if (b.classList.contains('acOld')) { const L = myClass.log(), kids = new Set(myClass.get().kids.map(k => k.id)); for (const e of L) if (!e.id && kids.has(e.kid)) e.id = acct.rid(); myClass.keep(L); return run(() => acct.sync()); }
-    if (b.classList.contains('acSave')) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([acct.names()], { type: 'application/json' })); a.download = 'MoveIt class names.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); msg = 'Saved to your downloads. You don’t need to open the file. It has student names in it, so keep it private.'; return; }
+    if (b.classList.contains('acSave')) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([acct.names()], { type: 'application/json' })); a.download = 'Moveit class names.json'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); msg = 'Saved to your downloads. You don’t need to open the file. It has student names in it, so keep it private.'; return; }
     if (b.classList.contains('acOut')) return run(() => acct.out(false));
   };
   const PIN_T = { lock: 'Type your PIN', set: 'Choose a 4-digit PIN', again: 'Type it again' }, dots = () => [0, 1, 2, 3].map(i => `<u class="${i < pin.length ? 'y' : ''}"></u>`).join('');
@@ -7507,7 +7507,7 @@ function openClass(tab = 'names', kidId = null) {
     else if (b.classList.contains('clWipe')) { if (was === 'all') { for (const k of ['class1', 'class1_log', 'class1_pin']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} if (acct.st.who) { acct.st = {}; acct.put(); } } else sure = 'all'; }
     const box = ed.querySelector('.qBox'), y = box ? box.scrollTop : 0; paint(); ed.querySelector('.qBox').scrollTop = b.dataset.tab || b.dataset.kid ? 0 : y;
   };
-  ed.onchange = e => { if (e.target.matches('.acFile')) { const f = e.target.files[0]; if (f) f.text().then(t => { const n = acct.loadNames(t); msg = n == null ? 'That isn’t a MoveIt names file.' : `Loaded ${n} ${n === 1 ? 'name' : 'names'}.`; refresh(); }); return; } keep(); };
+  ed.onchange = e => { if (e.target.matches('.acFile')) { const f = e.target.files[0]; if (f) f.text().then(t => { const n = acct.loadNames(t); msg = n == null ? 'That isn’t a Moveit names file.' : `Loaded ${n} ${n === 1 ? 'name' : 'names'}.`; refresh(); }); return; } keep(); };
 }
 /* before a game: tap your name, or just play */
 function askWho(title, done) {
