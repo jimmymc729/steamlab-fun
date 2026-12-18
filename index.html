@@ -2075,6 +2075,8 @@ EXP.wall = {
     this.hue = (this.walls * 67 + 280) % 360; this.base = null;
     this.phase = 'gap'; this.pt = 0; this.gap = gap; this.T = (WALL_SPEED[this.speed] || 4.2) * (1 - Math.min(.2, this.streak * .025));
     this.u = 0; this.ticks = 0; this.result = null; this.fit = new Map();
+    // the picture of the shape goes on the right, unless somebody stands there and the left is free
+    const ps = this.players(); this.side = ps.some(p => p.cx > W * .68) && !ps.some(p => p.cx < W * .32) ? 'left' : 'right';
   },
   tight() { return WALL_DIFF[this.diff] || WALL_DIFF.mid; },
   /* body measurements, kept per child so the hole fits their size */
@@ -2156,10 +2158,12 @@ EXP.wall = {
     const tol = this.tight().tol * m.sw;
     const legs = this.shapes !== 'arms' && m.legSeen > .5;
     const ss = this.samples(p, legs);
+    // an arm has to be in its own arm's part of the hole: arms left hanging by the body don't count
+    const own = { la: caps.filter(c => c.part === 'la'), ra: caps.filter(c => c.part === 'ra') };
     const parts = {}, bones = {};
     let inn = 0;
     for (const s of ss) {
-      const ok = this.inside(s.x, s.y, caps, tol);
+      const ok = this.inside(s.x, s.y, own[s.part] || caps, tol);
       s.ok = ok; if (ok) inn++;
       const q = parts[s.part] || (parts[s.part] = { n: 0, ok: 0 }); q.n++; if (ok) q.ok++;
       if (s.bone) { const b = bones[s.bone] || (bones[s.bone] = { n: 0, ok: 0 }); b.n++; if (ok) b.ok++; }
@@ -2247,6 +2251,30 @@ EXP.wall = {
     if (allPass && this.streak > 1 && this.streak % 5 === 0) { sfx.fanfare(); for (let i = 0; i < 5; i++) burst(rand(W * .2, W * .8), rand(H * .15, H * .5), rand(0, 360), 30, H * .5, H * .016, 1, H * .3, 30); }
   },
   /* ---- drawing ---- */
+  /* the coming shape, up in a corner where nobody's body can hide it. Parts turn green as they fit, and the bar fills as the wall gets close */
+  card(list) {
+    const pop = this.phase === 'gap' ? Math.min(1, this.pt / .3) : 1, e = 1 - (1 - pop) ** 3, coming = this.phase === 'come';
+    const h = Math.min(H * .46, W * .34), w = h * .84, pad = W * .02, left = this.side === 'left', x = left ? pad : W - pad - w, y = left ? H * .2 : H * .14;
+    const one = list.length === 1 && coming ? list[0].j.parts : null, all = coming && list.length > 0 && list.every(r => this.fit.get(r.p.id)?.all);
+    g.save(); g.translate(x + w / 2, y + h / 2); g.scale(.85 + .15 * e, .85 + .15 * e); g.translate(-x - w / 2, -y - h / 2); g.globalAlpha = e;
+    g.beginPath(); g.roundRect(x, y, w, h, h * .07); g.fillStyle = `hsla(${this.hue + 20},65%,13%,.9)`; g.fill();
+    g.lineWidth = Math.max(2, H * .005); g.strokeStyle = all ? 'hsl(135,100%,62%)' : `hsl(${this.hue + 30},100%,78%)`; g.stroke();
+    const m = { sw: 1, ua: .82, fa: .78, th: 1.15, sh: 1.1, to: 1.35, hx: 0, hy: 0 }, caps = this.hole(m, this.shape);
+    let x0 = 9, x1 = -9, y0 = 9, y1 = -9;
+    for (const c of caps) { x0 = Math.min(x0, c.ax - c.r, c.bx - c.r); x1 = Math.max(x1, c.ax + c.r, c.bx + c.r); y0 = Math.min(y0, c.ay - c.r, c.by - c.r); y1 = Math.max(y1, c.ay + c.r, c.by + c.r); }
+    const k = Math.min(w * .86 / (x1 - x0), h * .7 / (y1 - y0)), ox = x + w / 2 - (x0 + x1) / 2 * k, oy = y + h * .42 - (y0 + y1) / 2 * k;
+    g.lineCap = 'round';
+    for (const part of ['ll', 'rl', 'la', 'ra', 'body', 'head']) {
+      const q = one && (one[part] || (part[1] === 'l' ? one.body : null)), ok = all || (q && q.ok / q.n >= .75);
+      g.strokeStyle = ok ? 'hsl(135,90%,58%)' : `hsl(${this.hue + 30},100%,88%)`;
+      for (const c of caps) if (c.part === part) { g.lineWidth = c.r * 2 * k * (part === 'head' || part === 'body' ? .9 : .78); g.beginPath(); g.moveTo(ox + c.ax * k, oy + c.ay * k); g.lineTo(ox + c.bx * k + .01, oy + c.by * k); g.stroke(); }
+    }
+    text(this.shape.n, x + w / 2, y + h * .855, h * .085, { color: '#ffffff', alpha: e });
+    const bx = x + w * .1, bw = w * .8, by = y + h * .93, u = this.phase === 'gap' ? 0 : coming ? this.u : 1;
+    g.globalAlpha = e; g.lineWidth = h * .026; g.strokeStyle = 'rgba(255,255,255,.16)'; g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + bw, by); g.stroke();
+    if (u > 0) { g.strokeStyle = all ? 'hsl(135,100%,62%)' : u > .78 ? '#ffb35c' : '#ffffff'; g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + bw * u, by); g.stroke(); }
+    g.restore(); g.globalAlpha = 1;
+  },
   buildBase() {
     const w = Math.ceil(W * .5), h = Math.ceil(H * .5);
     for (const k of ['base', 'work', 'ghost']) {
@@ -2384,11 +2412,7 @@ EXP.wall = {
     }
     g.globalAlpha = 1;
     if (this.flash > 0) { g.fillStyle = `rgba(255,120,80,${this.flash * .18})`; g.fillRect(0, 0, W, H); }
-    // words
-    if (this.phase === 'gap' || (coming && this.u < .5)) {
-      const a = this.phase === 'gap' ? Math.min(1, this.pt * 3) : Math.min(1, (.5 - this.u) * 5);
-      text(this.shape.n + '!', W / 2, H * .2, H * .09, { alpha: a, color: `hsl(${this.hue + 30},100%,86%)` });
-    }
+    this.card(list);
     if (!list.length && camOK && poseState === 'ready') text('Stand in front of the camera to play', W / 2, H * .9, H * .034, { weight: 500, color: '#d7dcff' });
     text(`${this.through} through the wall`, W * .025, H * .12, H * .034, { weight: 600, color: '#e8ecff', align: 'left' });
     if (this.streak > 1) text(`${this.streak} walls in a row`, W * .025, H * .165, H * .028, { weight: 500, color: '#9ff5c0', align: 'left' });
