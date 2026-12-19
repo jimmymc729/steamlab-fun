@@ -7566,7 +7566,7 @@ function openClass(tab = 'names', kidId = null) {
     return `<p class="acLead">Sign in to save results online and open them on another device. It’s optional, and only for teachers.</p>
       <ul class="acList"><li>Saved online: your email, student numbers and their results</li><li>Never sent: student names and the camera picture</li><li>Results are erased after about 13 months</li></ul>
       ${step === 'email' ? `<label class="clLab acIn">Your email<input type="email" class="acMail" autocomplete="email" inputmode="email" maxlength="200" value="${esc(mail)}"></label>
-        ${acct.st.who ? '' : `<label class="acStay acOK"><input type="checkbox"${agree ? ' checked' : ''}> I work at a school, and my school allows me to save student results here.</label>`}<p class="qHelp">New here? The code makes your account. <a href="/privacy" target="_blank" rel="noopener">How we keep data private</a></p><div class="qBtns"><button class="chip on acSend"${wait ? ' disabled' : ''}>${wait ? 'Sending…' : 'Email me a code'}</button></div>`
+        ${acct.st.who ? '' : `<label class="acStay acOK"><input type="checkbox"${agree ? ' checked' : ''}> I work at a school and have permission to save student results.</label>`}<p class="qHelp">New here? The code makes your account. <a href="/privacy" target="_blank" rel="noopener">How we keep data private</a></p><div class="qBtns"><button class="chip on acSend"${wait ? ' disabled' : ''}>${wait ? 'Sending…' : 'Email me a code'}</button></div>`
       : `<p>We emailed a 6-digit code to <b>${esc(acct.mask(mail))}</b>. If it doesn’t come, check spam.</p><label class="clLab acIn">Code<input class="acCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" aria-label="6-digit code"></label>
         <label class="acStay"><input type="checkbox"${stay ? ' checked' : ''}> Keep me signed in here for 30 days</label><div class="qBtns"><button class="chip on acIn2"${wait ? ' disabled' : ''}>${wait ? 'Signing in…' : 'Sign in'}</button><button class="chip solo acBack">Send a new code</button></div>`}
       <span class="qMsg clMsg" role="status">${esc(msg)}</span>`;
@@ -7574,7 +7574,7 @@ function openClass(tab = 'names', kidId = null) {
   const refresh = () => { if (ed.classList.contains('on') && ed.querySelector('.qBox')) paint(); };
   const doAcct = async b => {
     const run = async f => { wait = true; paint(); try { await f(); } catch (x) { msg = x.message; } wait = false; refresh(); };
-    if (b.classList.contains('acSend')) { if (!mail.includes('@')) { msg = 'Type your email first.'; return; } if (!acct.st.who && !agree) { msg = 'Tick the box about your school first.'; return; } if (acct.clash(mail)) { msg = 'Another teacher’s class is on this device. Delete that class first, or use the same email.'; return; } return run(async () => { await acct.api('code', { email: mail }); step = 'code'; }); }
+    if (b.classList.contains('acSend')) { if (!mail.includes('@')) { msg = 'Type your email first.'; return; } if (!acct.st.who && !agree) { msg = 'Please check the box about your school first.'; return; } if (acct.clash(mail)) { msg = 'Another teacher’s class is on this device. Delete that class first, or use the same email.'; return; } return run(async () => { await acct.api('code', { email: mail }); step = 'code'; }); }
     if (b.classList.contains('acBack')) { step = 'email'; return; }
     if (b.classList.contains('acIn2')) { const code = ed.querySelector('.acCode').value; return run(async () => { await acct.api('signin', { email: mail, code, stay }); acct.begin(mail); step = 'email'; mail = ''; await acct.sync(); }); }
     if (b.classList.contains('acOld')) { const L = myClass.log(), kids = new Set(myClass.get().kids.map(k => k.id)); for (const e of L) if (!e.id && kids.has(e.kid)) e.id = acct.rid(); myClass.keep(L); return run(() => acct.sync()); }
@@ -8089,7 +8089,7 @@ EXP.globe = {
 
 /* ---------- Wing It: flap your arms to fly ----------
    Pushing the arms down lifts the bird (the farther they push, the more it lifts), holding them out glides.
-   Nothing ends the flight early: a bump costs a few feathers. Distances are in screen heights. */
+   Nothing ends the flight early: a bump drops a few cherries. Distances are in screen heights. */
 const WI_SPEED = { easy: { v: .25, gap: .54, every: 1.35, g: .4, both: 0 }, medium: { v: .33, gap: .46, every: 1.25, g: .48, both: .3 }, fast: { v: .43, gap: .4, every: 1.25, g: .56, both: .45 } };
 const WI_BIRDS = [{ name: 'Red', hue: 6, body: ['#ff9a7d', '#f4533f', '#b92a35'], wing: ['#ff7a62', '#c8303a'], belly: '#ffe9d2', crest: '#c8303a' }, { name: 'Purple', hue: 268, body: ['#c9a8ff', '#8557e8', '#5430a8'], wing: ['#a37cf5', '#5c35b4'], belly: '#f3ebff', crest: '#5c35b4' }];
 const WI_GROUND = .865, WI_T = 2.4;
@@ -8114,7 +8114,7 @@ EXP.wing = {
   },
   bx() { return Math.min(W * .3, H * .52) / H; },
   total() { return WI_SPEED[this.speed].v * +this.len; },   // the flight lasts 1.5 s longer, because the last 3 seconds slow down to a stop at the nest
-  /* the whole flight is laid out before take-off, with a line of feathers that shows a safe way through */
+  /* the whole flight is laid out before take-off, with a line of cherries that shows a safe way through */
   course() {
     const C = WI_SPEED[this.speed], end = this.total(); this.obs = []; this.feathers = []; const way = [[.5, .48]]; let x = C.v * 4.5 + .5, c = .48, last = '', run = 0;
     while (x < end - 1.1) {
@@ -8182,13 +8182,16 @@ EXP.wing = {
         b.tilt += (clamp(b.v * 1.1, -.5, .42) - b.tilt) * Math.min(1, dt * 7);
         if (land <= 0) this.hits(b);
         const wx = this.dist + b.x - bx;
-        for (const f of this.feathers) if (!f.got[b.i] && Math.abs(f.x - wx) < .075 && Math.hypot(f.x - wx, f.y - b.y) < .085 && b.here) { f.got[b.i] = t; b.n++; b.streak++; b.pop = 1; const s = [0, 2, 4, 7, 9, 12, 14, 16][Math.min(7, (b.streak - 1) % 8)]; tone(523 * 2 ** (s / 12) * (b.i ? 1.5 : 1), .22, { type: 'triangle', vol: .085 }); burst(b.x * H, f.y * H, 46, 5, H * .2, H * .008, .45, H * .1, 12); }
+        for (const f of this.feathers) if (!f.got[b.i] && Math.abs(f.x - wx) < .075 && Math.hypot(f.x - wx, f.y - b.y) < .085 && b.here) { f.got[b.i] = t; b.n++; b.streak++; b.pop = 1; const s = [0, 2, 4, 7, 9, 12, 14, 16][Math.min(7, (b.streak - 1) % 8)]; tone(523 * 2 ** (s / 12) * (b.i ? 1.5 : 1), .22, { type: 'triangle', vol: .085 }); burst(b.x * H, f.y * H, 350, 5, H * .2, H * .008, .45, H * .1, 12); }
           else if (f.x < wx - .12 && !f.miss && !f.got[b.i] && b.i === 0) { f.miss = true; b.streak = 0; }
       }
-      if (left <= 0) { this.phase = 'end'; this.pt = 0; Music.stop(); sfx.fanfare(); this.sum = B.reduce((a, b) => a + b.n, 0); const key = this.mode === 'one' ? 'wi_best' : 'wi_best2', top = +store.get(key, '0') || 0; this.newBest = this.mode !== 'race' && this.sum > top; if (this.newBest) store.set(key, String(this.sum)); for (let i = 0; i < 5; i++) burst(W * (.2 + i * .15), H * .25, i * 60 + 20, 14, H * .5, H * .013, 1.4, H * .6, 30); say(this.result()); }
+      if (left <= 0) { this.phase = 'end'; this.pt = 0; Music.stop(); sfx.fanfare(); this.sum = B.reduce((a, b) => a + b.n, 0); this.menuNow = this.menu(); this.ate = 0; this.peep = 1; this.hugged = false; for (const b of B) b.face = 1; const key = this.mode === 'one' ? 'wi_best' : 'wi_best2', top = +store.get(key, '0') || 0; this.newBest = this.mode !== 'race' && this.sum > top; if (this.newBest) store.set(key, String(this.sum)); for (let i = 0; i < 5; i++) burst(W * (.2 + i * .15), H * .25, i * 60 + 20, 14, H * .5, H * .013, 1.4, H * .6, 30); say(this.result()); }
     } else {
-      this.pt > 0; for (const b of B) { b.v = 0; b.y += (.5 - b.y) * Math.min(1, dt * 6); b.tilt *= 1 - Math.min(1, dt * 6); }
-      if (this.pt > 5) { for (const b of B) b.ready = b.wings || b.tapped ? b.ready + dt / 1.2 + (b.tapped ? 1 : 0) : 0; if (B.some(b => b.ready >= 1)) this.newGame(); }
+      for (const b of B) b.v = 0;
+      const n = this.menuNow.filter(m => this.pt >= m.at + .67).length; if (n > this.ate) { this.ate = n; tone(500 + n * 60, .1, { type: 'sine', vol: .1, to: 900 + n * 60 }); tone(1500, .07, { type: 'sine', vol: .04, at: .16, to: 2100 }); }
+      if (this.pt > this.peep && this.pt < this.fedBy() - 1) { this.peep = this.pt + rand(.3, .55); tone(rand(1900, 2300), .06, { type: 'sine', vol: .03, to: 2700 }); }
+      if (!this.hugged && this.pt > this.fedBy()) { this.hugged = true; sfx.chime(); }
+      if (this.pt > this.fedBy() + .8) { for (const b of B) b.ready = b.wings || b.tapped ? b.ready + dt / 1.2 + (b.tapped ? 1 : 0) : 0; if (B.some(b => b.ready >= 1)) this.newGame(); }
     }
     for (const o of this.obs) o.shake = Math.max(0, o.shake - dt * 2);
   },
@@ -8200,10 +8203,10 @@ EXP.wing = {
       if (!hit) continue;
       b.hurt = 1.6; b.streak = 0; o.shake = 1; b.v = o.k === 'tree' ? -.34 : b.y > o.y - .1 ? .12 : -.2; const lose = Math.min(3, b.n); b.n -= lose;
       tone(300, .2, { type: 'sine', vol: .14, to: 120 }); noise(.12, { vol: .06, type: 'lowpass', freq: 600 });
-      (this.loose = this.loose || []).push(...Array.from({ length: Math.max(2, lose) }, () => ({ x: b.x, y: b.y, vx: rand(-.3, .05), vy: rand(-.3, -.05), a: rand(0, 6), l: 1.6, i: b.i }))); return;
+      (this.loose = this.loose || []).push(...Array.from({ length: lose }, () => ({ x: b.x, y: b.y, vx: rand(-.3, .05), vy: rand(-.3, -.05), a: rand(0, 6), l: 1.6, i: b.i }))); return;
     }
   },
-  result() { const [a, b] = this.birds; return this.mode !== 'race' ? `${this.sum} ${this.sum === 1 ? 'feather' : 'feathers'}!` : a.n === b.n ? 'It’s a tie!' : `${WI_BIRDS[a.n > b.n ? 0 : 1].name} bird wins!`; },
+  result() { const [a, b] = this.birds; return this.mode !== 'race' ? `${this.sum} ${this.sum === 1 ? 'cherry' : 'cherries'}!` : a.n === b.n ? 'It’s a tie!' : `${WI_BIRDS[a.n > b.n ? 0 : 1].name} bird wins!`; },
 
   /* ---- pictures, each drawn once ---- */
   build() {
@@ -8224,22 +8227,25 @@ EXP.wing = {
     // a sleepy rain cloud
     L.cloud = [0, 1].map(k => mk(.44, .3, x => { const ps = k ? [[.1, .18, .062], [.17, .115, .08], [.27, .11, .088], [.345, .175, .065], [.22, .19, .07]] : [[.095, .175, .058], [.155, .12, .072], [.245, .095, .09], [.335, .15, .075], [.22, .19, .07]]; const all = (dx, dy, dr, f) => { x.fillStyle = f; x.beginPath(); for (const [a, b, r] of ps) { x.moveTo(a + dx + r + dr, b + dy); x.arc(a + dx, b + dy, r + dr, 0, TAU); } x.fill(); }; all(0, .006, 0, '#7d8fbf'); all(0, 0, -.002, sgLin(x, 0, .03, 0, .26, '#f4f8ff', '#cfdcf5', '#96a8d6')); all(-.006, -.01, -.022, 'rgba(255,255,255,.45)'); x.strokeStyle = '#4c5a8c'; x.lineWidth = .0065; x.lineCap = 'round'; for (const a of [.185, .255]) { x.beginPath(); x.arc(a, .145, .0155, .25, Math.PI - .25); x.stroke(); } x.beginPath(); x.ellipse(.22, .184, .009, .0075, 0, 0, TAU); x.fillStyle = '#4c5a8c'; x.fill(); x.fillStyle = 'rgba(255,140,170,.5)'; for (const a of [.158, .282]) { x.beginPath(); x.ellipse(a, .172, .0155, .0095, 0, 0, TAU); x.fill(); } }));
     L.wisp = mk(.5, .15, x => { x.fillStyle = sgLin(x, 0, .01, 0, .125, '#ffffff', 'rgba(255,255,255,.85)', 'rgba(255,255,255,.0)'); x.beginPath(); for (const [a, b, r] of [[.07, .1, .025], [.12, .085, .035], [.19, .065, .05], [.27, .06, .055], [.35, .08, .04], [.41, .1, .028]]) { x.moveTo(a + r, b); x.arc(a, b, r, 0, TAU); } x.rect(.06, .09, .36, .035); x.fill(); });
-    L.feather = mk(.07, .07, x => { sgGlow(x, .035, .035, .035, '255,225,120', .6); x.translate(.035, .035); x.rotate(.7); x.fillStyle = sgLin(x, 0, -.026, 0, .022, '#fffbe0', '#ffd84f', '#f7a928'); x.beginPath(); x.moveTo(0, -.027); x.bezierCurveTo(.014, -.016, .012, .008, 0, .018); x.bezierCurveTo(-.012, .008, -.014, -.016, 0, -.027); x.fill(); x.strokeStyle = '#d98a1c'; x.lineWidth = .002; x.beginPath(); x.moveTo(0, -.02); x.lineTo(0, .027); for (const b of [-.008, 0, .008]) { x.moveTo(0, b + .004); x.lineTo(.007, b - .003); x.moveTo(0, b + .004); x.lineTo(-.007, b - .003); } x.stroke(); });
+    // a pair of cherries on one stem
+    L.cherry = mk(.085, .085, x => { sgGlow(x, .0425, .046, .042, '255,255,255', .75); x.lineCap = 'round'; x.strokeStyle = '#4c8a3a'; x.lineWidth = .0034; x.beginPath(); x.moveTo(.028, .05); x.quadraticCurveTo(.032, .026, .047, .014); x.moveTo(.057, .054); x.quadraticCurveTo(.058, .03, .047, .014); x.stroke(); x.fillStyle = sgLin(x, .045, 0, .075, 0, '#8fdc62', '#3f9f4c'); x.beginPath(); x.moveTo(.047, .015); x.quadraticCurveTo(.056, .002, .074, .012); x.quadraticCurveTo(.062, .025, .047, .015); x.fill(); for (const [a, b, r] of [[.027, .056, .0155], [.057, .06, .0155]]) { x.fillStyle = sgRad(x, a - r * .3, b - r * .35, r * 1.5, '#ff7a86', '#e8203f', '#a30f30'); x.beginPath(); x.arc(a, b, r, 0, TAU); x.fill(); x.fillStyle = 'rgba(255,255,255,.8)'; x.beginPath(); x.ellipse(a - r * .38, b - r * .42, r * .26, r * .17, -.6, 0, TAU); x.fill(); } });
     // home: a big old tree with a nest on its branch
     L.home = mk(1, .95, x => { x.lineCap = 'round'; x.strokeStyle = '#7a503b'; x.lineWidth = .05; x.beginPath(); x.moveTo(.71, .6); x.quadraticCurveTo(.5, .52, .2, .575); x.stroke(); x.lineWidth = .024; x.beginPath(); x.moveTo(.4, .54); x.quadraticCurveTo(.3, .6, .24, .65); x.stroke(); const lg = sgLin(x, .62, 0, .8, 0, '#9a6a4c', '#5c3a2d'); x.fillStyle = lg; x.beginPath(); x.moveTo(.64, .95); x.bezierCurveTo(.69, .7, .68, .5, .66, .3); x.lineTo(.78, .3); x.bezierCurveTo(.78, .5, .78, .72, .86, .95); x.closePath(); x.fill(); const cl = [[.7, .2, .2], [.5, .2, .14], [.87, .26, .13], [.62, .1, .12], [.82, .12, .12], [.9, .4, .08], [.5, .33, .07]]; cl.forEach(([a, b, r], i) => puff(x, a, b, r, ['#a4e58a', '#4fb068', '#237a53'])); [[.22, .655, .04], [.15, .58, .035]].forEach(([a, b, r], i) => puff(x, a, b, r, ['#a4e58a', '#4fb068', '#237a53'])); });
-    L.nest = mk(.32, .13, x => { const R = sgRng(4); x.lineCap = 'round'; x.fillStyle = '#6d4a2c'; x.beginPath(); x.ellipse(.16, .05, .13, .062, 0, 0, Math.PI); x.fill(); for (let i = 0; i < 90; i++) { const a = R() * Math.PI, d = .75 + R() * .3, cx = .16 + Math.cos(a) * .13 * d, cy = .045 + Math.sin(a) * .06 * d; x.strokeStyle = ['#a77845', '#c79a5c', '#80572f', '#dbb473'][i % 4]; x.lineWidth = .0055; x.beginPath(); x.moveTo(cx - .035, cy + (R() - .5) * .022); x.quadraticCurveTo(cx, cy + .01, cx + .035, cy + (R() - .5) * .022); x.stroke(); } });
+    const twigs = (x, n, f, sd) => { const R = sgRng(sd); x.lineCap = 'round'; for (let i = 0; i < n; i++) { const [cx, cy] = f(R, i / n); x.strokeStyle = ['#a77845', '#c79a5c', '#80572f', '#dbb473'][i % 4]; x.lineWidth = .0055; x.beginPath(); x.moveTo(cx - .03, cy + (R() - .5) * .018); x.quadraticCurveTo(cx, cy + .008, cx + .03, cy + (R() - .5) * .018); x.stroke(); } };
+    L.nestBack = mk(.4, .13, x => { x.fillStyle = '#5a3b22'; x.beginPath(); x.ellipse(.2, .05, .13, .026, 0, 0, TAU); x.fill(); twigs(x, 34, (R, u) => { const a = Math.PI * (1.03 + u * .94); return [.2 + Math.cos(a) * .13, .05 + Math.sin(a) * .026]; }, 9); });
+    L.nest = mk(.4, .13, x => { x.fillStyle = '#80572f'; x.beginPath(); x.moveTo(.07, .05); x.quadraticCurveTo(.2, .095, .33, .05); x.bezierCurveTo(.31, .135, .09, .135, .07, .05); x.fill(); twigs(x, 110, (R, u) => { const v = R(), a = -1 + R() * 2; return [.2 + a * .132 * (1 - v * .3), .05 + (1 - a * a) * .022 + v * .046 * (1 - a * a * .55)]; }, 4); });
     this.L = L;
   },
   tile(l, off, y) { const w = WI_T * H, h = l.h * H; let x = -((off * H) % w); if (x > 0) x -= w; for (; x < W; x += w) g.drawImage(l.c, Math.floor(x), y * H, w + 1.5, h); },
   put(l, x, y, a = 0, k = 1) { g.save(); g.translate(x * H, y * H); if (a) g.rotate(a); g.drawImage(l.c, -l.w * H * k / 2, -l.h * H * k / 2, l.w * H * k, l.h * H * k); g.restore(); },
   drawScene(t) {
     if (!this.L) this.build(); const L = this.L, d = this.dist, dusk = clamp(this.phase === 'end' ? 1 : d / this.total() * 1.25 - .25, 0, 1), V = W / H;
-    g.globalAlpha = 1; g.drawImage(L.sky.c, 0, 0, W, H); if (dusk > 0) { g.globalAlpha = dusk; g.drawImage(L.dusk.c, 0, 0, W, H); g.globalAlpha = 1; }
+    g.save(); this.look(); g.globalAlpha = 1; g.drawImage(L.sky.c, 0, 0, W, H); if (dusk > 0) { g.globalAlpha = dusk; g.drawImage(L.dusk.c, 0, 0, W, H); g.globalAlpha = 1; }
     const sx = W * .74, sy = H * lerp(.2, .55, dusk); g.fillStyle = sgRad(g, sx, sy, H * .5, 'rgba(255,244,205,.75)', 'rgba(255,232,180,.28)', 'rgba(255,225,170,0)'); g.fillRect(sx - H * .5, sy - H * .5, H, H); g.fillStyle = sgRad(g, sx, sy, H * .06, '#fffef2', '#fff1b5', '#ffdc86'); g.beginPath(); g.arc(sx, sy, H * .055, 0, TAU); g.fill();
     g.globalAlpha = .8; for (let i = 0; i < 4; i++) { const p = V + .6, x = ((i * p / 4 + .3 - d * .1 - t * .004) % p + p) % p - .3; this.put(L.wisp, x, .16 + (i * .37 % 1) * .24, 0, .7 + (i % 3) * .3); } g.globalAlpha = 1;
     this.tile(L.far, d * .05, .5); this.tile(L.mid, d * .16, .6); this.tile(L.near, d * .38, .7);
     if (dusk > 0) { g.globalAlpha = dusk; g.fillStyle = sgLin(g, 0, H * .45, 0, H, 'rgba(255,140,110,.12)', 'rgba(120,50,130,.32)'); g.fillRect(0, H * .45, W, H * .55); g.globalAlpha = 1; }
-    return true;
+    g.restore(); return true;
   },
   wingShape(b, near, s) {
     const side = near ? 1 : 0, [t1, t2] = b.th[side], f = near ? 1 : -1, c = WI_BIRDS[b.i].wing, auto = !b.p, A = [-.02, near ? .02 : -.18], w = auto ? Math.sin(performance.now() / 260) * .25 + b.beat * -1.1 + .25 : 0, dir = a => [-.42 * Math.cos(a), -Math.sin(a) + .42 * Math.cos(a) * f], d1 = dir(auto ? w : t1), d2 = dir(auto ? w * 1.2 : t2), E = [A[0] + d1[0] * 1.05, A[1] + d1[1] * 1.05], C = [E[0] + d2[0] * 1.25, E[1] + d2[1] * 1.25];
@@ -8249,30 +8255,32 @@ EXP.wing = {
     g.closePath(); g.fillStyle = near ? sgLin(g, A[0] * s, A[1] * s, C[0] * s, C[1] * s, c[0], c[1]) : c[1]; g.fill(); if (near) { g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = s * .05; g.lineCap = 'round'; for (const u of [.35, .6, .85]) { const p = at(u); g.beginPath(); g.moveTo((p[0] - .1) * s, p[1] * s); g.lineTo((p[0] - .5 + u * .12) * s, (p[1] + .1) * s); g.stroke(); } }
   },
   bird(b, x, y, s, t, baby) {
-    const c = WI_BIRDS[b.i]; g.save(); g.translate(x, y); g.rotate(b.tilt + (b.hurt > .5 ? Math.sin(t * 24) * .22 * b.hurt : 0)); const sq = 1 + b.beat * .07 + b.pop * .06; g.scale(sq, 2 - sq); if (b.hurt > 0) g.globalAlpha *= .65 + .35 * Math.cos(t * 22);
+    const c = WI_BIRDS[b.i]; g.save(); g.translate(x, y); if (b.face) g.scale(b.face, 1); g.rotate(b.tilt + (b.hurt > .5 ? Math.sin(t * 24) * .22 * b.hurt : 0)); const sq = 1 + b.beat * .07 + b.pop * .06; g.scale(sq, 2 - sq); if (b.hurt > 0) g.globalAlpha *= .65 + .35 * Math.cos(t * 22);
     if (!baby) this.wingShape(b, false, s);
     g.fillStyle = c.wing[1]; for (const a of [-.28, 0, .28]) { g.save(); g.translate(-.82 * s, .02 * s); g.rotate(a + b.tilt * .4); g.beginPath(); g.ellipse(-.4 * s, 0, .46 * s, .14 * s, 0, 0, TAU); g.fill(); g.restore(); }
     g.fillStyle = c.crest; for (const [a, b2, r] of [[.28, -.96, -.5], [.1, -.98, -.9]]) { g.beginPath(); g.ellipse(a * s, b2 * s, .1 * s, .24 * s, r, 0, TAU); g.fill(); }
     g.fillStyle = sgRad(g, .05 * s, -.45 * s, 1.75 * s, ...c.body); g.beginPath(); g.ellipse(0, 0, s, .88 * s, 0, 0, TAU); g.fill();
     g.fillStyle = c.belly; g.beginPath(); g.ellipse(.24 * s, .36 * s, .58 * s, .46 * s, -.2, 0, TAU); g.fill();
     g.fillStyle = '#ffb02e'; g.beginPath(); g.moveTo(.84 * s, -.26 * s); g.quadraticCurveTo(1.22 * s, -.2 * s, 1.36 * s, -.02 * s); g.lineTo(.86 * s, .04 * s); g.closePath(); g.fill(); g.fillStyle = '#e88818'; g.beginPath(); g.moveTo(.86 * s, .04 * s); g.lineTo(1.24 * s, .03 * s); g.quadraticCurveTo(1.08 * s, .2 * s, .84 * s, .16 * s); g.closePath(); g.fill();
-    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(.5 * s, -.28 * s, .25 * s, .28 * s, 0, 0, TAU); g.fill(); g.fillStyle = '#23203c'; if (b.hurt > .6 || (t + b.i) % 3.7 < .12) { g.fillRect(.3 * s, -.3 * s, .42 * s, .08 * s); } else { g.beginPath(); g.ellipse(.57 * s, (-.27 + clamp(b.v, -.3, .3) * .25) * s, .14 * s, .17 * s, 0, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(.62 * s, -.35 * s, .055 * s, 0, TAU); g.fill(); }
+    if (b.joy) { g.strokeStyle = '#23203c'; g.lineWidth = s * .09; g.lineCap = 'round'; g.beginPath(); g.arc(.5 * s, -.22 * s, .18 * s, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); } else { g.fillStyle = '#fff'; g.beginPath(); g.ellipse(.5 * s, -.28 * s, .25 * s, .28 * s, 0, 0, TAU); g.fill(); } g.fillStyle = '#23203c'; if (b.joy) ; else if (b.hurt > .6 || (!b.face && (t + b.i) % 3.7 < .12)) { g.fillRect(.3 * s, -.3 * s, .42 * s, .08 * s); } else { g.beginPath(); g.ellipse(.57 * s, (-.27 + clamp(b.v, -.3, .3) * .25) * s, .14 * s, .17 * s, 0, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(.62 * s, -.35 * s, .055 * s, 0, TAU); g.fill(); }
     g.fillStyle = 'rgba(255,120,130,.45)'; g.beginPath(); g.ellipse(.42 * s, .08 * s, .15 * s, .09 * s, 0, 0, TAU); g.fill();
     if (!baby) this.wingShape(b, true, s); g.restore(); g.globalAlpha = 1;
   },
   draw(t) {
     const L = this.L; if (!L || !this.birds) return; const d = this.dist, bx = this.bx(), V = W / H, B = this.birds, s = H * .046, dt = Math.min(.05, t - (this.lt || t)); this.lt = t; const edge = 'rgba(30,50,110,.75)', fly = this.phase === 'fly', sc = x => x - d + bx;
+    g.save(); this.look();
     // things in the sky
     for (const o of this.obs) { const x = sc(o.x), w = Math.sin(t * 30) * .006 * o.shake; if (x < -.4 || x > V + .4) continue; if (o.k === 'tree') { const l = L.tree[o.s]; g.drawImage(l.c, (x - .15 + w) * H, o.y * H, l.w * H, l.h * H); } else { const l = L.cloud[o.s], bob = Math.sin(t * .9 + o.ph) * .006; g.drawImage(l.c, (x - .22 + w) * H, (o.y - .255 + bob) * H, l.w * H, l.h * H); } }
     const hx = bx + this.total() - d, nest = .555; if (hx < V + .6) g.drawImage(L.home.c, (hx - .26) * H, (nest - .5) * H, L.home.w * H, L.home.h * H);
     this.tile(L.ground, d, WI_GROUND - .03);
-    if (this.phase !== 'ready') for (const f of this.feathers) { const x = sc(f.x); if (x < -.1 || x > V + .1) continue; const gone = B.every(b => f.got[b.i]), one = !gone && f.got.some(Boolean); if (gone) continue; g.globalAlpha = one ? .45 : 1; this.put(L.feather, x, f.y + Math.sin(t * 2.6 + f.ph) * .006, Math.sin(t * 2 + f.ph) * .2); } g.globalAlpha = 1;
-    this.loose = (this.loose || []).filter(f => (f.l -= dt) > 0); for (const f of this.loose) { f.vy += dt * .45; f.vy = Math.min(f.vy, .16); f.x += f.vx * dt; f.y += f.vy * dt; g.globalAlpha = Math.min(1, f.l * 2); this.put(L.feather, f.x, f.y, f.a + Math.sin(t * 5 + f.a) * .7); } g.globalAlpha = 1;
+    if (this.phase !== 'ready') for (const f of this.feathers) { const x = sc(f.x); if (x < -.1 || x > V + .1) continue; const gone = B.every(b => f.got[b.i]), one = !gone && f.got.some(Boolean); if (gone) continue; g.globalAlpha = one ? .45 : 1; this.put(L.cherry, x, f.y + Math.sin(t * 2.6 + f.ph) * .006, Math.sin(t * 2 + f.ph) * .2); } g.globalAlpha = 1;
+    this.loose = (this.loose || []).filter(f => (f.l -= dt) > 0); for (const f of this.loose) { f.vy += dt * .45; f.vy = Math.min(f.vy, .5); f.x += f.vx * dt; f.y += f.vy * dt; g.globalAlpha = Math.min(1, f.l * 2); this.put(L.cherry, f.x, f.y, Math.sin(t * 7 + f.a) * .5); } g.globalAlpha = 1;
     // before take-off the players see themselves in their bird's colour
     if (this.phase === 'ready') for (const b of B) if (b.p) this.figure(b.p, WI_BIRDS[b.i].hue);
-    const end = this.phase === 'end'; if (hx < V + .6) { if (end) for (const i of [0, 1]) { const up = clamp((this.pt - .7 - i * .25) * 2.5, 0, 1), k = { i: 0, tilt: Math.sin(t * 5 + i) * .12, hurt: 0, beat: 0, pop: 0, v: -.1, th: [[0, 0], [0, 0]] }; if (up > 0) { g.save(); g.globalAlpha = 1; this.chick((hx + (i ? 1 : -1) * (B.length > 1 ? .118 : .09)) * H, (nest - .012 - .03 * smEase(up) - Math.abs(Math.sin(t * 5 + i * 1.3)) * .008) * H, s * .52, k.tilt, t); g.restore(); } } }
-    for (const b of [...B].reverse()) { const x = end ? lerp(b.x, hx + (B.length > 1 ? (b.i ? .05 : -.05) : 0), smEase(clamp(this.pt * 2, 0, 1))) : b.x; if (!b.here && this.phase !== 'end') g.globalAlpha = .55; this.bird(b, x * H, (end ? b.y + .005 : b.y) * H, s, t); g.globalAlpha = 1; }
-    if (hx < V + .6) this.put(L.nest, hx, nest + .03);
+    const end = this.phase === 'end';
+    if (end) this.feeding(t, hx, nest, s);
+    else { for (const b of [...B].reverse()) { if (!b.here) g.globalAlpha = .55; this.bird(b, b.x * H, b.y * H, s, t); g.globalAlpha = 1; } if (hx < V + .6) { this.put(L.nestBack, hx, nest + .03); this.put(L.nest, hx, nest + .03); } }
+    g.restore();   // words stay put while the picture moves in on the nest
     for (const b of B) if (this.phase === 'ready') { const X = b.x * H, Y = b.y * H; g.lineWidth = H * .008; g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.arc(X, Y, H * .115, 0, TAU); g.stroke(); if (b.ready > 0) { g.strokeStyle = '#ffe066'; g.beginPath(); g.arc(X, Y, H * .115, -Math.PI / 2, -Math.PI / 2 + TAU * b.ready); g.stroke(); } }
     // words and score
     const top = W < 700 ? .14 : .155, cx = W / 2;
@@ -8280,13 +8288,13 @@ EXP.wing = {
       const miss = B.filter(b => !b.here), tap = !camOK && this.pt > 1.5; text(tap ? 'Tap to fly!' : 'Arms out like wings!', cx, H * (W < 700 ? .2 : .17), Math.min(H * .085, W * .075), { edge, weight: 700 });
       text(tap ? (B.length > 1 ? 'Left side taps for red, right side for purple' : 'Each tap is one flap') : miss.length === 2 || (miss.length && B.length === 1) ? 'Stand back so the camera sees both arms' : miss.length ? `${WI_BIRDS[miss[0].i].name} bird is waiting for a second player` : 'Hold them there to take off', cx, H * (W < 700 ? .26 : .25), Math.min(H * .036, W * .042), { edge, weight: 600 });
     } else if (fly) {
-      const two = B.length > 1, race = this.mode === 'race'; (race ? B : [0]).forEach((b, i) => { const X = cx + (race ? (i ? .13 : -.13) * H : 0), n = race ? b.n : B.reduce((a, q) => a + q.n, 0), pop = race ? b.pop : Math.max(...B.map(q => q.pop)); this.put(L.feather, X / H - .035, top, 0, 1.05 + pop * .2); text(String(n), X + H * .03, H * top, H * .062 * (1 + pop * .12), { align: 'left', edge, weight: 700, color: race ? `hsl(${WI_BIRDS[i].hue},100%,88%)` : '#fff' }); });
+      const two = B.length > 1, race = this.mode === 'race'; (race ? B : [0]).forEach((b, i) => { const X = cx + (race ? (i ? .13 : -.13) * H : 0), n = race ? b.n : B.reduce((a, q) => a + q.n, 0), pop = race ? b.pop : Math.max(...B.map(q => q.pop)); this.put(L.cherry, X / H - .035, top, 0, 1.05 + pop * .2); text(String(n), X + H * .03, H * top, H * .062 * (1 + pop * .12), { align: 'left', edge, weight: 700, color: race ? `hsl(${WI_BIRDS[i].hue},100%,88%)` : '#fff' }); });
       const bw = Math.min(W * .34, H * .6), y = H * (top + .055), u = clamp(d / this.total(), 0, 1); g.lineCap = 'round'; g.lineWidth = H * .009; g.strokeStyle = 'rgba(30,50,110,.35)'; g.beginPath(); g.moveTo(cx - bw / 2, y); g.lineTo(cx + bw / 2, y); g.stroke(); g.strokeStyle = '#ffe066'; g.beginPath(); g.moveTo(cx - bw / 2, y); g.lineTo(cx - bw / 2 + bw * u, y); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx - bw / 2 + bw * u, y, H * .011, 0, TAU); g.fill();
       const touch = B.some(b => b.touchT > 0 && !b.p), tip = B.some(b => b.low > 1.2) ? (touch ? 'Tap to fly up!' : 'Flap! Push both arms down!') : this.el < 3.8 ? (touch ? 'Tap to flap' : 'Flap to go up') : this.el < 7.6 ? (touch ? 'Hold to glide' : 'Arms out to glide') : ''; if (tip) text(tip, cx, H * .31, Math.min(H * .06, W * .06), { edge, weight: 700, alpha: B.some(b => b.low > 1.2) ? .8 + .2 * Math.sin(t * 6) : Math.min(1, (this.el % 3.8) * 3, (3.8 - this.el % 3.8) * 3) });
     } else {
       const a = clamp(this.pt * 2 - .6, 0, 1), y = W < 700 ? .2 : .17; text(this.result(), cx, H * y, Math.min(H * .11, W * .09) * (.85 + .15 * smEase(a)), { edge, weight: 700, alpha: a, color: '#fff3b8' });
       const fl = B.map(b => b.flaps), sub = this.mode === 'race' ? `Red ${B[0].n}   Purple ${B[1].n}` : `${fl.reduce((p, q) => p + q, 0)} flaps${this.newBest ? '   New best!' : ''}`; text(sub, cx, H * (y + .085), Math.min(H * .045, W * .05), { edge, weight: 600, alpha: a });
-      if (this.pt > 5) text('Arms out to fly again', cx, H * .93, Math.min(H * .036, W * .045), { edge, weight: 600, alpha: Math.min(1, this.pt - 5) * (.8 + .2 * Math.sin(t * 3)) });
+      const over = this.pt - this.fedBy() - .8; if (over > 0) text(camOK ? 'Arms out to fly again' : 'Tap to fly again', cx, H * (W < 700 ? .8 : .87), Math.min(H * .036, W * .045), { edge, weight: 600, alpha: Math.min(1, over) * (.8 + .2 * Math.sin(t * 3)) });
     }
   },
   /* the player's own outline: solid, because a glow disappears against a bright sky */
@@ -8295,14 +8303,57 @@ EXP.wing = {
     g.lineCap = g.lineJoin = 'round'; for (const [lw, c] of [[w * 1.5, 'rgba(255,255,255,.75)'], [w, `hsl(${hue},85%,66%)`]]) { path(); g.strokeStyle = c; g.lineWidth = lw; g.stroke(); if (P[0].v > .4) { g.fillStyle = c; g.beginPath(); g.arc(P[0].x, P[0].y, p.sc * .5 + (lw - w) / 2, 0, TAU); g.fill(); } }
     g.fillStyle = '#fff'; for (const h of p.hands) { g.beginPath(); g.arc(h.x, h.y, w * .8, 0, TAU); g.fill(); }
   },
-  chick(x, y, s, a, t) { g.translate(x, y); g.rotate(a); g.fillStyle = sgRad(g, -.2 * s, -.4 * s, 1.8 * s, '#fff3a8', '#ffd84f', '#eda62a'); g.beginPath(); g.arc(0, 0, s, 0, TAU); g.fill(); g.strokeStyle = '#eda62a'; g.lineWidth = s * .12; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -s); g.lineTo(-.12 * s, -1.35 * s); g.moveTo(0, -s); g.lineTo(.14 * s, -1.32 * s); g.stroke(); g.fillStyle = '#2a2340'; for (const k of [-.35, .35]) { g.beginPath(); g.arc(k * s, -.15 * s, .12 * s, 0, TAU); g.fill(); } const o = .12 + .1 * Math.abs(Math.sin(t * 8)); g.fillStyle = '#ff9430'; g.beginPath(); g.moveTo(-.2 * s, .12 * s); g.lineTo(.2 * s, .12 * s); g.lineTo(0, (.2 + o) * s); g.closePath(); g.fill(); }
+  /* ---- home: the picture moves in and the chicks are fed, one cherry at a time ---- */
+  meals() { const two = this.birds.length > 1, n = this.birds.map(b => b.n); return two ? [0, 1].map(i => Math.min(3, n[i])) : [Math.min(2, Math.ceil(n[0] / 2)), Math.min(2, Math.floor(n[0] / 2))]; },
+  /* every meal: which chick, which bird feeds it and when (1 s each; two birds feed side by side) */
+  menu() { const m = this.meals(), two = this.birds.length > 1, out = []; for (let r = 0; r < 3; r++) for (const c of [1, 0]) { const k = two ? c : 1 - c; if (r < m[k]) out.push({ c, b: two ? c : 0, at: 1.7 + (two ? r * 1.35 + (c ? .15 : 0) : out.length * 1.05) }); } return out; },
+  fedBy() { const m = this.menuNow || []; return m.length ? Math.max(...m.map(q => q.at)) + 1.15 : 1.9; },
+  look() {
+    if (this.phase !== 'end') return; const e = smEase(clamp((this.pt - .25) / 1.3, 0, 1)), k = lerp(1, Math.min(1.9, W / (H * .37)), e), fx = (this.bx() + this.total() - this.dist) * H, fy = H * .515;
+    g.translate(clamp(lerp(fx, W / 2, e) - k * fx, W - k * W, 0), clamp(lerp(fy, H * .6, e) - k * fy, H - k * H, 0)); g.scale(k, k);
+  },
+  feeding(t, hx, nest, s) {
+    const T = this.pt, B = this.birds, two = B.length > 1, menu = this.menuNow || [], done = T > this.fedBy(), hug = smEase(clamp((T - this.fedBy()) * 1.6, 0, 1)), cx = c => hx + (c ? 1 : -1) * ((two ? .134 : .094) - hug * .016), cy = nest - .004, home = smEase(clamp(T * 2, 0, 1)), cherries = [], hearts = [];
+    this.put(this.L.nestBack, hx, nest + .03);
+    for (const b of B) {
+      const q = menu.filter(m => m.b === b.i), now = q.find(m => T >= m.at && T < m.at + 1.05), u = now ? (T - now.at) / 1.05 : 0, next = now || q.find(m => T < m.at), want = two ? (b.i ? 1 : -1) : next ? (next.c ? 1 : -1) : 1;
+      b.face = b.face == null ? 1 : b.face + (want - b.face) * .2; const lean = now ? smEase(clamp((u - .3) / .2, 0, 1)) * (1 - smEase(clamp((u - .68) / .22, 0, 1))) : 0, x = hx + (two ? (b.i ? .036 : -.036) : 0), hop = done ? Math.abs(Math.sin(T * 5 + b.i)) * .004 : 0, f = Math.abs(b.face) < .15 ? .15 * want : b.face;
+      const X = lerp(b.x, x, home) + lean * .016 * want, Y = lerp(b.y, nest - .034, home) - hop - Math.sin(Math.PI * clamp(T * 2, 0, 1)) * .03, flut = done ? Math.sin(T * 13) * .16 * hug : 0, tilt = lean * .5 - (done ? .06 * hug : 0);
+      this.bird({ ...b, p: true, hurt: 0, pop: 0, beat: 0, v: lean * .3, tilt, face: f, joy: done || lean > .6, th: [0, 1].map(() => [lerp(.1, -.75 + flut, home), lerp(.1, -1.15 + flut, home)]) }, X * H, Y * H, s, t);
+      if (now && u < .64) { const r = s / H * 1.3, bx = X + Math.cos(tilt) * r * f, by = Y + Math.sin(tilt) * r + .012, d = smEase(clamp((u - .5) / .14, 0, 1)); cherries.push([lerp(bx, cx(now.c), d), lerp(by, cy - .004, d) - Math.sin(d * Math.PI) * .008, Math.min(1, u * 9) * lerp(.62, .25, d)]); }
+    }
+    for (const c of [0, 1]) {
+      const up = smEase(clamp((T - .8 - c * .2) * 3, 0, 1)); if (up <= 0) continue; const mine = menu.filter(m => m.c === c), ate = mine.filter(m => T >= m.at + .67), last = ate[ate.length - 1], since = last ? T - last.at - .67 : 9, chew = since < .95 && since >= 0, full = ate.length >= mine.length && !chew, beg = !chew && !full, by = menu.find(m => m.c === c && T >= m.at && T < m.at + .67);
+      const bounce = beg ? Math.abs(Math.sin(T * 8 + c * 1.7)) * .011 : chew ? Math.abs(Math.sin(since * 11)) * .003 : Math.abs(Math.sin(T * 5 + c)) * .006 * (1 - hug * .4);
+      this.chick(cx(c) * H, (cy + .05 * (1 - up) - bounce) * H, s * .66, t, { side: c ? -1 : 1, open: beg ? (by ? 1 : .55 + .45 * Math.abs(Math.sin(T * 7 + c * 2))) : 0, chew: chew ? since : -1, joy: chew || (full && T > 1.7), flap: beg || hug > 0 ? Math.sin(T * 22 + c) : 0, lean: hug * (c ? -1 : 1) * .2 + Math.sin(T * 5 + c * 2) * .05 });
+      for (const m of ate) hearts.push([cx(c) + (c ? .012 : -.012), cy - .045, (T - m.at - .75) / 1.2, .013]);
+    }
+    for (const [x, y, k] of cherries) this.put(this.L.cherry, x, y, 0, k);
+    this.put(this.L.nest, hx, nest + .03);
+    if (done) for (let i = 0; i < 3; i++) hearts.push([hx + (i - 1) * .055, nest - .1, ((T - this.fedBy()) * .55 + i * .34) % 1 * (hug > .5 ? 1 : 0), i === 1 ? .021 : .015]);
+    for (const [x, y, u, r] of hearts) if (u > 0 && u < 1) this.heart((x + Math.sin(u * 7 + x * 40) * .006) * H, (y - u * .075) * H, r * H * Math.min(1, u * 6), Math.min(1, (1 - u) * 2.5));
+  },
+  heart(x, y, r, a) { g.save(); g.globalAlpha = a; g.translate(x, y); g.beginPath(); g.moveTo(0, r * .9); g.bezierCurveTo(-r * 1.5, -r * .1, -r * .75, -r * 1.1, 0, -r * .35); g.bezierCurveTo(r * .75, -r * 1.1, r * 1.5, -r * .1, 0, r * .9); g.closePath(); g.fillStyle = '#ff5d86'; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = r * .22; g.lineJoin = 'round'; g.stroke(); g.fill(); g.restore(); },
+  /* a fluffy chick. side: which way the grown-up is, open: beak 0 to 1, chew: seconds since the cherry went in */
+  chick(x, y, s, t, o) {
+    g.save(); g.translate(x, y); g.rotate(o.lean); const c = o.chew, sq = c >= 0 ? 1 + Math.sin(c * 22) * .05 * (1 - c) : 1 + o.open * .03; g.scale(sq, 2 - sq); const lx = o.side * .16 * s, ly = (o.open ? -.2 : -.06) * s;
+    g.fillStyle = '#f0b02c'; for (const k of [-1, 1]) { g.save(); g.translate(k * .86 * s, .12 * s); g.rotate(k * (-.5 - o.flap * .45)); g.beginPath(); g.ellipse(k * .16 * s, 0, .34 * s, .2 * s, 0, 0, TAU); g.fill(); g.restore(); }
+    g.strokeStyle = '#f0b02c'; g.lineWidth = s * .13; g.lineCap = 'round'; g.beginPath(); for (const k of [-.2, 0, .2]) { g.moveTo(k * .4 * s, -.92 * s); g.quadraticCurveTo(k * .7 * s, -1.15 * s, (k * 1.5 + Math.sin(t * 6 + k) * .05) * s, (-1.34 + Math.abs(k) * .5) * s); } g.stroke();
+    g.fillStyle = sgRad(g, -.2 * s, -.4 * s, 1.9 * s, '#fff6b8', '#ffdc58', '#f0ac2c'); g.beginPath(); g.arc(0, 0, s, 0, TAU); g.fill(); g.fillStyle = 'rgba(255,253,225,.65)'; g.beginPath(); g.ellipse(lx * .5, .5 * s, .5 * s, .36 * s, 0, 0, TAU); g.fill();
+    g.fillStyle = 'rgba(255,120,120,.5)'; const puff = c >= 0 ? 1 + Math.abs(Math.sin(c * 11)) * .35 : 1; for (const k of [-1, 1]) { g.beginPath(); g.ellipse(lx + k * .58 * s, ly + .2 * s, .19 * s * puff, .13 * s * puff, 0, 0, TAU); g.fill(); }
+    if (o.joy) { g.strokeStyle = '#2a2340'; g.lineWidth = s * .1; for (const k of [-.38, .38]) { g.beginPath(); g.arc(lx + k * s, ly + .02 * s, .14 * s, Math.PI * 1.1, Math.PI * 1.9); g.stroke(); } }
+    else for (const k of [-.38, .38]) { g.fillStyle = '#2a2340'; g.beginPath(); g.ellipse(lx + k * s, ly - .06 * s, .145 * s, .17 * s, 0, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(lx + (k + .04 * o.side) * s, ly - .13 * s, .06 * s, 0, TAU); g.fill(); }
+    const m = o.open, j = c >= 0 ? Math.abs(Math.sin(c * 11)) * .08 : 0, Y = ly + .16 * s; if (m > .05) { g.fillStyle = '#b5352f'; g.beginPath(); g.ellipse(lx, Y + .1 * s * m, .25 * s, .27 * s * m, 0, 0, TAU); g.fill(); g.fillStyle = '#ff8d8d'; g.beginPath(); g.ellipse(lx, Y + .22 * s * m, .13 * s, .1 * s * m, 0, 0, TAU); g.fill(); }
+    g.fillStyle = '#ff9430'; g.beginPath(); g.moveTo(lx - .25 * s, Y - .02 * s); g.quadraticCurveTo(lx, Y - (.2 + m * .26) * s, lx + .25 * s, Y - .02 * s); g.quadraticCurveTo(lx, Y - (m ? .02 + m * .1 : -.1) * s, lx - .25 * s, Y - .02 * s); g.fill(); g.fillStyle = '#e87a1c'; g.beginPath(); g.moveTo(lx - .22 * s, Y + (.02 + m * .2) * s); g.quadraticCurveTo(lx, Y + (.12 + m * .44 + j) * s, lx + .22 * s, Y + (.02 + m * .2) * s); g.quadraticCurveTo(lx, Y + (.26 + m * .5 + j) * s, lx - .22 * s, Y + (.02 + m * .2) * s); g.fill();
+    g.restore();
+  }
 };
 
 /* =========================================================
    APP SHELL
    ========================================================= */
 const CARDS = [
-  { id: 'wing', cat: 'move', name: 'Wing It', desc: 'Flap your arms to fly. Glide through the trees, catch golden feathers and land in the nest.', art: artWing, tag: 'New' },
+  { id: 'wing', cat: 'move', name: 'Wing It', desc: 'Flap your arms to fly. Glide past the trees, catch cherries and bring them home to the chicks.', art: artWing, tag: 'New' },
   { id: 'globe', cat: 'tools', name: 'Snow Globe', desc: 'Shake it up together, then freeze and watch a tiny world appear with you inside. Good for settling down.', art: artGlobe, tag: 'New' },
   { id: 'letters', cat: 'learn', name: 'Body Letters', desc: 'Make letters with your whole body and spell words together.', art: artLetters, tag: 'New' },
   { id: 'reach', cat: 'move', name: 'Reach & Balance', desc: 'Catch stars high, wide and across your body. Then balance on one foot.', art: artReach, tag: 'New' },
@@ -8324,14 +8375,12 @@ const CARDS = [
   { id: 'power', cat: 'tools', name: 'Power Up Timer', desc: 'The clock only counts down while you move.', art: artPower }
 ];
 function artWing() {
-  // a round red bird flying past a tree and a sleepy cloud, with a trail of golden feathers
-  const f = (x, y, r) => `<g transform="translate(${x} ${y}) rotate(${r})"><path d="M0 -10 C6 -5 5 4 0 8 C-5 4 -6 -5 0 -10z" fill="#ffd84f"/><path d="M0 -6 V12" stroke="#d98a1c" stroke-width="1.4"/></g>`;
-  return `<svg viewBox="0 0 300 188" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="wgs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f7fd8"/><stop offset=".7" stop-color="#8ccdf5"/><stop offset="1" stop-color="#ffe9c4"/></linearGradient><radialGradient id="wgb" cx=".5" cy=".25" r=".9"><stop offset="0" stop-color="#ff9a7d"/><stop offset=".55" stop-color="#f4533f"/><stop offset="1" stop-color="#b92a35"/></radialGradient></defs>
-  <rect width="300" height="188" fill="url(#wgs)"/><path d="M0 150 Q75 120 150 146 T300 138 V188 H0z" fill="#67b588"/><path d="M0 166 Q90 148 180 164 T300 158 V188 H0z" fill="#4fb14b"/>
-  <g fill="#2f9460"><rect x="246" y="104" width="34" height="84" rx="17"/><circle cx="250" cy="118" r="13"/><circle cx="276" cy="126" r="14"/><circle cx="248" cy="148" r="14"/></g><circle cx="258" cy="112" r="9" fill="#5cbf6e"/><circle cx="262" cy="136" r="8" fill="#5cbf6e"/>
-  <g transform="translate(-6 22)"><g fill="#e4ecfb"><circle cx="222" cy="36" r="17"/><circle cx="244" cy="28" r="21"/><circle cx="266" cy="38" r="16"/><rect x="208" y="36" width="72" height="17" rx="8.5"/></g><path d="M232 37 q4 4 8 0 M248 37 q4 4 8 0" stroke="#4c5a8c" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>
-  ${f(168, 92, 40)}${f(194, 84, 40)}${f(220, 82, 40)}
-  <g transform="translate(106 100) rotate(-10)"><path d="M-6 -14 Q-20 -48 -44 -66 Q-50 -44 -56 -40 Q-50 -32 -54 -26 Q-44 -20 -46 -12 Q-34 -8 -20 -4z" fill="#b92a35"/><path d="M-26 0 L-56 -8 L-50 2 L-56 12z" fill="#c8303a"/><ellipse rx="31" ry="27" fill="url(#wgb)"/><ellipse cx="8" cy="11" rx="18" ry="14" fill="#ffe9d2"/><path d="M26 -8 Q40 -6 43 0 L26 5z" fill="#ffb02e"/><circle cx="15" cy="-8" r="8" fill="#fff"/><circle cx="17" cy="-8" r="4.6" fill="#23203c"/><path d="M4 0 Q-4 -40 -24 -66 Q-34 -46 -40 -40 Q-32 -32 -36 -26 Q-26 -20 -28 -10 Q-16 -2 -6 4z" fill="#ff7a62"/></g></svg>`;
+  // a round red bird flapping after a trail of cherries, on the plain dark card like the others
+  const f = (x, y) => `<g transform="translate(${x} ${y})"><path d="M-6 3 Q-5 -7 1 -12 Q6 -6 6 4" stroke="#4c8a3a" stroke-width="1.8" fill="none"/><path d="M1 -12 Q7 -18 14 -13 Q8 -7 1 -12z" fill="#5fb64c"/><circle cx="-6" cy="5" r="6" fill="#e8203f"/><circle cx="6" cy="7" r="6" fill="#e8203f"/><circle cx="-8" cy="3" r="1.6" fill="#fff" opacity=".8"/><circle cx="4" cy="5" r="1.6" fill="#fff" opacity=".8"/></g>`;
+  return `<svg viewBox="0 0 300 188"><defs><radialGradient id="wgb" cx=".5" cy=".25" r=".9"><stop offset="0" stop-color="#ff9a7d"/><stop offset=".55" stop-color="#f4533f"/><stop offset="1" stop-color="#b92a35"/></radialGradient></defs>
+  <path d="M30 128 Q46 122 60 124 M22 108 Q40 102 54 105" stroke="#7fa4ff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".45"/>
+  ${f(198, 96)}${f(230, 84)}${f(262, 78)}
+  <g transform="translate(128 108) rotate(-10) scale(1.2)"><path d="M-6 -14 Q-20 -48 -44 -66 Q-50 -44 -56 -40 Q-50 -32 -54 -26 Q-44 -20 -46 -12 Q-34 -8 -20 -4z" fill="#b92a35"/><path d="M-26 0 L-56 -8 L-50 2 L-56 12z" fill="#c8303a"/><ellipse rx="31" ry="27" fill="url(#wgb)"/><ellipse cx="8" cy="11" rx="18" ry="14" fill="#ffe9d2"/><path d="M26 -8 Q40 -6 43 0 L26 5z" fill="#ffb02e"/><circle cx="15" cy="-8" r="8" fill="#fff"/><circle cx="17" cy="-8" r="4.6" fill="#23203c"/><path d="M4 0 Q-4 -40 -24 -66 Q-34 -46 -40 -40 Q-32 -32 -36 -26 Q-26 -20 -28 -10 Q-16 -2 -6 4z" fill="#ff7a62"/></g></svg>`;
 }
 function artGlobe() {
   // a snow globe on a wooden base: a cabin with lit windows, a fir and falling snow
