@@ -8997,6 +8997,7 @@ function open(id) {
   location.hash = id;
   // Analytics: which activity was opened (counts only, no camera data ever leaves the computer)
   if (window.gtag) window.gtag('event', 'open_activity', { activity: id, activity_name: cur.title });
+  tvAfter('game', { activity: id, activity_name: cur.title });
 }
 function close() {
   if (!cur) return;
@@ -9018,7 +9019,14 @@ $('#hub').addEventListener('scroll', () => {
 }, { passive: true });
 $('#hub .bar').addEventListener('wheel', e => { if (e.ctrlKey) return; e.preventDefault(); $('#hub').scrollTop += e.deltaY * (e.deltaMode ? 30 : 1); }, { passive: false });   // the fixed bar doesn't reliably scroll the page by itself
 myClass.badge();
-$('#hubClass').onclick = () => { ac(); openClass(); };
+$('#hubClass').onclick = () => { ac(); tvAfter('class'); openClass(); };
+// Analytics for the teacher video: counts only, like open_activity. No names, no camera data.
+// The part someone stopped in is sent as video_spot. If the video is ever re-edited, update these start times (seconds).
+const TV_PARTS = [[0, 'Opening'], [4.8, 'Logo'], [7.6, 'Pick a game'], [11.1, 'Pop the Answer'], [18.2, 'Number Line Jump'], [24.6, 'Body Letters'], [32.1, 'Reaching'], [35.4, 'Balance'], [40.1, 'See how they’re doing'], [42.9, 'Add names'], [49.6, 'Student plays'], [58.6, 'Set a goal'], [67.5, 'The report'], [75.9, 'Whole class'], [82.6, 'Hide names'], [86, 'Privacy'], [92.5, 'End screen']];
+const tvSpot = t => { const i = Math.max(0, TV_PARTS.filter(p => t >= p[0]).length - 1), s = TV_PARTS[i][0] | 0; return `${String(i + 1).padStart(2, '0')} ${TV_PARTS[i][1]} (${s / 60 | 0}:${String(s % 60).padStart(2, '0')})`; };
+const tvSend = (name, more) => { try { if (window.gtag) window.gtag('event', 'teacher_video_' + name, more || {}); } catch (e) {} };   // counting must never get in the way of the page
+const tvThen = { seen: false, game: false, class: false };   // the first thing opened after the video, once each per visit
+function tvAfter(kind, more) { if (tvThen.seen && !tvThen[kind]) { tvThen[kind] = true; tvSend('then_' + kind, more); } }
 // the video for teachers: nothing loads until someone asks for it, and the games behind it rest while it plays
 function openVideo() {
   const el = $('#tv');
@@ -9031,10 +9039,16 @@ function openVideo() {
   v.muted = !soundOn;
   v.querySelector('source').onerror = () => bad(true); v.onplaying = () => { bad(false); el.querySelector('.tvGo').classList.remove('on'); };
   v.onended = () => { el.querySelector('.tvGo').classList.add('on'); if (document.fullscreenElement === v) document.exitFullscreen().catch(() => {}); else v.webkitExitFullscreen?.(); };   // so the buttons can be seen
-  const shut = () => { v.pause(); v.querySelector('source').onerror = null; v.querySelector('source').removeAttribute('src'); v.load(); el.classList.remove('on'); el.innerHTML = ''; $('#hub').inert = false; $('#tvBtn').focus({ preventScroll: true }); };
+  let far = 0, began = false, told = false; const marks = [25, 50, 75];
+  v.addEventListener('playing', () => { if (!began) { began = tvThen.seen = true; tvSend('start'); } });
+  v.addEventListener('timeupdate', () => { if (v.seeking || !began) return; far = Math.max(far, v.currentTime); while (marks.length && far >= v.duration * marks[0] / 100) tvSend(marks.shift()); });
+  v.addEventListener('ended', () => { if (!told) { told = true; tvSend('finish'); } });
+  const stopped = () => { if (began && !told) { told = true; tvSend('stop', { video_spot: tvSpot(far), transport_type: 'beacon' }); } };   // closed before the end, or left the site
+  addEventListener('pagehide', stopped);
+  const shut = () => { stopped(); removeEventListener('pagehide', stopped); v.pause(); v.querySelector('source').onerror = null; v.querySelector('source').removeAttribute('src'); v.load(); el.classList.remove('on'); el.innerHTML = ''; $('#hub').inert = false; $('#tvBtn').focus({ preventScroll: true }); };
   el.querySelector('.tvX').onclick = shut; el.onclick = e => { if (e.target === el) shut(); };
   el.querySelector('.tvGo').onclick = () => { shut(); showCat('all'); $('#cats').scrollIntoView({ block: 'center', behavior: 'smooth' }); };
-  el.querySelector('.tvClass').onclick = () => { shut(); ac(); openClass(); };
+  el.querySelector('.tvClass').onclick = () => { shut(); ac(); tvAfter('class'); openClass(); };
   v.play().catch(() => {});   // if a browser won't start it, the play button is right there
 }
 $('#tvBtn').onclick = openVideo;
