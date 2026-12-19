@@ -508,11 +508,37 @@ function pickVoice() {
     vs.find(v => v.lang === 'en-US') || vs.find(v => /^en/.test(v.lang)) || null;
 }
 if (window.speechSynthesis) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
-function say(t, { pitch = 1.1, rate = 1, force = false } = {}) {
-  if (!soundOn || !window.speechSynthesis) return;
-  const now = performance.now();
-  if (!force && speechSynthesis.speaking && now - lastSay < 450) return;   // let a word finish when kids pop fast
-  lastSay = now;
+/* Recorded voices: one audio file per game that has them, holding every line. VOX_AT says where each line starts and how long it is.
+   Any line that isn't recorded, or a file that didn't load, is said by the device's own voice instead. */
+const VOX_AT = /*VOX*/{"chop":{"file":"voice/chop-1.m4a","at":{"Slice the tomato to start!":[0.2,2.12],"Delicious soup!":[2.57,2.47],"Boot soup!":[5.29,1.06],"Rubber duck soup!":[6.6,1.44],"Stinky sock soup!":[8.29,1.88],"Silly soup!":[10.42,1.39],"Red pot wins!":[12.06,1.4],"Purple pot wins!":[13.71,1.41]}},"letters":{"file":"voice/letters-1.m4a","at":{"A":[0.2,1.26],"C":[1.71,1.14],"F":[3.1,1.26],"I":[4.61,1.25],"K":[6.11,1.24],"L":[7.6,1.15],"M":[9.0,1.26],"O":[10.51,1.17],"P":[11.93,1.23],"R":[13.41,1.14],"T":[14.8,1.22],"U":[16.27,1.2],"W":[17.72,1.26],"X":[19.23,1.3],"Y":[20.78,1.19],"ant":[22.22,0.66],"apple":[23.13,0.73],"cap":[24.11,0.65],"car":[25.01,0.74],"cat":[26.0,0.7],"clap":[26.95,0.71],"clock":[27.91,0.75],"coat":[28.91,0.69],"cow":[29.85,0.77],"cup":[30.87,0.61],"fish":[31.73,0.81],"foot":[32.79,0.71],"fox":[33.75,0.87],"frog":[34.87,0.81],"ice":[35.93,0.73],"kangaroo":[36.91,0.94],"key":[38.1,0.7],"kite":[39.05,0.67],"kiwi":[39.97,0.79],"koala":[41.01,0.93],"leaf":[42.19,0.73],"lemon":[43.17,0.77],"lion":[44.19,0.87],"lock":[45.31,0.71],"map":[46.27,0.7],"milk":[47.22,0.7],"monkey":[48.17,0.84],"moon":[49.26,0.76],"mouse":[50.27,0.83],"octopus":[51.35,0.99],"owl":[52.59,0.7],"panda":[53.54,0.77],"pig":[54.56,0.64],"pizza":[55.45,0.76],"rabbit":[56.46,0.82],"rainbow":[57.53,0.905],"rat":[58.685,0.7],"robot":[59.635,0.87],"rock":[60.755,0.73],"taco":[61.735,0.76],"taxi":[62.745,0.815],"tiger":[63.81,0.8],"truck":[64.86,0.71],"tulip":[65.82,0.735],"turtle":[66.805,0.735],"umbrella":[67.79,0.9],"watermelon":[68.94,1.01],"wolf":[70.2,0.775],"worm":[71.225,0.79],"x-ray":[72.265,0.86],"yo-yo":[73.375,0.85],"Hands together up high, feet apart":[74.475,2.54],"One arm curves over your head, one curves down low":[77.265,3.56],"One arm over your head, one straight out":[81.075,2.91],"Both arms straight up":[84.235,1.66],"One arm up, and the leg on that side out":[86.145,2.71],"One arm straight up, one straight out":[89.105,2.73],"Elbows up high, hands at your chin":[92.085,2.33],"Make a big circle over your head":[94.665,2.45],"One hand on your head, elbow out":[97.365,2.3],"One hand on your head, and the leg on that side out":[99.915,3.03],"Both arms straight out":[103.195,1.74],"Elbows out, hands straight up":[105.185,2.19],"Elbows down, hands up":[107.625,1.99],"Arms up and out, feet wide":[109.865,2.23],"Arms up and out, feet together":[112.345,2.05],"What letter does ant start with?":[114.645,2.17],"What letter does apple start with?":[117.065,2.06],"What letter does cat start with?":[119.375,2.06],"What letter does cow start with?":[121.685,1.99],"What letter does car start with?":[123.925,2.09],"What letter does fish start with?":[126.265,2.01],"What letter does fox start with?":[128.525,1.97],"What letter does frog start with?":[130.745,2.1],"What letter does kite start with?":[133.095,1.96],"What letter does key start with?":[135.305,2.08],"What letter does kangaroo start with?":[137.635,2.23],"What letter does lion start with?":[140.115,2.23],"What letter does lemon start with?":[142.595,2.08],"What letter does leaf start with?":[144.925,2.09],"What letter does moon start with?":[147.265,1.99],"What letter does monkey start with?":[149.505,2.08],"What letter does mouse start with?":[151.835,2.06],"What letter does octopus start with?":[154.145,2.22],"What letter does owl start with?":[156.615,2.08],"What letter does pig start with?":[158.945,2.05],"What letter does pizza start with?":[161.245,1.96],"What letter does panda start with?":[163.455,2.14],"What letter does rabbit start with?":[165.845,2.07],"What letter does robot start with?":[168.165,2.14],"What letter does rainbow start with?":[170.555,2.17],"What letter does tiger start with?":[172.975,2.15],"What letter does turtle start with?":[175.375,2.07],"What letter does taco start with?":[177.695,2.15],"What letter does umbrella start with?":[180.095,2.15],"What letter does watermelon start with?":[182.495,2.28],"What letter does wolf start with?":[185.025,2.06],"What letter does yo-yo start with?":[187.335,2.15]}}}/*END*/;
+const Vox = {
+  packs: {}, node: null, till: 0, log: [],
+  load(id) {
+    if (!VOX_AT[id] || !ac()) return; const p = this.packs[id] || (this.packs[id] = { at: VOX_AT[id].at });
+    if (p.buf || p.job) return;
+    p.job = fetch(VOX_AT[id].file).then(r => { if (!r.ok) throw r.status; return r.arrayBuffer(); }).then(d => AC.decodeAudioData(d)).then(b => { p.buf = b; }).catch(() => {}).then(() => { p.job = null; });
+  },
+  get on() { return !!this.node && AC.currentTime < this.till; },
+  /* the recorded pieces that make up a line: the line itself, or "C. cat" as the letter and then the word */
+  parts(p, t) { if (p.at[t]) return [t]; const a = t.split('. '); return a.length > 1 && a.every(k => p.at[k]) ? a : null; },
+  play(p, t) {
+    const list = p && p.buf && this.parts(p, t); if (!list || !ac() || AC.state !== 'running') return false;
+    this.stop(); const v = AC.createGain(); v.gain.value = 1.25; v.connect(master); let at = AC.currentTime + .02; const src = [];
+    for (const k of list) { const [a, d] = p.at[k], s = AC.createBufferSource(); s.buffer = p.buf; s.connect(v); s.start(at, a, d); src.push(s); at += d + .06; }
+    this.node = { v, src }; this.till = at; this.log.push(t); if (this.log.length > 50) this.log.shift(); return true;
+  },
+  stop() { const n = this.node; this.node = null; if (!n) return; n.v.gain.setTargetAtTime(0, AC.currentTime, .015); for (const s of n.src) try { s.stop(AC.currentTime + .08); } catch (e) {} }
+};
+let sayN = 0;
+function say(t, o = {}) {
+  if (!soundOn) return;
+  const now = performance.now(), dev = window.speechSynthesis;
+  if (!o.force && (Vox.on || (dev && dev.speaking)) && now - lastSay < 450) return;   // let a word finish when kids pop fast
+  lastSay = now; const n = ++sayN, p = Vox.packs[curId], go = () => { if (n !== sayN || !soundOn) return; if (Vox.play(p, t)) { if (dev) dev.cancel(); } else { Vox.stop(); deviceSay(t, o); } };
+  if (p && p.job && Vox.parts(p, t)) Promise.race([p.job, new Promise(f => setTimeout(f, 1500))]).then(go); else go();   // the file is still arriving: give it a moment
+}
+function deviceSay(t, { pitch = 1.1, rate = 1 } = {}) {
+  if (!window.speechSynthesis) return;
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(t);
   if (voice) u.voice = voice;
@@ -7259,6 +7285,8 @@ EXP.reach = {
 /* every answer is filed under a subject, then a skill, so several games can add to the same skill. A subject shows up once it has data.
    'move' is for the movement goals occupational and physical therapists track */
 const CL_SUBJECTS = [['math', 'Math'], ['read', 'Reading'], ['sci', 'Science'], ['move', 'Movement'], ['my', 'My questions']];
+// Analytics for My class: only that something was done. Never names, questions, answers, scores, goals or how many students.
+const classCount = (name, more) => { try { if (window.gtag) window.gtag('event', 'class_' + name, more || {}); } catch (e) {} };
 const myClass = {
   get() { try { const c = JSON.parse(store.get('class1', 'null')); if (c && Array.isArray(c.kids)) return c; } catch (e) {} return { v: 1, ask: true, kids: [] }; },
   put(c) { store.set('class1', JSON.stringify(c)); this.badge(); },
@@ -7271,7 +7299,7 @@ const myClass = {
   /* on: the six games ask for a name first. Off: they just play, though a name can still be picked in a game */
   on() { const c = this.get(); return c.ask !== false && c.kids.length > 0; },
   log() { try { const L = JSON.parse(store.get('class1_log', '[]')); return Array.isArray(L) ? L : []; } catch (e) { return []; } },
-  add(kid, e) { const L = this.log(); L.push({ t: Date.now(), kid, ...(acct.on() ? { id: acct.rid() } : {}), ...e }); this.keep(L); acct.soon(); },
+  add(kid, e) { if (cur && !playT.saved) { playT.saved = true; classCount('results_saved', { activity: curId, activity_name: cur.title }); } const L = this.log(); L.push({ t: Date.now(), kid, ...(acct.on() ? { id: acct.rid() } : {}), ...e }); this.keep(L); acct.soon(); },
   keep(L) { if (L.length > 8000) L = L.slice(-8000); store.set('class1_log', JSON.stringify(L)); },
   /* names typed or pasted: one on each line, or a single line with commas */
   parse(s) { const l = s.split(/[\n\r\t]+/).map(x => x.trim()).filter(Boolean); return (l.length === 1 ? l[0].split(/[,;]/) : l).map(x => x.replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean); },
@@ -7665,8 +7693,9 @@ function openClass(tab = 'names', kidId = null) {
     keep(); const was = sure; sure = null; msg = ''; bump();
     if (b.classList.contains('clPlay')) { shut(); const G = EXP[b.dataset.game]; open(b.dataset.game); if (myClass.on() && !G.choosing) G.pickName('Who’s playing?'); return; }
     const c = myClass.get();
-    if (b.dataset.who) { kidId = b.dataset.who; viaGrid = true; paint(); bump(); return; }
+    if (b.dataset.who) { classCount('report_seen'); kidId = b.dataset.who; viaGrid = true; paint(); bump(); return; }
     if (b.classList.contains('rpAnon')) { anon = !anon; paint(); bump(); return; }
+    if (b.dataset.rep) classCount({ show: 'report_seen', print: 'report_printed', csv: 'spreadsheet' }[b.dataset.rep]);
     if (b.dataset.rep === 'show' || b.classList.contains('rpBack')) { if (!b.dataset.rep && viaGrid) kidId = null; else { show = !!b.dataset.rep; if (!show) anon = false; } viaGrid = false; paint(); bump(); return; }
     if (b.dataset.rep === 'print' && show && !kidId) { dataReport.printGrid(c.kids, myClass.log(), anon); return; }
     if (b.dataset.rep) { const ks = kidId ? c.kids.filter(k => k.id === kidId) : c.kids, L = myClass.log(); dataReport[b.dataset.rep === 'csv' ? 'save' : 'print'](ks, L); return; }
@@ -7678,20 +7707,20 @@ function openClass(tab = 'names', kidId = null) {
     }
     else if (b.classList.contains('acGone')) { if (was !== 'gone') sure = 'gone'; else { (async () => { try { if (acct.busy) await acct.busy; await acct.api('wipe', { sure: 'delete everything' }); acct.forgetAll(); msg = 'Your account is deleted.'; } catch (x) { msg = x.message; } refresh(); })(); return; } }
     else if (/(^| )ac[A-Z]/.test(b.className)) doAcct(b);
-    else if (b.dataset.tab) { tab = b.dataset.tab; kidId = null; }
+    else if (b.dataset.tab) { if (b.dataset.tab === 'res' && tab !== 'res' && myClass.log().some(x => c.kids.some(k => k.id === x.kid))) classCount('data_opened'); tab = b.dataset.tab; kidId = null; }
     else if (b.dataset.kid) kidId = b.dataset.kid;
     else if (b.dataset.goal) {
       const k = c.kids.find(x => x.id === kidId), key = b.dataset.goal; if (k) {
         const G = k.goals || [], g = G.find(x => x.k === key), p = +b.dataset.pct; if (b.dataset.lv) { if (g) g.lv = +b.dataset.lv; } else if (!p) k.goals = G.filter(x => x !== g); else if (g) g.pct = p;
-        else { const s = myClass.skills(myClass.log().filter(e => e.kid === k.id)).find(s => myClass.key(s) === key); k.goals = [...G, { k: key, pct: p, lv: s ? s.all[s.all.length - 1].level || 0 : 0 }]; } myClass.put(c); }
+        else { const s = myClass.skills(myClass.log().filter(e => e.kid === k.id)).find(s => myClass.key(s) === key); k.goals = [...G, { k: key, pct: p, lv: s ? s.all[s.all.length - 1].level || 0 : 0 }]; classCount('goal_set'); } myClass.put(c); }
     }
     else if (b.classList.contains('clBack')) kidId = null;
-    else if (b.dataset.ask) { c.ask = b.dataset.ask === '1'; myClass.put(c); }
+    else if (b.dataset.ask) { const on = b.dataset.ask === '1'; if (on !== (c.ask !== false)) classCount(on ? 'saving_on' : 'saving_off'); c.ask = on; myClass.put(c); }
     else if (b.dataset.pin) { if (b.dataset.pin === '0') { classPin.off(); msg = 'PIN lock is off.'; } else if (b.dataset.pin === 'new' || !classPin.on()) { pin = first = ''; gate = 'set'; } }
     else if (b.classList.contains('clAdd')) {
       const got = myClass.parse(draft), same = []; let n = 0;
       for (const nm of got) { if (c.kids.some(k => k.name.toLowerCase() === nm.toLowerCase())) same.push(nm); else if (c.kids.length < 60) { c.kids.push({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name: nm }); n++; } }
-      myClass.put(c); draft = ''; msg = !got.length ? 'Type a name first.' : (n ? `Added ${n} ${n === 1 ? 'name' : 'names'}. ` : '') + (same.length ? `${same[0]} is already on the list. Add an initial to tell them apart.` : ''); if (n && !classPin.get()) { gate = 'set'; msg = ''; }
+      if (n) classCount('names_added'); myClass.put(c); draft = ''; msg = !got.length ? 'Type a name first.' : (n ? `Added ${n} ${n === 1 ? 'name' : 'names'}. ` : '') + (same.length ? `${same[0]} is already on the list. Add an initial to tell them apart.` : ''); if (n && !classPin.get()) { gate = 'set'; msg = ''; }
     }
     else if (b.dataset.del) { if (was === b.dataset.del) { const gone = c.kids.find(k => k.id === was); if (gone && gone.sid && acct.st.who) { (acct.st.forget = acct.st.forget || []).push(gone.sid); acct.put(); acct.soon(100); } c.kids = c.kids.filter(k => k.id !== was); myClass.put(c); store.set('class1_log', JSON.stringify(myClass.log().filter(x => x.kid !== was))); } else sure = b.dataset.del; }
     else if (b.classList.contains('clWipe')) { if (was === 'all') { for (const k of ['class1', 'class1_log', 'class1_pin']) try { localStorage.removeItem('motionlab_' + k); } catch (x) {} if (acct.st.who) { acct.st = {}; acct.put(); } } else sure = 'all'; }
@@ -8987,9 +9016,26 @@ showCat('all');
 grid.addEventListener('click', e => { const c = e.target.closest('.card'); if (c) open(c.dataset.id); });
 
 let cur = null, curId = null;
+// Analytics: how long each game is really played. Seconds count only while the page is showing and someone is playing
+// (seen by the camera, or touching), so a game left open on the board stops counting after a minute. Class tools like
+// the timer run by themselves, so they get 10 minutes. Sent when the game closes, and in parts if the page is hidden.
+const playT = { s: 0, idle: 0, saved: false };
+function playTick(gap, active) {
+  playT.idle = active ? 0 : playT.idle + gap;
+  if (playT.idle < (CARDS.find(c => c.id === curId)?.cat === 'tools' ? 600 : 60)) playT.s += Math.min(gap, 1);
+}
+function playSend() {
+  const sec = Math.round(playT.s); if (!cur || sec < 1) return;
+  playT.s = 0;
+  try { if (window.gtag) window.gtag('event', 'play_time', { activity: curId, activity_name: cur.title, play_seconds: sec, transport_type: 'beacon' }); } catch (e) {}
+}
+for (const k of ['pointerdown', 'pointermove', 'keydown']) addEventListener(k, () => { playT.idle = 0; }, { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (document.hidden) playSend(); });
+addEventListener('pagehide', playSend);
 function open(id) {
+  playSend(); playT.s = playT.idle = 0; playT.saved = false;
   ac(); sfx.chime(740);
-  cur = EXP[id]; curId = id; setMaxPeople(cur.crowd ? CROWD : PLAYERS);
+  cur = EXP[id]; curId = id; Vox.load(id); setMaxPeople(cur.crowd ? CROWD : PLAYERS);
   parts.length = rings.length = floats.length = 0;
   $('#hub').classList.add('gone'); $('#hud').classList.add('on');
   $('#title').textContent = cur.title;
@@ -9001,7 +9047,9 @@ function open(id) {
 }
 function close() {
   if (!cur) return;
+  playSend();
   if (cur.stop) cur.stop();
+  sayN++; Vox.stop();
   wantPoseMasks(false);
   Music.stop(); bg.ice = 0; bg.targetHue = 0;
   cur = null; curId = null; setMaxPeople(PLAYERS);
@@ -9166,13 +9214,14 @@ function paintStatus() {
 let lastT = performance.now(), noOneT = 0, statusT = 0;
 function frame(now) {
   requestAnimationFrame(frame);   // first, so one error in a game can never freeze the whole screen
-  const dt = clamp((now - lastT) / 1000, 0, .05); lastT = now;
+  const gap = Math.max(0, (now - lastT) / 1000), dt = clamp(gap, 0, .05); lastT = now;
   if ($('#tv').classList.contains('on')) return;   // the teacher video is playing
   const t = now / 1000;
   detect(now);
   if (cur && cur.wantFingers && cur.wantFingers()) { if (handState === 'idle') initHands(); detectHands(now); }
   ageBodies(dt);
   people = bodies.concat(touchPeople(dt));
+  if (cur) playTick(gap, people.some(p => !p.lost));
   statusT -= dt; if (statusT <= 0) { statusT = .5; paintStatus(); }
 
   drawBg(t, dt);
