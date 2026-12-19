@@ -66,7 +66,8 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 #hub.gone{opacity:0;pointer-events:none}
 /* a strip behind the top bar once the page is scrolled, so cards don't show through the logo and buttons */
 #hub .bar::before{content:'';position:absolute;inset:0;z-index:-1;background:rgba(13,17,48,.9);border-bottom:1px solid var(--line);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s;pointer-events:none}
-#hub.down .bar{padding-top:14px;padding-bottom:14px}#hub.down .bar::before{opacity:1;visibility:visible;pointer-events:auto}#hub .bar{transition:padding .2s}
+/* scrolled down: a slimmer bar that slides away while going down the page and comes back on the way up */
+#hub.down .bar{padding-top:8px;padding-bottom:8px}#hub.away .bar:not(:focus-within){transform:translateY(-102%)}#hub.down .logo{font-size:22px}#hub.down .logo img{width:32px;height:32px}#hub.down .bar .ib{height:42px}#hub.down .bar .ib:not(.txt){width:42px}#hub.down .bar .ib svg{width:22px;height:22px}#hub.down .bar .pill{padding:7px 14px;font-size:16px}#hub.down #hubClass{font-size:16px}#hub.down .bar::before{opacity:1;visibility:visible;pointer-events:auto}#hub .bar{transition:padding .2s,transform .28s ease}@media (prefers-reduced-motion:reduce){#hub .bar{transition:none}}
 #hub h1{font-size:clamp(34px,4.4vw,72px);font-weight:700;text-align:center;line-height:1.05;
   text-shadow:0 4px 30px rgba(90,140,255,.55)}
 #hub p.sub{margin-top:12px;font-size:clamp(17px,1.6vw,26px);color:var(--dim);text-align:center}
@@ -8086,10 +8087,222 @@ EXP.globe = {
   }
 };
 
+/* ---------- Wing It: flap your arms to fly ----------
+   Pushing the arms down lifts the bird (the farther they push, the more it lifts), holding them out glides.
+   Nothing ends the flight early: a bump costs a few feathers. Distances are in screen heights. */
+const WI_SPEED = { easy: { v: .25, gap: .54, every: 1.35, g: .4, both: 0 }, medium: { v: .33, gap: .46, every: 1.25, g: .48, both: .3 }, fast: { v: .43, gap: .4, every: 1.25, g: .56, both: .45 } };
+const WI_BIRDS = [{ name: 'Red', hue: 6, body: ['#ff9a7d', '#f4533f', '#b92a35'], wing: ['#ff7a62', '#c8303a'], belly: '#ffe9d2', crest: '#c8303a' }, { name: 'Purple', hue: 268, body: ['#c9a8ff', '#8557e8', '#5430a8'], wing: ['#a37cf5', '#5c35b4'], belly: '#f3ebff', crest: '#5c35b4' }];
+const WI_GROUND = .865, WI_T = 2.4;
+EXP.wing = {
+  title: 'Wing It', speed: WI_SPEED[store.get('wi_speed', 'easy')] ? store.get('wi_speed', 'easy') : 'easy', mode: store.get('wi_mode', 'one'), len: store.get('wi_len', '45'), music: store.get('wi_music', 'on'),
+  start() { this.best = +store.get('wi_best', '0') || 0; this.L = null; this.newGame(); this.controls(); },
+  stop() { Music.stop(); this.L = null; },
+  resize() { this.L = null; },
+  controls() {
+    setControls([
+      { label: 'Players', opts: [['one', '1 player'], ['flock', '2 together'], ['race', '2 race']], val: this.mode, set: v => { this.mode = v; store.set('wi_mode', v); this.newGame(); } },
+      { label: 'Speed', opts: [['easy', 'Easy'], ['medium', 'Medium'], ['fast', 'Fast']], val: this.speed, set: v => { this.speed = v; store.set('wi_speed', v); this.newGame(); } },
+      { label: 'Flight', opts: [['30', '30 s'], ['45', '45 s'], ['60', '1 min']], val: this.len, set: v => { this.len = v; store.set('wi_len', v); this.newGame(); } },
+      { label: 'Music', opts: [['on', 'On'], ['off', 'Off']], val: this.music, set: v => { this.music = v; store.set('wi_music', v); Music.stop(); if (v === 'on' && this.phase === 'fly') Music.start('pop'); } },
+      { button: 'New flight', on: () => { this.newGame(); sfx.whoosh(); } }
+    ]);
+  },
+  newGame() {
+    Music.stop(); const n = this.mode === 'one' ? 1 : 2, old = this.birds || [];
+    this.birds = Array.from({ length: n }, (_, i) => ({ i, id: old[i] ? old[i].id : null, p: null, gone: 9, y: .47 + (n > 1 ? (i ? .08 : -.08) : 0), v: 0, x: 0, tilt: 0, sp: [0, 0], arm: [null, null], th: [[.1, .1], [.1, .1]], n: 0, flaps: 0, stroke: 0, beat: 0, hurt: 0, streak: 0, ready: 0, low: 0, glide: 0, pop: 0, tap: false, seen: false }));
+    this.phase = 'ready'; this.pt = 0; this.el = 0; this.dist = 0; this.said = 0; this.course();
+  },
+  bx() { return Math.min(W * .3, H * .52) / H; },
+  total() { return WI_SPEED[this.speed].v * +this.len; },   // the flight lasts 1.5 s longer, because the last 3 seconds slow down to a stop at the nest
+  /* the whole flight is laid out before take-off, with a line of feathers that shows a safe way through */
+  course() {
+    const C = WI_SPEED[this.speed], end = this.total(); this.obs = []; this.feathers = []; const way = [[.5, .48]]; let x = C.v * 4.5 + .5, c = .48, last = '', run = 0;
+    while (x < end - 1.1) {
+      let k = Math.random() < C.both && x > end * .35 ? 'both' : Math.random() < .5 ? 'tree' : 'cloud'; if (k === last && ++run > 1) { k = k === 'tree' ? 'cloud' : 'tree'; } if (k !== last) run = 0; last = k;
+      const want = k === 'tree' ? rand(.28, .44) : k === 'cloud' ? rand(.5, .64) : rand(.38, .54); c = clamp(want, c - .24, c + .24);
+      if (k !== 'cloud') this.obs.push({ k: 'tree', x, y: c + C.gap / 2 * (k === 'both' ? 1 : .8), s: Math.floor(Math.random() * 3), shake: 0 });
+      if (k !== 'tree') this.obs.push({ k: 'cloud', x, y: c - C.gap / 2 * (k === 'both' ? 1 : .8), s: Math.floor(Math.random() * 2), shake: 0, ph: rand(0, 6) });
+      way.push([x, c]); x += C.every * rand(.94, 1.12);
+    }
+    way.push([end - .5, .5]);
+    for (let i = 0; i < way.length - 1; i++) { const [a, ya] = way[i], [b, yb] = way[i + 1], n = Math.floor((b - a) / .19); for (let j = 1; j <= n; j++) { if (j % 7 === 6) continue; const u = j / n, s = u * u * (3 - 2 * u); this.feathers.push({ x: a + (b - a) * u, y: lerp(ya, yb, s), got: [0, 0], ph: rand(0, 6) }); } }
+  },
+  /* ---- who is flying, and what their arms are doing ---- */
+  seats(dt) {
+    const ps = people.filter(p => !p.touch && !p.lost && p.pts), B = this.birds;
+    for (const b of B) { b.p = ps.find(p => p.id === b.id) || null; b.gone = b.p ? 0 : b.gone + dt; }
+    const free = ps.filter(p => !B.some(b => b.p === p)).sort((a, b) => b.sc - a.sc);
+    if (this.phase === 'ready' || this.phase === 'end') {   // before take-off: the nearest people play, left person is the first bird
+      for (const b of B) if (!b.p && b.gone > .6 && free.length) { b.p = free.shift(); b.id = b.p.id; b.gone = 0; b.arm = [null, null]; b.ready = 0; }
+      if (B.length === 2 && B[0].p && B[1].p && B[0].p.cx > B[1].p.cx + B[0].p.sc * .5) { [B[0].id, B[1].id] = [B[1].id, B[0].id]; [B[0].p, B[1].p] = [B[1].p, B[0].p]; for (const b of B) { b.arm = [null, null]; b.ready = 0; } }
+    } else for (const b of B) if (!b.p && b.gone > 1.5 && free.length) { b.p = free.shift(); b.id = b.p.id; b.gone = 0; b.arm = [null, null]; }
+    // a tap on the board is one flap: the left half is the first bird, the right half the second
+    for (const b of B) { const on = people.some(p => p.touch && (B.length < 2 || (p.cx < W / 2) === (b.i === 0))); b.tapped = on && !b.tap; b.tap = on; if (on) b.touchT = 4; else b.touchT = Math.max(0, (b.touchT || 0) - dt); }
+  },
+  arms(b, dt) {
+    const p = b.p; b.wings = b.rise = false; if (!p) { b.sp[0] = b.sp[1] = 0; b.arm = [null, null]; return 0; }
+    const out = []; let n = 0;
+    [[11, 13, 15], [12, 14, 16]].forEach(([s, e, w], i) => {
+      const A = p.pts[s], E = p.pts[e], Q = p.pts[w]; if (A.v < .3 || Q.v < .3) { b.arm[i] = null; b.sp[i] = 0; return; } n++;
+      const h = (Q.y - A.y) / p.sc, side = Math.abs(Q.x - A.x) / p.sc, d = b.arm[i] == null ? 0 : clamp(h - b.arm[i], -.6, .6); b.arm[i] = h;
+      b.sp[i] += (d / Math.max(dt, .004) - b.sp[i]) * Math.min(1, dt * 15);
+      const t1 = E.v > .3 ? Math.atan2(A.y - E.y, Math.abs(E.x - A.x) + .001) : Math.atan2(-h, side), t2 = E.v > .3 ? Math.atan2(E.y - Q.y, Math.abs(Q.x - E.x) + .001) : t1, k = Math.min(1, dt * 18);
+      b.th[i][0] += (t1 - b.th[i][0]) * k; b.th[i][1] += (t2 - b.th[i][1]) * k; if (Math.abs(h) < .95 && side > .75) out.push(i);
+    });
+    b.wings = out.length >= Math.min(2, Math.max(1, n));
+    b.rise = Math.min(b.sp[0], b.sp[1]) < -.6;   // lifting the arms for the next flap: the bird holds up meanwhile
+    const a = Math.max(0, b.sp[0]), c = Math.max(0, b.sp[1]), hi = Math.max(a, c);
+    return Math.max((a + c) / 2, hi * .8);   // both arms are best, one arm still flies
+  },
+  flap(b, size = 1) { b.flaps++; b.beat = 1; noise(.16, { vol: .045 * Math.min(1.4, size), type: 'lowpass', freq: 700, to: 220 }); tone(190 * (b.i ? 1.2 : 1), .12, { type: 'sine', vol: .06, to: 320 }); },
+  update(dt, t) {
+    this.pt += dt; this.seats(dt); const C = WI_SPEED[this.speed], B = this.birds, len = +this.len, bx = this.bx();
+    for (const b of B) {
+      const push = this.arms(b, dt); b.x = bx + (B.length > 1 ? (b.i ? .055 : -.055) : 0); b.beat = Math.max(0, b.beat - dt * 3.2); b.hurt = Math.max(0, b.hurt - dt); b.pop = Math.max(0, b.pop - dt * 4);
+      const here = b.p || b.touchT > 0; b.here = !!here;
+      if (this.phase === 'fly' || this.phase === 'ready') {
+        if (push > 1.1) { if (this.phase === 'fly') { if (b.v > 0) b.v *= 1 - Math.min(1, dt * 14); b.v -= .45 * Math.exp(-b.stroke / 1.2) / 1.2 * push * dt; } b.stroke += push * dt; if (b.stroke > .55 && !b.did) { b.did = true; this.flap(b, push / 4); if (this.phase !== 'fly') b.flaps--; } } else if (push < .5) { b.stroke = 0; b.did = false; }
+        if (b.tapped) { if (this.phase === 'fly') b.v = Math.min(b.v, 0) * .4 - .32; this.flap(b); }
+      }
+      b.glide += (((b.wings && push < 1.1) || b.rise || b.tap ? 1 : 0) - b.glide) * Math.min(1, dt * 7);
+    }
+    if (this.phase === 'ready') {
+      if (!this.said && this.pt > .6) { this.said = 1; if (camOK) say(B.length > 1 ? 'Both of you, hold your arms out like wings!' : 'Hold your arms out like wings!'); }
+      for (const b of B) { b.y += (.47 + (B.length > 1 ? (b.i ? .09 : -.09) : 0) + Math.sin(t * 2 + b.i * 2) * .012 - b.y) * Math.min(1, dt * 4); b.v = 0; b.tilt *= 1 - Math.min(1, dt * 5); b.ready = b.tapped ? 1 : clamp(b.ready + (b.wings || (b.ready >= 1 && b.here) ? dt / 1.1 : -dt * .8), 0, 1); }
+      if (B.every(b => b.ready >= 1)) { this.phase = 'fly'; this.pt = 0; for (const b of B) { b.v = -.22; b.flaps = 0; b.n = 0; } sfx.go(); if (this.music === 'on') Music.start('pop'); for (const b of B) ring(b.x * H, b.y * H, WI_BIRDS[b.i].hue, H * .05, H * .16, .6, H * .008); }
+      return;
+    }
+    if (this.phase === 'fly') {
+      this.el += dt; const left = len + 1.5 - this.el, slow = clamp(left / 3, 0, 1); this.dist = Math.min(this.total(), this.dist + C.v * slow * dt); const land = 1 - clamp((left - .3) / 2.4, 0, 1);
+      for (const b of B) {
+        if (!b.here) { b.v += ((.47 - b.y) * 1.2 - b.v) * Math.min(1, dt * 2); }   // nobody at the controls: the bird looks after itself
+        else { const sink = lerp(C.g * .62, C.g * .24, b.glide); b.v += C.g * lerp(1, .55, b.glide) * dt; if (b.v > sink) b.v += (sink - b.v) * Math.min(1, dt * 5); b.v = Math.max(b.v, -.5); }
+        if (land > 0) { const ty = .5 + (B.length > 1 ? 0 : 0), k = land * land; b.v = lerp(b.v, (ty - b.y) * 2.6, k); }
+        b.y += b.v * dt; if (b.y < .12) { b.y = .12; b.v = Math.max(b.v, 0); } const floor = WI_GROUND - .055; if (b.y > floor) { b.y = floor; b.v = -.1; } b.low = b.y > floor - .05 && b.here ? b.low + dt : 0;
+        b.tilt += (clamp(b.v * 1.1, -.5, .42) - b.tilt) * Math.min(1, dt * 7);
+        if (land <= 0) this.hits(b);
+        const wx = this.dist + b.x - bx;
+        for (const f of this.feathers) if (!f.got[b.i] && Math.abs(f.x - wx) < .075 && Math.hypot(f.x - wx, f.y - b.y) < .085 && b.here) { f.got[b.i] = t; b.n++; b.streak++; b.pop = 1; const s = [0, 2, 4, 7, 9, 12, 14, 16][Math.min(7, (b.streak - 1) % 8)]; tone(523 * 2 ** (s / 12) * (b.i ? 1.5 : 1), .22, { type: 'triangle', vol: .085 }); burst(b.x * H, f.y * H, 46, 5, H * .2, H * .008, .45, H * .1, 12); }
+          else if (f.x < wx - .12 && !f.miss && !f.got[b.i] && b.i === 0) { f.miss = true; b.streak = 0; }
+      }
+      if (left <= 0) { this.phase = 'end'; this.pt = 0; Music.stop(); sfx.fanfare(); this.sum = B.reduce((a, b) => a + b.n, 0); const key = this.mode === 'one' ? 'wi_best' : 'wi_best2', top = +store.get(key, '0') || 0; this.newBest = this.mode !== 'race' && this.sum > top; if (this.newBest) store.set(key, String(this.sum)); for (let i = 0; i < 5; i++) burst(W * (.2 + i * .15), H * .25, i * 60 + 20, 14, H * .5, H * .013, 1.4, H * .6, 30); say(this.result()); }
+    } else {
+      this.pt > 0; for (const b of B) { b.v = 0; b.y += (.5 - b.y) * Math.min(1, dt * 6); b.tilt *= 1 - Math.min(1, dt * 6); }
+      if (this.pt > 5) { for (const b of B) b.ready = b.wings || b.tapped ? b.ready + dt / 1.2 + (b.tapped ? 1 : 0) : 0; if (B.some(b => b.ready >= 1)) this.newGame(); }
+    }
+    for (const o of this.obs) o.shake = Math.max(0, o.shake - dt * 2);
+  },
+  hits(b) {
+    if (b.hurt > 0 || !b.here) return; const wx = this.dist + b.x - this.bx(), r = .034;
+    for (const o of this.obs) {
+      const dx = o.x - wx; if (Math.abs(dx) > .26) continue; let hit;
+      if (o.k === 'tree') hit = Math.hypot(dx, Math.max(0, o.y + .075 - b.y)) < .06 + r; else hit = (dx / (.155 + r)) ** 2 + ((b.y - (o.y - .1)) / (.082 + r)) ** 2 < 1;
+      if (!hit) continue;
+      b.hurt = 1.6; b.streak = 0; o.shake = 1; b.v = o.k === 'tree' ? -.34 : b.y > o.y - .1 ? .12 : -.2; const lose = Math.min(3, b.n); b.n -= lose;
+      tone(300, .2, { type: 'sine', vol: .14, to: 120 }); noise(.12, { vol: .06, type: 'lowpass', freq: 600 });
+      (this.loose = this.loose || []).push(...Array.from({ length: Math.max(2, lose) }, () => ({ x: b.x, y: b.y, vx: rand(-.3, .05), vy: rand(-.3, -.05), a: rand(0, 6), l: 1.6, i: b.i }))); return;
+    }
+  },
+  result() { const [a, b] = this.birds; return this.mode !== 'race' ? `${this.sum} ${this.sum === 1 ? 'feather' : 'feathers'}!` : a.n === b.n ? 'It’s a tie!' : `${WI_BIRDS[a.n > b.n ? 0 : 1].name} bird wins!`; },
+
+  /* ---- pictures, each drawn once ---- */
+  build() {
+    const mk = (w, h, f) => { const c = document.createElement('canvas'); c.width = Math.max(2, Math.round(w * H * DPR)); c.height = Math.max(2, Math.round(h * H * DPR)); const x = c.getContext('2d'); x.scale(H * DPR, H * DPR); f(x); return { c, w, h }; }, T = WI_T, per = (x, k, p) => Math.sin(x / T * TAU * k + p);
+    const sky = (...c) => mk(.02, 1, x => { x.fillStyle = sgLin(x, 0, 0, 0, .9, ...c); x.fillRect(0, 0, 1, 1); });
+    const ridge = (x, base, f, fill) => { x.beginPath(); x.moveTo(0, 1); for (let i = 0; i <= T + .01; i += .02) x.lineTo(i, base - f(i)); x.lineTo(T, 1); x.closePath(); x.fillStyle = fill; x.fill(); };
+    // leaves: one smooth shape in three flat greens, lit from the upper left
+    const clump = (x, l, c, lit = .5) => { const all = (q, k, dx, dy, f) => { x.fillStyle = f; x.beginPath(); for (const [a, b, r] of q) { x.moveTo(a + dx * r + r * k, b + dy * r); x.arc(a + dx * r, b + dy * r, r * k, 0, TAU); } x.fill('nonzero'); }; all(l, 1, 0, 0, c[2]); all(l, .84, -.1, -.13, c[1]); all(l.filter((_, i) => i % 2 === 0), lit, -.26, -.3, c[0]); };
+    const puff = (x, a, b, r, c) => clump(x, [[a - r * .1, b - r * .42, r * .56], [a - r * .52, b + r * .02, r * .46], [a + r * .46, b - r * .06, r * .5], [a, b + r * .12, r * .6], [a + r * .2, b + r * .3, r * .42], [a - r * .28, b + r * .32, r * .4]], c);
+    const L = {};
+    L.sky = sky('#4fa8ea', '#8ccdf5', '#d5effb', '#fff3d6'); L.dusk = sky('#4b4a9c', '#b56aa8', '#ff9d7c', '#ffd98f');
+    L.far = mk(T, .42, x => { ridge(x, .2, i => .06 * Math.abs(per(i, 2, .4)) + .05 * Math.abs(per(i, 5, 1)) + .012 * per(i, 13, 2), sgLin(x, 0, .05, 0, .4, '#a9c9ea', '#cfe4f4')); ridge(x, .27, i => .05 * Math.abs(per(i, 3, 2)) + .03 * Math.abs(per(i, 7, .3)), sgLin(x, 0, .15, 0, .42, '#8fbcdc', '#c2e0ea')); });
+    L.mid = mk(T, .36, x => { ridge(x, .15, i => .045 * per(i, 2, 1) + .02 * per(i, 5, 2), sgLin(x, 0, .05, 0, .36, '#8ccfa4', '#67b588')); const R = sgRng(3); for (let i = 0; i < 46; i++) { const a = .04 + R() * (T - .08), b = .15 - (.045 * per(a, 2, 1) + .02 * per(a, 5, 2)) + R() * .07, r = .012 + R() * .016; x.fillStyle = 'rgba(30,90,80,.18)'; x.beginPath(); x.ellipse(a + r * .4, b + r * .8, r * 1.1, r * .3, 0, 0, TAU); x.fill(); puff(x, a, b, r, ['#93d6a2', '#6dbb8b', '#4f9f7c']); } });
+    L.near = mk(T, .3, x => { ridge(x, .1, i => .035 * per(i, 3, 4) + .015 * per(i, 4, 1), sgLin(x, 0, .05, 0, .3, '#7fcf6a', '#4ba657')); const R = sgRng(8); for (let i = 0; i < 20; i++) { const a = .06 + R() * (T - .12), b = .1 - (.035 * per(a, 3, 4) + .015 * per(a, 4, 1)), r = .022 + R() * .022; puff(x, a, b - r * .2, r, ['#8fdc80', '#52ad62', '#2f8a56']); } });
+    L.ground = mk(T, .2, x => { x.fillStyle = sgLin(x, 0, .02, 0, .2, '#8be05f', '#4fb14b', '#2b7f41'); x.beginPath(); x.moveTo(0, 1); for (let i = 0; i <= T + .01; i += .02) x.lineTo(i, .035 + .006 * per(i, 5, 0)); x.lineTo(T, 1); x.closePath(); x.fill(); const R = sgRng(5); x.lineCap = 'round'; for (let i = 0; i < 300; i++) { const a = R() * T, b = .04 + R() * .015; x.strokeStyle = ['#a6ec74', '#6fca54', '#57b34c'][i % 3]; x.lineWidth = .003; x.beginPath(); x.moveTo(a, b); x.quadraticCurveTo(a + .002, b - .012, a + (R() - .5) * .016, b - .014 - R() * .014); x.stroke(); } for (let i = 0; i < 60; i++) { const a = .02 + R() * (T - .04), b = .06 + R() * .12, r = .004 + b * .025, c = ['#fff', '#ffd84f', '#ff9ac4', '#c4a5ff'][i % 4]; x.fillStyle = c; for (let k = 0; k < 5; k++) { x.beginPath(); x.arc(a + Math.cos(k * 1.257) * r, b + Math.sin(k * 1.257) * r * .8, r * .72, 0, TAU); x.fill(); } x.fillStyle = '#ffb52e'; x.beginPath(); x.arc(a, b, r * .55, 0, TAU); x.fill(); } });
+    // tall leafy trees: narrow, rounded at the top, light on the upper left
+    L.tree = [0, 1, 2].map(k => mk(.3, .85, x => { x.fillStyle = sgLin(x, .13, 0, .17, 0, '#8a5d43', '#553427'); x.fillRect(.135, .2, .03, .65); const R = sgRng(40 + k), c = [['#a0e588', '#4cae66', '#1f7350'], ['#c9ef86', '#79c355', '#37863f'], ['#9be6bd', '#45ad89', '#1c6a63']][k], l = [[.15, .062, .052]]; for (let i = 0; i < 13; i++) { const v = .115 + i * .058, d = i % 2 ? 1 : -1; l.push([.15 + d * (.034 + R() * .012), v, .05 + R() * .012]); if (i % 2) l.push([.15, v, .06]); } clump(x, l, c, .3); }));
+    // a sleepy rain cloud
+    L.cloud = [0, 1].map(k => mk(.44, .3, x => { const ps = k ? [[.1, .18, .062], [.17, .115, .08], [.27, .11, .088], [.345, .175, .065], [.22, .19, .07]] : [[.095, .175, .058], [.155, .12, .072], [.245, .095, .09], [.335, .15, .075], [.22, .19, .07]]; const all = (dx, dy, dr, f) => { x.fillStyle = f; x.beginPath(); for (const [a, b, r] of ps) { x.moveTo(a + dx + r + dr, b + dy); x.arc(a + dx, b + dy, r + dr, 0, TAU); } x.fill(); }; all(0, .006, 0, '#7d8fbf'); all(0, 0, -.002, sgLin(x, 0, .03, 0, .26, '#f4f8ff', '#cfdcf5', '#96a8d6')); all(-.006, -.01, -.022, 'rgba(255,255,255,.45)'); x.strokeStyle = '#4c5a8c'; x.lineWidth = .0065; x.lineCap = 'round'; for (const a of [.185, .255]) { x.beginPath(); x.arc(a, .145, .0155, .25, Math.PI - .25); x.stroke(); } x.beginPath(); x.ellipse(.22, .184, .009, .0075, 0, 0, TAU); x.fillStyle = '#4c5a8c'; x.fill(); x.fillStyle = 'rgba(255,140,170,.5)'; for (const a of [.158, .282]) { x.beginPath(); x.ellipse(a, .172, .0155, .0095, 0, 0, TAU); x.fill(); } }));
+    L.wisp = mk(.5, .15, x => { x.fillStyle = sgLin(x, 0, .01, 0, .125, '#ffffff', 'rgba(255,255,255,.85)', 'rgba(255,255,255,.0)'); x.beginPath(); for (const [a, b, r] of [[.07, .1, .025], [.12, .085, .035], [.19, .065, .05], [.27, .06, .055], [.35, .08, .04], [.41, .1, .028]]) { x.moveTo(a + r, b); x.arc(a, b, r, 0, TAU); } x.rect(.06, .09, .36, .035); x.fill(); });
+    L.feather = mk(.07, .07, x => { sgGlow(x, .035, .035, .035, '255,225,120', .6); x.translate(.035, .035); x.rotate(.7); x.fillStyle = sgLin(x, 0, -.026, 0, .022, '#fffbe0', '#ffd84f', '#f7a928'); x.beginPath(); x.moveTo(0, -.027); x.bezierCurveTo(.014, -.016, .012, .008, 0, .018); x.bezierCurveTo(-.012, .008, -.014, -.016, 0, -.027); x.fill(); x.strokeStyle = '#d98a1c'; x.lineWidth = .002; x.beginPath(); x.moveTo(0, -.02); x.lineTo(0, .027); for (const b of [-.008, 0, .008]) { x.moveTo(0, b + .004); x.lineTo(.007, b - .003); x.moveTo(0, b + .004); x.lineTo(-.007, b - .003); } x.stroke(); });
+    // home: a big old tree with a nest on its branch
+    L.home = mk(1, .95, x => { x.lineCap = 'round'; x.strokeStyle = '#7a503b'; x.lineWidth = .05; x.beginPath(); x.moveTo(.71, .6); x.quadraticCurveTo(.5, .52, .2, .575); x.stroke(); x.lineWidth = .024; x.beginPath(); x.moveTo(.4, .54); x.quadraticCurveTo(.3, .6, .24, .65); x.stroke(); const lg = sgLin(x, .62, 0, .8, 0, '#9a6a4c', '#5c3a2d'); x.fillStyle = lg; x.beginPath(); x.moveTo(.64, .95); x.bezierCurveTo(.69, .7, .68, .5, .66, .3); x.lineTo(.78, .3); x.bezierCurveTo(.78, .5, .78, .72, .86, .95); x.closePath(); x.fill(); const cl = [[.7, .2, .2], [.5, .2, .14], [.87, .26, .13], [.62, .1, .12], [.82, .12, .12], [.9, .4, .08], [.5, .33, .07]]; cl.forEach(([a, b, r], i) => puff(x, a, b, r, ['#a4e58a', '#4fb068', '#237a53'])); [[.22, .655, .04], [.15, .58, .035]].forEach(([a, b, r], i) => puff(x, a, b, r, ['#a4e58a', '#4fb068', '#237a53'])); });
+    L.nest = mk(.32, .13, x => { const R = sgRng(4); x.lineCap = 'round'; x.fillStyle = '#6d4a2c'; x.beginPath(); x.ellipse(.16, .05, .13, .062, 0, 0, Math.PI); x.fill(); for (let i = 0; i < 90; i++) { const a = R() * Math.PI, d = .75 + R() * .3, cx = .16 + Math.cos(a) * .13 * d, cy = .045 + Math.sin(a) * .06 * d; x.strokeStyle = ['#a77845', '#c79a5c', '#80572f', '#dbb473'][i % 4]; x.lineWidth = .0055; x.beginPath(); x.moveTo(cx - .035, cy + (R() - .5) * .022); x.quadraticCurveTo(cx, cy + .01, cx + .035, cy + (R() - .5) * .022); x.stroke(); } });
+    this.L = L;
+  },
+  tile(l, off, y) { const w = WI_T * H, h = l.h * H; let x = -((off * H) % w); if (x > 0) x -= w; for (; x < W; x += w) g.drawImage(l.c, Math.floor(x), y * H, w + 1.5, h); },
+  put(l, x, y, a = 0, k = 1) { g.save(); g.translate(x * H, y * H); if (a) g.rotate(a); g.drawImage(l.c, -l.w * H * k / 2, -l.h * H * k / 2, l.w * H * k, l.h * H * k); g.restore(); },
+  drawScene(t) {
+    if (!this.L) this.build(); const L = this.L, d = this.dist, dusk = clamp(this.phase === 'end' ? 1 : d / this.total() * 1.25 - .25, 0, 1), V = W / H;
+    g.globalAlpha = 1; g.drawImage(L.sky.c, 0, 0, W, H); if (dusk > 0) { g.globalAlpha = dusk; g.drawImage(L.dusk.c, 0, 0, W, H); g.globalAlpha = 1; }
+    const sx = W * .74, sy = H * lerp(.2, .55, dusk); g.fillStyle = sgRad(g, sx, sy, H * .5, 'rgba(255,244,205,.75)', 'rgba(255,232,180,.28)', 'rgba(255,225,170,0)'); g.fillRect(sx - H * .5, sy - H * .5, H, H); g.fillStyle = sgRad(g, sx, sy, H * .06, '#fffef2', '#fff1b5', '#ffdc86'); g.beginPath(); g.arc(sx, sy, H * .055, 0, TAU); g.fill();
+    g.globalAlpha = .8; for (let i = 0; i < 4; i++) { const p = V + .6, x = ((i * p / 4 + .3 - d * .1 - t * .004) % p + p) % p - .3; this.put(L.wisp, x, .16 + (i * .37 % 1) * .24, 0, .7 + (i % 3) * .3); } g.globalAlpha = 1;
+    this.tile(L.far, d * .05, .5); this.tile(L.mid, d * .16, .6); this.tile(L.near, d * .38, .7);
+    if (dusk > 0) { g.globalAlpha = dusk; g.fillStyle = sgLin(g, 0, H * .45, 0, H, 'rgba(255,140,110,.12)', 'rgba(120,50,130,.32)'); g.fillRect(0, H * .45, W, H * .55); g.globalAlpha = 1; }
+    return true;
+  },
+  wingShape(b, near, s) {
+    const side = near ? 1 : 0, [t1, t2] = b.th[side], f = near ? 1 : -1, c = WI_BIRDS[b.i].wing, auto = !b.p, A = [-.02, near ? .02 : -.18], w = auto ? Math.sin(performance.now() / 260) * .25 + b.beat * -1.1 + .25 : 0, dir = a => [-.42 * Math.cos(a), -Math.sin(a) + .42 * Math.cos(a) * f], d1 = dir(auto ? w : t1), d2 = dir(auto ? w * 1.2 : t2), E = [A[0] + d1[0] * 1.05, A[1] + d1[1] * 1.05], C = [E[0] + d2[0] * 1.25, E[1] + d2[1] * 1.25];
+    const at = u => u < .5 ? [lerp(A[0], E[0], u * 2), lerp(A[1], E[1], u * 2)] : [lerp(E[0], C[0], u * 2 - 1), lerp(E[1], C[1], u * 2 - 1)];
+    g.beginPath(); g.moveTo((A[0] + .3) * s, A[1] * s); g.quadraticCurveTo((E[0] + .22) * s, E[1] * s, C[0] * s, C[1] * s);
+    for (let i = 1; i <= 5; i++) { const u = 1 - i / 5, p = at(u), q = at(u + .1), k = .85 - u * .3, k2 = k + .22; g.quadraticCurveTo((q[0] - k2) * s, (q[1] + k2 * .28) * s, (p[0] - k) * s, (p[1] + k * .2) * s); }
+    g.closePath(); g.fillStyle = near ? sgLin(g, A[0] * s, A[1] * s, C[0] * s, C[1] * s, c[0], c[1]) : c[1]; g.fill(); if (near) { g.strokeStyle = 'rgba(255,255,255,.35)'; g.lineWidth = s * .05; g.lineCap = 'round'; for (const u of [.35, .6, .85]) { const p = at(u); g.beginPath(); g.moveTo((p[0] - .1) * s, p[1] * s); g.lineTo((p[0] - .5 + u * .12) * s, (p[1] + .1) * s); g.stroke(); } }
+  },
+  bird(b, x, y, s, t, baby) {
+    const c = WI_BIRDS[b.i]; g.save(); g.translate(x, y); g.rotate(b.tilt + (b.hurt > .5 ? Math.sin(t * 24) * .22 * b.hurt : 0)); const sq = 1 + b.beat * .07 + b.pop * .06; g.scale(sq, 2 - sq); if (b.hurt > 0) g.globalAlpha *= .65 + .35 * Math.cos(t * 22);
+    if (!baby) this.wingShape(b, false, s);
+    g.fillStyle = c.wing[1]; for (const a of [-.28, 0, .28]) { g.save(); g.translate(-.82 * s, .02 * s); g.rotate(a + b.tilt * .4); g.beginPath(); g.ellipse(-.4 * s, 0, .46 * s, .14 * s, 0, 0, TAU); g.fill(); g.restore(); }
+    g.fillStyle = c.crest; for (const [a, b2, r] of [[.28, -.96, -.5], [.1, -.98, -.9]]) { g.beginPath(); g.ellipse(a * s, b2 * s, .1 * s, .24 * s, r, 0, TAU); g.fill(); }
+    g.fillStyle = sgRad(g, .05 * s, -.45 * s, 1.75 * s, ...c.body); g.beginPath(); g.ellipse(0, 0, s, .88 * s, 0, 0, TAU); g.fill();
+    g.fillStyle = c.belly; g.beginPath(); g.ellipse(.24 * s, .36 * s, .58 * s, .46 * s, -.2, 0, TAU); g.fill();
+    g.fillStyle = '#ffb02e'; g.beginPath(); g.moveTo(.84 * s, -.26 * s); g.quadraticCurveTo(1.22 * s, -.2 * s, 1.36 * s, -.02 * s); g.lineTo(.86 * s, .04 * s); g.closePath(); g.fill(); g.fillStyle = '#e88818'; g.beginPath(); g.moveTo(.86 * s, .04 * s); g.lineTo(1.24 * s, .03 * s); g.quadraticCurveTo(1.08 * s, .2 * s, .84 * s, .16 * s); g.closePath(); g.fill();
+    g.fillStyle = '#fff'; g.beginPath(); g.ellipse(.5 * s, -.28 * s, .25 * s, .28 * s, 0, 0, TAU); g.fill(); g.fillStyle = '#23203c'; if (b.hurt > .6 || (t + b.i) % 3.7 < .12) { g.fillRect(.3 * s, -.3 * s, .42 * s, .08 * s); } else { g.beginPath(); g.ellipse(.57 * s, (-.27 + clamp(b.v, -.3, .3) * .25) * s, .14 * s, .17 * s, 0, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(.62 * s, -.35 * s, .055 * s, 0, TAU); g.fill(); }
+    g.fillStyle = 'rgba(255,120,130,.45)'; g.beginPath(); g.ellipse(.42 * s, .08 * s, .15 * s, .09 * s, 0, 0, TAU); g.fill();
+    if (!baby) this.wingShape(b, true, s); g.restore(); g.globalAlpha = 1;
+  },
+  draw(t) {
+    const L = this.L; if (!L || !this.birds) return; const d = this.dist, bx = this.bx(), V = W / H, B = this.birds, s = H * .046, dt = Math.min(.05, t - (this.lt || t)); this.lt = t; const edge = 'rgba(30,50,110,.75)', fly = this.phase === 'fly', sc = x => x - d + bx;
+    // things in the sky
+    for (const o of this.obs) { const x = sc(o.x), w = Math.sin(t * 30) * .006 * o.shake; if (x < -.4 || x > V + .4) continue; if (o.k === 'tree') { const l = L.tree[o.s]; g.drawImage(l.c, (x - .15 + w) * H, o.y * H, l.w * H, l.h * H); } else { const l = L.cloud[o.s], bob = Math.sin(t * .9 + o.ph) * .006; g.drawImage(l.c, (x - .22 + w) * H, (o.y - .255 + bob) * H, l.w * H, l.h * H); } }
+    const hx = bx + this.total() - d, nest = .555; if (hx < V + .6) g.drawImage(L.home.c, (hx - .26) * H, (nest - .5) * H, L.home.w * H, L.home.h * H);
+    this.tile(L.ground, d, WI_GROUND - .03);
+    if (this.phase !== 'ready') for (const f of this.feathers) { const x = sc(f.x); if (x < -.1 || x > V + .1) continue; const gone = B.every(b => f.got[b.i]), one = !gone && f.got.some(Boolean); if (gone) continue; g.globalAlpha = one ? .45 : 1; this.put(L.feather, x, f.y + Math.sin(t * 2.6 + f.ph) * .006, Math.sin(t * 2 + f.ph) * .2); } g.globalAlpha = 1;
+    this.loose = (this.loose || []).filter(f => (f.l -= dt) > 0); for (const f of this.loose) { f.vy += dt * .45; f.vy = Math.min(f.vy, .16); f.x += f.vx * dt; f.y += f.vy * dt; g.globalAlpha = Math.min(1, f.l * 2); this.put(L.feather, f.x, f.y, f.a + Math.sin(t * 5 + f.a) * .7); } g.globalAlpha = 1;
+    // before take-off the players see themselves in their bird's colour
+    if (this.phase === 'ready') for (const b of B) if (b.p) this.figure(b.p, WI_BIRDS[b.i].hue);
+    const end = this.phase === 'end'; if (hx < V + .6) { if (end) for (const i of [0, 1]) { const up = clamp((this.pt - .7 - i * .25) * 2.5, 0, 1), k = { i: 0, tilt: Math.sin(t * 5 + i) * .12, hurt: 0, beat: 0, pop: 0, v: -.1, th: [[0, 0], [0, 0]] }; if (up > 0) { g.save(); g.globalAlpha = 1; this.chick((hx + (i ? 1 : -1) * (B.length > 1 ? .118 : .09)) * H, (nest - .012 - .03 * smEase(up) - Math.abs(Math.sin(t * 5 + i * 1.3)) * .008) * H, s * .52, k.tilt, t); g.restore(); } } }
+    for (const b of [...B].reverse()) { const x = end ? lerp(b.x, hx + (B.length > 1 ? (b.i ? .05 : -.05) : 0), smEase(clamp(this.pt * 2, 0, 1))) : b.x; if (!b.here && this.phase !== 'end') g.globalAlpha = .55; this.bird(b, x * H, (end ? b.y + .005 : b.y) * H, s, t); g.globalAlpha = 1; }
+    if (hx < V + .6) this.put(L.nest, hx, nest + .03);
+    for (const b of B) if (this.phase === 'ready') { const X = b.x * H, Y = b.y * H; g.lineWidth = H * .008; g.lineCap = 'round'; g.strokeStyle = 'rgba(255,255,255,.35)'; g.beginPath(); g.arc(X, Y, H * .115, 0, TAU); g.stroke(); if (b.ready > 0) { g.strokeStyle = '#ffe066'; g.beginPath(); g.arc(X, Y, H * .115, -Math.PI / 2, -Math.PI / 2 + TAU * b.ready); g.stroke(); } }
+    // words and score
+    const top = W < 700 ? .14 : .155, cx = W / 2;
+    if (this.phase === 'ready') {
+      const miss = B.filter(b => !b.here), tap = !camOK && this.pt > 1.5; text(tap ? 'Tap to fly!' : 'Arms out like wings!', cx, H * (W < 700 ? .2 : .17), Math.min(H * .085, W * .075), { edge, weight: 700 });
+      text(tap ? (B.length > 1 ? 'Left side taps for red, right side for purple' : 'Each tap is one flap') : miss.length === 2 || (miss.length && B.length === 1) ? 'Stand back so the camera sees both arms' : miss.length ? `${WI_BIRDS[miss[0].i].name} bird is waiting for a second player` : 'Hold them there to take off', cx, H * (W < 700 ? .26 : .25), Math.min(H * .036, W * .042), { edge, weight: 600 });
+    } else if (fly) {
+      const two = B.length > 1, race = this.mode === 'race'; (race ? B : [0]).forEach((b, i) => { const X = cx + (race ? (i ? .13 : -.13) * H : 0), n = race ? b.n : B.reduce((a, q) => a + q.n, 0), pop = race ? b.pop : Math.max(...B.map(q => q.pop)); this.put(L.feather, X / H - .035, top, 0, 1.05 + pop * .2); text(String(n), X + H * .03, H * top, H * .062 * (1 + pop * .12), { align: 'left', edge, weight: 700, color: race ? `hsl(${WI_BIRDS[i].hue},100%,88%)` : '#fff' }); });
+      const bw = Math.min(W * .34, H * .6), y = H * (top + .055), u = clamp(d / this.total(), 0, 1); g.lineCap = 'round'; g.lineWidth = H * .009; g.strokeStyle = 'rgba(30,50,110,.35)'; g.beginPath(); g.moveTo(cx - bw / 2, y); g.lineTo(cx + bw / 2, y); g.stroke(); g.strokeStyle = '#ffe066'; g.beginPath(); g.moveTo(cx - bw / 2, y); g.lineTo(cx - bw / 2 + bw * u, y); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(cx - bw / 2 + bw * u, y, H * .011, 0, TAU); g.fill();
+      const touch = B.some(b => b.touchT > 0 && !b.p), tip = B.some(b => b.low > 1.2) ? (touch ? 'Tap to fly up!' : 'Flap! Push both arms down!') : this.el < 3.8 ? (touch ? 'Tap to flap' : 'Flap to go up') : this.el < 7.6 ? (touch ? 'Hold to glide' : 'Arms out to glide') : ''; if (tip) text(tip, cx, H * .31, Math.min(H * .06, W * .06), { edge, weight: 700, alpha: B.some(b => b.low > 1.2) ? .8 + .2 * Math.sin(t * 6) : Math.min(1, (this.el % 3.8) * 3, (3.8 - this.el % 3.8) * 3) });
+    } else {
+      const a = clamp(this.pt * 2 - .6, 0, 1), y = W < 700 ? .2 : .17; text(this.result(), cx, H * y, Math.min(H * .11, W * .09) * (.85 + .15 * smEase(a)), { edge, weight: 700, alpha: a, color: '#fff3b8' });
+      const fl = B.map(b => b.flaps), sub = this.mode === 'race' ? `Red ${B[0].n}   Purple ${B[1].n}` : `${fl.reduce((p, q) => p + q, 0)} flaps${this.newBest ? '   New best!' : ''}`; text(sub, cx, H * (y + .085), Math.min(H * .045, W * .05), { edge, weight: 600, alpha: a });
+      if (this.pt > 5) text('Arms out to fly again', cx, H * .93, Math.min(H * .036, W * .045), { edge, weight: 600, alpha: Math.min(1, this.pt - 5) * (.8 + .2 * Math.sin(t * 3)) });
+    }
+  },
+  /* the player's own outline: solid, because a glow disappears against a bright sky */
+  figure(p, hue) {
+    const P = p.pts, w = p.sc * .26, path = () => { g.beginPath(); for (const [a, b] of [[15, 13], [13, 11], [11, 12], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]]) if (P[a].v > .4 && P[b].v > .4) { g.moveTo(P[a].x, P[a].y); g.lineTo(P[b].x, P[b].y); } };
+    g.lineCap = g.lineJoin = 'round'; for (const [lw, c] of [[w * 1.5, 'rgba(255,255,255,.75)'], [w, `hsl(${hue},85%,66%)`]]) { path(); g.strokeStyle = c; g.lineWidth = lw; g.stroke(); if (P[0].v > .4) { g.fillStyle = c; g.beginPath(); g.arc(P[0].x, P[0].y, p.sc * .5 + (lw - w) / 2, 0, TAU); g.fill(); } }
+    g.fillStyle = '#fff'; for (const h of p.hands) { g.beginPath(); g.arc(h.x, h.y, w * .8, 0, TAU); g.fill(); }
+  },
+  chick(x, y, s, a, t) { g.translate(x, y); g.rotate(a); g.fillStyle = sgRad(g, -.2 * s, -.4 * s, 1.8 * s, '#fff3a8', '#ffd84f', '#eda62a'); g.beginPath(); g.arc(0, 0, s, 0, TAU); g.fill(); g.strokeStyle = '#eda62a'; g.lineWidth = s * .12; g.lineCap = 'round'; g.beginPath(); g.moveTo(0, -s); g.lineTo(-.12 * s, -1.35 * s); g.moveTo(0, -s); g.lineTo(.14 * s, -1.32 * s); g.stroke(); g.fillStyle = '#2a2340'; for (const k of [-.35, .35]) { g.beginPath(); g.arc(k * s, -.15 * s, .12 * s, 0, TAU); g.fill(); } const o = .12 + .1 * Math.abs(Math.sin(t * 8)); g.fillStyle = '#ff9430'; g.beginPath(); g.moveTo(-.2 * s, .12 * s); g.lineTo(.2 * s, .12 * s); g.lineTo(0, (.2 + o) * s); g.closePath(); g.fill(); }
+};
+
 /* =========================================================
    APP SHELL
    ========================================================= */
 const CARDS = [
+  { id: 'wing', cat: 'move', name: 'Wing It', desc: 'Flap your arms to fly. Glide through the trees, catch golden feathers and land in the nest.', art: artWing, tag: 'New' },
   { id: 'globe', cat: 'tools', name: 'Snow Globe', desc: 'Shake it up together, then freeze and watch a tiny world appear with you inside. Good for settling down.', art: artGlobe, tag: 'New' },
   { id: 'letters', cat: 'learn', name: 'Body Letters', desc: 'Make letters with your whole body and spell words together.', art: artLetters, tag: 'New' },
   { id: 'reach', cat: 'move', name: 'Reach & Balance', desc: 'Catch stars high, wide and across your body. Then balance on one foot.', art: artReach, tag: 'New' },
@@ -8110,6 +8323,16 @@ const CARDS = [
   { id: 'freeze', cat: 'move', name: 'Freeze Dance', desc: 'Dance to the music. Freeze when it stops.', art: artFreeze },
   { id: 'power', cat: 'tools', name: 'Power Up Timer', desc: 'The clock only counts down while you move.', art: artPower }
 ];
+function artWing() {
+  // a round red bird flying past a tree and a sleepy cloud, with a trail of golden feathers
+  const f = (x, y, r) => `<g transform="translate(${x} ${y}) rotate(${r})"><path d="M0 -10 C6 -5 5 4 0 8 C-5 4 -6 -5 0 -10z" fill="#ffd84f"/><path d="M0 -6 V12" stroke="#d98a1c" stroke-width="1.4"/></g>`;
+  return `<svg viewBox="0 0 300 188" preserveAspectRatio="xMidYMid slice"><defs><linearGradient id="wgs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3f7fd8"/><stop offset=".7" stop-color="#8ccdf5"/><stop offset="1" stop-color="#ffe9c4"/></linearGradient><radialGradient id="wgb" cx=".5" cy=".25" r=".9"><stop offset="0" stop-color="#ff9a7d"/><stop offset=".55" stop-color="#f4533f"/><stop offset="1" stop-color="#b92a35"/></radialGradient></defs>
+  <rect width="300" height="188" fill="url(#wgs)"/><path d="M0 150 Q75 120 150 146 T300 138 V188 H0z" fill="#67b588"/><path d="M0 166 Q90 148 180 164 T300 158 V188 H0z" fill="#4fb14b"/>
+  <g fill="#2f9460"><rect x="246" y="104" width="34" height="84" rx="17"/><circle cx="250" cy="118" r="13"/><circle cx="276" cy="126" r="14"/><circle cx="248" cy="148" r="14"/></g><circle cx="258" cy="112" r="9" fill="#5cbf6e"/><circle cx="262" cy="136" r="8" fill="#5cbf6e"/>
+  <g transform="translate(-6 22)"><g fill="#e4ecfb"><circle cx="222" cy="36" r="17"/><circle cx="244" cy="28" r="21"/><circle cx="266" cy="38" r="16"/><rect x="208" y="36" width="72" height="17" rx="8.5"/></g><path d="M232 37 q4 4 8 0 M248 37 q4 4 8 0" stroke="#4c5a8c" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>
+  ${f(168, 92, 40)}${f(194, 84, 40)}${f(220, 82, 40)}
+  <g transform="translate(106 100) rotate(-10)"><path d="M-6 -14 Q-20 -48 -44 -66 Q-50 -44 -56 -40 Q-50 -32 -54 -26 Q-44 -20 -46 -12 Q-34 -8 -20 -4z" fill="#b92a35"/><path d="M-26 0 L-56 -8 L-50 2 L-56 12z" fill="#c8303a"/><ellipse rx="31" ry="27" fill="url(#wgb)"/><ellipse cx="8" cy="11" rx="18" ry="14" fill="#ffe9d2"/><path d="M26 -8 Q40 -6 43 0 L26 5z" fill="#ffb02e"/><circle cx="15" cy="-8" r="8" fill="#fff"/><circle cx="17" cy="-8" r="4.6" fill="#23203c"/><path d="M4 0 Q-4 -40 -24 -66 Q-34 -46 -40 -40 Q-32 -32 -36 -26 Q-26 -20 -28 -10 Q-16 -2 -6 4z" fill="#ff7a62"/></g></svg>`;
+}
 function artGlobe() {
   // a snow globe on a wooden base: a cabin with lit windows, a fir and falling snow
   const snow = [[112, 46], [134, 30], [160, 40], [186, 58], [120, 74], [150, 62], [178, 88], [104, 92], [196, 78], [142, 88], [168, 22], [128, 58]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i % 3 ? 2 : 3}"/>`).join('');
@@ -8349,7 +8572,7 @@ grid.innerHTML = CARDS.map(c => `<button class="card${c.tag === 'Christmas' ? ' 
   <span class="go"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span></button>`).join('');
 // categories: buttons over the cards. The choice stays while you go in and out of activities
 const CATS = [['all', 'All'], ['learn', 'Learn'], ['move', 'Move'], ['create', 'Create'], ['fun', 'Just for fun'], ['tools', 'Class tools'], ['touch', 'No camera needed']];
-const TOUCH_OK = ['globe', 'line', 'pop', 'bubbles', 'strings', 'band', 'paint', 'magic', 'snowball', 'balloons', 'freeze'];   // each one checked with the camera off
+const TOUCH_OK = ['wing', 'globe', 'line', 'pop', 'bubbles', 'strings', 'band', 'paint', 'magic', 'snowball', 'balloons', 'freeze'];   // each one checked with the camera off
 function showCat(c) {
   for (const b of $('#cats').children) { const on = b.dataset.cat === c; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   for (const el of grid.children) el.hidden = c !== 'all' && (c === 'touch' ? !TOUCH_OK.includes(el.dataset.id) : CARDS.find(x => x.id === el.dataset.id).cat !== c);
@@ -8384,7 +8607,12 @@ function close() {
   history.replaceState(null, '', location.pathname + location.search);
 }
 $('#close').onclick = close;
-$('#hub').addEventListener('scroll', () => $('#hub').classList.toggle('down', $('#hub').scrollTop > 12), { passive: true });
+let hubY = 0;
+$('#hub').addEventListener('scroll', () => {
+  const h = $('#hub'), y = clamp(h.scrollTop, 0, h.scrollHeight - h.clientHeight); h.classList.toggle('down', y > 12);
+  if (y < 80) h.classList.remove('away'); else if (Math.abs(y - hubY) < 8) return; else h.classList.toggle('away', y > hubY);
+  hubY = y;
+}, { passive: true });
 $('#hub .bar').addEventListener('wheel', e => { if (e.ctrlKey) return; e.preventDefault(); $('#hub').scrollTop += e.deltaY * (e.deltaMode ? 30 : 1); }, { passive: false });   // the fixed bar doesn't reliably scroll the page by itself
 myClass.badge();
 $('#hubClass').onclick = () => { ac(); openClass(); };
