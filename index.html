@@ -8349,10 +8349,242 @@ EXP.wing = {
   }
 };
 
+/* ---------- Chop Chop: slice the vegetables into the soup ----------
+   Food floats up near the players' arms. A quick swing of a hand slices it and the halves tumble into the pot.
+   The card shows what the soup needs. Silly things land in the soup too, and the hungry bear finds them. No way to lose. */
+const CH_SPEED = { easy: { g: .34, every: 1.45, max: 3, n: 8, R: .066, silly: .13 }, medium: { g: .5, every: 1.05, max: 4, n: 10, R: .06, silly: .16 }, fast: { g: .74, every: .8, max: 5, n: 12, R: .055, silly: .2 } };
+const CH_POTS = [{ name: 'Red', c: ['#ff8a76', '#e5402f', '#8f1c22'] }, { name: 'Purple', c: ['#b99bff', '#7a4be0', '#42248f'] }];
+/* every food: names, half length and half width, soup colour, cut face (rim, flesh, seeds) and the picture */
+const CH_FOOD = {
+  tomato: { n: ['tomato', 'tomatoes'], a: 1, b: .92, soup: [232, 72, 48], face: ['#d92f25', '#ff8a6b', '#ffd98a'], d(x) { chBall(x, 1, .92, '#ff8d78', '#ec3b2e', '#a5161c'); x.fillStyle = '#3f9a3d'; for (let i = 0; i < 6; i++) { x.save(); x.translate(0, -.72); x.rotate(i * TAU / 6 + .3); x.beginPath(); x.ellipse(.22, 0, .25, .085, 0, 0, TAU); x.fill(); x.restore(); } x.strokeStyle = '#2f7a30'; x.lineWidth = .11; x.lineCap = 'round'; x.beginPath(); x.moveTo(0, -.74); x.lineTo(.07, -1); x.stroke(); } },
+  carrot: { n: ['carrot', 'carrots'], a: 1.35, b: .52, soup: [246, 140, 42], face: ['#ee7a1c', '#ffb057', '#ffd08a'], d(x) { x.strokeStyle = '#4caf46'; x.lineWidth = .13; x.lineCap = 'round'; for (const k of [-.32, 0, .32]) { x.beginPath(); x.moveTo(-.95, 0); x.quadraticCurveTo(-1.3, k * .7, -1.62, k * 1.5); x.stroke(); } x.fillStyle = sgLin(x, 0, -.5, 0, .5, '#ffb25e', '#f78324', '#cf5a10'); x.beginPath(); x.moveTo(-.98, -.36); x.bezierCurveTo(-.5, -.66, .6, -.34, 1.36, 0); x.bezierCurveTo(.6, .34, -.5, .66, -.98, .36); x.quadraticCurveTo(-1.14, 0, -.98, -.36); x.fill(); x.strokeStyle = 'rgba(175,70,10,.5)'; x.lineWidth = .05; for (const [a, b] of [[-.6, .26], [-.15, -.28], [.3, .16], [.7, -.12]]) { x.beginPath(); x.moveTo(a, b); x.lineTo(a + .05, b * .25); x.stroke(); } } },
+  mushroom: { n: ['mushroom', 'mushrooms'], a: 1, b: .95, soup: [196, 150, 112], face: ['#b98863', '#f6e8d4', '#d9bf9f'], d(x) { x.fillStyle = sgLin(x, -.4, 0, .4, 0, '#fffaf0', '#e2ccb0'); x.beginPath(); x.moveTo(-.34, -.05); x.bezierCurveTo(-.28, .4, -.5, .9, 0, .92); x.bezierCurveTo(.5, .9, .28, .4, .34, -.05); x.fill(); x.fillStyle = sgRad(x, -.3, -.6, 1.6, '#e9b58a', '#c07d50', '#85502f'); x.beginPath(); x.moveTo(-1, .1); x.bezierCurveTo(-1, -1.25, 1, -1.25, 1, .1); x.quadraticCurveTo(0, .36, -1, .1); x.fill(); x.fillStyle = 'rgba(255,240,220,.75)'; for (const [a, b, r] of [[-.45, -.4, .14], [.1, -.66, .12], [.48, -.28, .15]]) { x.beginPath(); x.ellipse(a, b, r, r * .75, 0, 0, TAU); x.fill(); } } },
+  corn: { n: ['corn', 'corn'], a: 1.25, b: .55, soup: [250, 206, 70], face: ['#e8b21e', '#fff0a8', '#e8c75a'], d(x) { x.fillStyle = sgLin(x, 0, -.5, 0, .5, '#ffe873', '#fbc82c', '#d9950f'); x.beginPath(); x.ellipse(.12, 0, 1.12, .5, 0, 0, TAU); x.fill(); x.save(); x.clip(); x.fillStyle = 'rgba(190,120,0,.28)'; for (let i = -6; i < 8; i++) for (let k = -2; k < 3; k++) { x.beginPath(); x.arc(i * .19 + (k % 2 ? .09 : 0), k * .21 + .1, .035, 0, TAU); x.fill(); } x.restore(); x.fillStyle = sgLin(x, 0, -.6, 0, .6, '#8ed564', '#3f9a3d'); for (const k of [-1, 1]) { x.beginPath(); x.moveTo(-1.32, 0); x.quadraticCurveTo(-.7, k * .95, .25, k * .42); x.quadraticCurveTo(-.4, k * .3, -1.32, 0); x.fill(); } } },
+  broccoli: { n: ['broccoli', 'broccoli'], a: 1, b: 1, soup: [112, 186, 84], face: ['#3f9a3d', '#d3efac', '#8fcb62'], d(x) { x.fillStyle = sgLin(x, -.3, 0, .3, 0, '#c3e88d', '#86bf57'); x.beginPath(); x.moveTo(-.24, 0); x.quadraticCurveTo(-.2, .5, -.3, .9); x.quadraticCurveTo(0, 1.02, .3, .9); x.quadraticCurveTo(.2, .5, .24, 0); x.fill(); const l = [[-.55, -.1, .42], [.55, -.1, .42], [0, -.02, .45], [-.32, -.5, .42], [.34, -.5, .42], [0, -.68, .36]]; for (const [c, k, o] of [['#2c7a36', 1, 0], ['#45a047', .84, -.07], ['#86cf62', .4, -.17]]) { x.fillStyle = c; for (const [a, b, r] of l) { x.beginPath(); x.arc(a + o, b + o, r * k, 0, TAU); x.fill(); } } } },
+  potato: { n: ['potato', 'potatoes'], a: 1.12, b: .8, soup: [226, 190, 124], face: ['#a97843', '#fff0c2', '#ecd598'], d(x) { x.save(); x.rotate(-.15); chBall(x, 1.12, .78, '#e6bd86', '#bf8a50', '#80552b'); x.restore(); x.strokeStyle = 'rgba(90,55,20,.55)'; x.lineWidth = .06; x.lineCap = 'round'; for (const [a, b] of [[-.5, -.2], [.1, .25], [.55, -.18], [-.25, .42]]) { x.beginPath(); x.arc(a, b, .1, .3, 2.4); x.stroke(); } } },
+  onion: { n: ['onion', 'onions'], a: .96, b: .96, soup: [214, 130, 190], face: ['#a13a86', '#fbe6f4', '#d48cc2'], d(x) { x.fillStyle = sgRad(x, -.3, -.25, 1.6, '#f0a6dc', '#b5489a', '#6f1f5e'); x.beginPath(); x.moveTo(0, -1.12); x.bezierCurveTo(.16, -.75, .98, -.6, .96, .12); x.bezierCurveTo(.92, .75, .4, .92, 0, .95); x.bezierCurveTo(-.4, .92, -.92, .75, -.96, .12); x.bezierCurveTo(-.98, -.6, -.16, -.75, 0, -1.12); x.fill(); x.strokeStyle = 'rgba(255,225,245,.4)'; x.lineWidth = .05; for (const k of [-.55, -.2, .2, .55]) { x.beginPath(); x.moveTo(k * .15, -.85); x.quadraticCurveTo(k * 1.75, .05, k * .2, .88); x.stroke(); } x.strokeStyle = '#d9c9a0'; x.beginPath(); for (const k of [-.14, 0, .14]) { x.moveTo(k * .6, .92); x.lineTo(k, 1.1); } x.stroke(); } },
+  pepper: { n: ['pepper', 'peppers'], a: .95, b: .98, soup: [250, 190, 50], face: ['#e89a12', '#ffe28a', '#fff6d8'], d(x) { for (const [a, w, c] of [[-.42, .55, ['#ffd45c', '#f2a516', '#b86d08']], [.42, .55, ['#ffc843', '#e8960f', '#a96205']], [0, .52, ['#ffe07a', '#f8b422', '#c97a0a']]]) { x.fillStyle = sgRad(x, a - .15, -.35, 1.4, ...c); x.beginPath(); x.ellipse(a, .1, w, .86, 0, 0, TAU); x.fill(); } x.strokeStyle = '#3f8f3a'; x.lineWidth = .18; x.lineCap = 'round'; x.beginPath(); x.moveTo(0, -.66); x.quadraticCurveTo(.02, -.95, .2, -1.06); x.stroke(); x.fillStyle = '#4faa48'; x.beginPath(); x.ellipse(0, -.68, .36, .13, 0, 0, TAU); x.fill(); } }
+};
+const CH_SILLY = {
+  boot: { n: 'boot', soup: [128, 104, 84], d(x) { x.fillStyle = '#3a2a25'; x.beginPath(); x.roundRect(-.72, .66, 1.75, .26, .1); x.fill(); x.fillStyle = sgLin(x, -.6, -.9, .9, .8, '#b97b4e', '#8a5130', '#5d331d'); x.beginPath(); x.moveTo(-.62, -.95); x.lineTo(.2, -.95); x.lineTo(.22, -.02); x.bezierCurveTo(.7, .02, 1.02, .25, 1, .7); x.lineTo(-.68, .7); x.closePath(); x.fill(); x.fillStyle = '#e7c9a2'; x.beginPath(); x.roundRect(-.7, -1.06, .98, .24, .1); x.fill(); x.strokeStyle = '#ffe9c4'; x.lineWidth = .08; x.lineCap = 'round'; for (const y of [-.55, -.3, -.05]) { x.beginPath(); x.moveTo(-.12, y); x.lineTo(.22, y + .06); x.stroke(); } } },
+  duck: { n: 'rubber duck', soup: [244, 224, 110], d(x) { x.fillStyle = sgRad(x, -.2, 0, 1.5, '#fff3a0', '#ffd633', '#e09a12'); x.beginPath(); x.moveTo(-1.08, -.1); x.quadraticCurveTo(-.8, .95, .1, .92); x.quadraticCurveTo(.95, .9, .8, .1); x.quadraticCurveTo(.2, -.12, -.45, .12); x.quadraticCurveTo(-.85, .12, -1.08, -.1); x.fill(); x.beginPath(); x.arc(.34, -.42, .54, 0, TAU); x.fill(); x.fillStyle = '#ff8c2e'; x.beginPath(); x.moveTo(.8, -.52); x.quadraticCurveTo(1.32, -.5, 1.28, -.32); x.quadraticCurveTo(1.05, -.16, .78, -.24); x.closePath(); x.fill(); x.fillStyle = '#2a2340'; x.beginPath(); x.arc(.52, -.54, .09, 0, TAU); x.fill(); x.strokeStyle = 'rgba(200,120,10,.6)'; x.lineWidth = .07; x.beginPath(); x.arc(-.2, .34, .36, .1, 2.3); x.stroke(); } },
+  sock: { n: 'stinky sock', soup: [150, 170, 130], d(x) { const p = () => { x.beginPath(); x.moveTo(-.5, -1); x.lineTo(.22, -1); x.lineTo(.24, 0); x.bezierCurveTo(.5, .2, 1, .3, 1, .64); x.bezierCurveTo(1, 1.02, .55, .98, .2, .92); x.bezierCurveTo(-.3, .84, -.56, .5, -.52, .1); x.closePath(); }; p(); x.fillStyle = '#f2f4ff'; x.fill(); x.save(); x.clip(); for (const [y, c] of [[-.72, '#54b8ff'], [-.4, '#ff6f9c'], [-.08, '#54b8ff']]) { x.fillStyle = c; x.fillRect(-1, y, 2, .16); } x.fillStyle = '#ff6f9c'; x.beginPath(); x.arc(1, .66, .4, 0, TAU); x.arc(-.5, .6, .34, 0, TAU); x.fill(); x.restore(); x.strokeStyle = '#9bd66a'; x.lineWidth = .08; x.lineCap = 'round'; for (const k of [.5, .78]) { x.beginPath(); x.moveTo(k, .05); x.bezierCurveTo(k + .16, -.12, k - .14, -.26, k + .04, -.46); x.stroke(); } } }
+};
+function chBall(x, a, b, ...c) { x.fillStyle = sgRad(x, -.32 * a, -.4 * b, 1.7 * a, ...c); x.beginPath(); x.ellipse(0, 0, a, b, 0, 0, TAU); x.fill(); x.fillStyle = 'rgba(255,255,255,.45)'; x.beginPath(); x.ellipse(-.42 * a, -.48 * b, .2 * a, .12 * b, -.5, 0, TAU); x.fill(); }
+EXP.chop = {
+  title: 'Chop Chop', speed: CH_SPEED[store.get('ch_speed', 'easy')] ? store.get('ch_speed', 'easy') : 'easy', mode: store.get('ch_mode', 'one'), music: store.get('ch_music', 'on'),
+  start() { this.S = null; this.kit = null; this.newGame(); this.controls(); },
+  stop() { Music.stop(); this.S = this.kit = null; },
+  resize() { this.S = this.kit = null; },
+  controls() {
+    setControls([
+      { label: 'Cooking', opts: [['one', 'One pot'], ['race', 'Race, 2 pots']], val: this.mode, set: v => { this.mode = v; store.set('ch_mode', v); this.newGame(); } },
+      { label: 'Speed', opts: [['easy', 'Easy'], ['medium', 'Medium'], ['fast', 'Fast']], val: this.speed, set: v => { this.speed = v; store.set('ch_speed', v); this.newGame(); } },
+      { label: 'Music', opts: [['on', 'On'], ['off', 'Off']], val: this.music, set: v => { this.music = v; store.set('ch_music', v); Music.stop(); if (v === 'on' && this.phase === 'cook') Music.start('pop'); } },
+      { button: 'New soup', on: () => { this.newGame(); sfx.whoosh(); } }
+    ]);
+  },
+  newGame() {
+    Music.stop(); const C = CH_SPEED[this.speed], ks = shuffle(Object.keys(CH_FOOD)).slice(0, 3), race = this.mode === 'race', a = Math.ceil(C.n / 3) + 1, b = Math.floor((C.n - a) / 2) + (Math.random() < .5 ? 1 : 0), cnt = [a, b, C.n - a - b];
+    const list = ks.flatMap((k, i) => Array(cnt[i]).fill(k));
+    this.pots = Array.from({ length: race ? 2 : 1 }, (_, i) => ({ i, slots: list.map(k => ({ k, res: false, t: 0 })), silly: [], extra: 0, cuts: 0, col: [236, 214, 168], bits: [], rip: [], go: false, done: 0, jig: 0, since: 0 }));
+    this.items = []; this.halves = []; this.bub = []; this.trails = this.trails || new Map(); this.phase = 'ready'; this.pt = 0; this.next = .4; this.said = 0; this.last = ''; this.win = null; this.did = {}; this.touchT = 0;
+    this.prompts('tomato');
+  },
+  /* food that hangs in the air until it is sliced: starts a soup, or the next one */
+  prompts(k) { for (const p of this.pots) this.items.push({ k, pot: p.i, hang: true, x: this.lane(p.i), y: H * .49, vx: 0, vy: 0, rot: 0, vr: 0, age: 0, R: H * .085 }); },
+  lane(i) { return this.pots.length < 2 ? W / 2 : W * (i ? .74 : .26); },
+  size() { const two = this.pots.length > 1, w = Math.min(H * (two ? .17 : .215), W * (two ? .2 : .3)); return { w, rim: H * .8 - w * .28, h: w * .78, e: w * .2 }; },
+  players() { return people.filter(p => !p.touch && !p.lost && p.pts); },
+  /* ---- fast hands: every new camera picture adds a point, and the line between two points is what cuts ---- */
+  blades(dt, t) {
+    const out = [], seen = new Set();
+    for (const p of people) {
+      if (p.lost) continue; const list = [];
+      if (p.touch) for (const h of p.hands) list.push([h.key, h.x, h.y]);
+      else if (p.pts) { const P = p.seen || p.pts; for (const [w, ix, s] of [[15, 19, 0], [16, 20, 1]]) { const A = P[w], B = P[ix]; if (A.v < Math.min(.3, sens().hand)) continue; list.push([p.id + ':' + s, A.x + (B.x - A.x) * .7, A.y + (B.y - A.y) * .7]); } }
+      for (const [key, x, y] of list) {
+        seen.add(key); let q = this.trails.get(key), fresh = false; if (!q) { this.trails.set(key, q = { pts: [], raw: null, hue: p.hue, sp: 0, n: 0, last: 0 }); fresh = true; } q.at = t; q.hue = p.hue; q.sc = p.sc;
+        if (!p.touch && q.raw === p.raw) continue; q.raw = p.raw;   // no new picture yet
+        const a = q.pts[q.pts.length - 1]; q.pts.push({ x, y, t }); while (q.pts.length > 14) q.pts.shift();
+        if (fresh && p.touch) { out.push({ q, x0: x, y0: y, x1: x, y1: y, ang: -.6, tap: true, r: H * .03 }); continue; }
+        if (!a || t - a.t > .45) continue;   // a hand that blurs out for a moment mid-swing still joins up
+        const ref = q.pts.find(e => t - e.t <= .2) || a, r2 = ref.t < t ? ref : a, span = Math.max(.03, t - r2.t), far = Math.hypot(x - r2.x, y - r2.y); q.sp = far / span / p.sc;
+        const d = Math.hypot(x - a.x, y - a.y); if (q.sp > 2.5 && far > p.sc * .32 && d > p.sc * .06) { if (t - q.last > .3) q.n = 0; q.last = t; out.push({ q, x0: a.x, y0: a.y, x1: x, y1: y, ang: Math.atan2(y - a.y, x - a.x), r: p.touch ? H * .02 : p.sc * .3 }); }
+      }
+    }
+    for (const [k, q] of this.trails) if (t - q.at > .5) this.trails.delete(k);
+    return out;
+  },
+  cut(b, t) {
+    for (const o of this.items) {
+      if (o.cut || o.age < (o.hang ? .5 : .12) || (o.hang && this.phase === 'end' && this.pt < this.over())) continue;
+      const ex = b.x1 - b.x0, ey = b.y1 - b.y0, L = ex * ex + ey * ey, u = L ? clamp(((o.x - b.x0) * ex + (o.y - b.y0) * ey) / L, 0, 1) : 0; if (Math.hypot(o.x - b.x0 - ex * u, o.y - b.y0 - ey * u) > o.R * 1.05 + b.r) continue;
+      o.cut = true; this.slice(o, b, t);
+    }
+    this.items = this.items.filter(o => !o.cut);
+  },
+  slice(o, b, t) {
+    const p = this.pots[o.pot], z = this.size(), silly = CH_SILLY[o.k], tx = this.lane(o.pot), f = silly || CH_FOOD[o.k], into = !o.hang;
+    if (o.hang) { p.go = true; } else { p.cuts++; b.q.n++; if (b.q.n === 2) { floatText('Double chop!', o.x, o.y - o.R * 1.4, 48, H * .045); sfx.gold(); } else if (b.q.n === 3) floatText('Triple chop!', o.x, o.y - o.R * 1.4, 48, H * .055); }
+    noise(.09, { vol: .1, type: 'bandpass', freq: 5200, to: 1800, q: .8 });
+    let slot = null; if (into && !silly) { slot = p.slots.find(s => s.k === o.k && !s.res); if (slot) slot.res = true; else p.extra++; }
+    const G = H * 1.5, T = rand(1, 1.15), fly = (side, whole) => { const T2 = T + (side > 0 ? .1 : 0), gx = tx + rand(-.45, .45) * z.w, gy = z.rim; this.halves.push({ k: o.k, R: o.R, rot: o.rot, ang: b.ang, side, whole, x: o.x, y: o.y, vx: (gx - o.x) / T2, vy: (gy - o.y - .5 * G * T2 * T2) / T2, G, t: 0, T: T2, spin: whole ? rand(-4, 4) : side * rand(1.6, 3.4), pot: o.pot, slot: side < 0 || whole ? slot : null, keep: into, puff: 1, px: -Math.sin(b.ang) * side, py: Math.cos(b.ang) * side }); };
+    if (silly) { fly(0, true); tone(o.k === 'duck' ? 900 : 260, .12, { type: 'square', vol: .05, to: o.k === 'duck' ? 1500 : 130, filter: 2600 }); if (o.k === 'duck') tone(1300, .12, { type: 'square', vol: .04, to: 800, at: .12, filter: 2600 }); floatText(`Oops, a ${silly.n}!`, o.x, o.y - o.R * 1.5, 48, H * .045); }
+    else { fly(-1); fly(1); tone(640, .05, { type: 'triangle', vol: .14, to: 300 }); const [r, gg, bb] = f.soup; burst(o.x, o.y, this.hue(r, gg, bb), 9, H * .45, H * .009, .5, H * .9, 10); }
+  },
+  hue(r, g2, b) { const M = Math.max(r, g2, b), m = Math.min(r, g2, b), d = M - m || 1; return (M === r ? ((g2 - b) / d + 6) % 6 : M === g2 ? (b - r) / d + 2 : (r - g2) / d + 4) * 60; },
+  /* ---- food comes up beside the players, about as high as their chest to just over their head ---- */
+  send(dt) {
+    const C = CH_SPEED[this.speed], race = this.pots.length > 1, ps = this.players(); this.next -= dt; if (this.next > 0 || this.items.length >= C.max * (race ? 2 : 1) || (!ps.length && camOK && this.touchT <= 0)) return; this.next = C.every * rand(.85, 1.2);
+    const picks = this.pots.map(p => { const need = p.slots.filter(s => !s.res), r = Math.random(); p.since++; if (need.length && (p.since > 2 || r < .6)) { p.since = 0; return pick(need).k; } return null; });
+    const other = this.pt > 4 && !CH_SILLY[this.last] && Math.random() < C.silly / .4 ? pick(Object.keys(CH_SILLY)) : pick(Object.keys(CH_FOOD)); this.last = picks[0] || other;
+    for (const p of this.pots) {
+      const k = picks[0] && race ? (p.slots.some(s => s.k === picks[0] && !s.res) ? picks[0] : picks[p.i] || other) : picks[p.i] || other, mine = race ? ps.filter(q => (q.cx < W / 2) === (p.i === 0)) : ps, q = mine.length ? mine[(this.turn = (this.turn || 0) + 1) % mine.length] : null;
+      const lo = race && p.i ? W * .56 : W * .1, hi = race && !p.i ? W * .44 : W * .9, side = (this.hand = !this.hand) ? 1 : -1; let x = q ? q.cx + side * rand(.5, 1.75) * q.sc : rand(lo, hi), y = q ? q.cy + rand(-1.25, .5) * q.sc : H * rand(.26, .5);
+      if (q && (x < lo || x > hi)) x = q.cx - (x - q.cx); x = clamp(x, lo, hi); y = clamp(y, H * .25, H * .56);
+      const G = H * C.g, y0 = H * 1.08, vy = -Math.sqrt(2 * G * (y0 - y)), x0 = clamp(x + rand(-.14, .14) * H, lo, hi); this.items.push({ k, pot: p.i, x: x0, y: y0, vx: (x - x0) / (-vy / G), vy, G, rot: rand(-.5, .5), vr: rand(-1, 1) * 1.1, age: 0, R: H * C.R });
+    }
+  },
+  update(dt, t) {
+    this.pt += dt; this.touchT = people.some(p => p.touch) ? 8 : Math.max(0, this.touchT - dt); const z = this.size(), race = this.pots.length > 1;
+    for (const b of this.blades(dt, t)) this.cut(b, t);
+    for (const o of this.items) { o.age += dt; if (o.hang) { o.x = o.at ?? this.lane(o.pot); o.y = H * (o.up || (this.phase === 'end' ? .46 : .49)) + Math.sin(t * 2 + o.pot) * H * .012; o.rot = Math.sin(t * 1.3) * .25 + (o.k === 'carrot' ? -.6 : 0); } else { o.vy += o.G * dt; o.x += o.vx * dt; o.y += o.vy * dt; o.rot += o.vr * dt; } }
+    this.items = this.items.filter(o => o.hang || o.vy < 0 || o.y < H * 1.1);
+    for (const h of this.halves) { h.t += dt; h.vy += h.G * dt; h.x += h.vx * dt; h.y += h.vy * dt; if (h.t >= h.T) { h.gone = true; this.land(h, z, t); } } this.halves = this.halves.filter(h => !h.gone);
+    for (const p of this.pots) { p.jig = Math.max(0, p.jig - dt * 2.5); for (const r of p.rip) r.t += dt; p.rip = p.rip.filter(r => r.t < .8); if (this.phase !== 'ready' && Math.random() < dt * 3) this.bub.push({ i: p.i, a: rand(-.7, .7), b: rand(-.6, .6), t: 0, r: rand(.03, .075) }); }
+    for (const b of this.bub) b.t += dt; this.bub = this.bub.filter(b => b.t < .9);
+    if (this.phase === 'ready') {
+      if (!this.said && this.pt > .7) { this.said = 1; if (camOK) say('Slice the tomato to start!'); }
+      if (this.pots.every(p => p.go)) { this.phase = 'cook'; this.pt = 0; this.next = .5; sfx.go(); if (this.music === 'on') Music.start('pop'); }
+    } else if (this.phase === 'cook') {
+      if (this.win == null) this.send(dt); for (const p of this.pots) if (!p.done && p.slots.every(s => s.t)) { p.done = t; if (this.win == null) this.win = p.i; }
+      if (this.win != null && t - this.pots[this.win].done > .9 && (!this.halves.length || t - this.pots[this.win].done > 2.4)) { this.phase = 'end'; this.pt = 0; this.items = []; this.did = {}; Music.stop(); sfx.fanfare(); }
+    } else this.taste(dt);
+  },
+  land(h, z, t) {
+    const p = this.pots[h.pot]; if (!h.keep) return; const f = CH_SILLY[h.k] || CH_FOOD[h.k], k = h.whole ? .3 : .16; p.col = p.col.map((c, i) => lerp(c, f.soup[i], k)); p.jig = 1; p.rip.push({ x: (h.x - this.lane(h.pot)) / z.w, t: 0 });
+    if (h.whole) { p.silly.push(h.k); tone(150, .22, { type: 'sine', vol: .16, to: 330 }); noise(.2, { vol: .07, type: 'lowpass', freq: 900 }); } else { p.bits.push({ k: h.k, a: rand(0, TAU), d: Math.sqrt(Math.random()) * .8, r: rand(0, 6) }); if (p.bits.length > 13) p.bits.shift(); }
+    if (h.slot) { h.slot.t = t; const n = p.slots.filter(s => s.t).length - 1, s = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26][Math.min(11, n)]; tone(392 * 2 ** (s / 12) * (h.pot ? 1.5 : 1), .28, { type: 'triangle', vol: .13 }); } else if (!h.whole) tone(250, .09, { type: 'sine', vol: .1, to: 470 });
+    const [r, gg, b] = p.col; burst(h.x, z.rim, this.hue(r, gg, b), 7, H * .3, H * .009, .45, H * 1.1, 8);
+  },
+  /* ---- the bear tastes it: pops up, dips the spoon, chews, then shows what it thinks ---- */
+  over() { return 6.6; },
+  bad(i) { return this.pots[i].silly.length > 0; },
+  once(k, at, f) { if (this.pt >= at && !this.did[k]) { this.did[k] = true; f(); } },
+  taste() {
+    this.once('peek', .7, () => { noise(.12, { vol: .05, type: 'bandpass', freq: 1800, q: 2 }); noise(.12, { vol: .05, type: 'bandpass', freq: 2100, q: 2, at: .2 }); });
+    this.once('slurp', 2.15, () => { noise(.35, { vol: .07, type: 'bandpass', freq: 700, to: 2200, q: 3 }); });
+    for (const k of [2.6, 2.85, 3.1]) this.once('chew' + k, k, () => tone(210, .06, { type: 'triangle', vol: .09, to: 150 }));
+    const any = this.pots.some((_, i) => this.bad(i));
+    this.once('face', 3.5, () => { if (any) { tone(170, .55, { type: 'sawtooth', vol: .1, to: 75, filter: 700 }); tone(120, .5, { type: 'square', vol: .04, to: 60, filter: 500 }); } else { sfx.gold(); tone(330, .25, { type: 'sine', vol: .12, to: 440 }); tone(440, .35, { type: 'sine', vol: .12, to: 400, at: .25 }); } });
+    this.once('say', 4.1, () => say(this.result()[0]));
+    if (any) this.once('pop', 5.1, () => { sfx.pop(1.4); sfx.chime(); });
+    this.once('again', this.over(), () => { const q = this.players().sort((a, b) => b.sc - a.sc)[0], side = q && q.cx < W / 2 ? -1 : 1; this.items.push({ k: 'carrot', pot: 0, hang: true, at: this.pots.length > 1 ? W / 2 : W < H ? W - H * .11 : clamp(W / 2 + side * H * .37, H * .15, W - H * .15), up: W < H ? .31 : 0, x: -999, y: 0, rot: 0, age: 0, R: H * (W < H ? .05 : .075) }); });
+    if (this.did.again && !this.items.some(o => o.hang)) { this.newGame(); for (const p of this.pots) p.go = true; this.items = []; }
+  },
+  result() {
+    const P = this.pots, what = p => { const k = p.silly[0]; return CH_SILLY[k].n; }; if (P.length > 1) return [`${CH_POTS[this.win].name} pot wins!`, P.some(p => p.silly.length) ? `The bear found a ${what(P.find(p => p.silly.length))}!` : 'Both bears love their soup'];
+    const p = P[0], n = p.slots.length, e = p.extra ? ` and ${p.extra} extra` : ''; return p.silly.length ? [p.silly.length > 1 ? 'Silly soup!' : `${what(p)[0].toUpperCase() + what(p).slice(1)} soup!`, `${n} vegetables${e}, and ${p.silly.length === 1 ? `a ${what(p)}` : `${p.silly.length} silly things`}`] : ['Delicious soup!', `${n} vegetables${e}`];
+  },
+
+  /* ---- pictures ---- */
+  sprites() { const mk = f => { const n = Math.round(H * .3 * DPR), c = document.createElement('canvas'); c.width = c.height = n; const x = c.getContext('2d'); x.translate(n / 2, n / 2); x.scale(n / 3.6, n / 3.6); f.d(x); return c; }; this.S = {}; for (const [k, f] of Object.entries({ ...CH_FOOD, ...CH_SILLY })) this.S[k] = mk(f); },
+  food(k, x, y, R, rot = 0, a = 1) { g.save(); g.globalAlpha *= a; g.translate(x, y); g.rotate(rot); g.drawImage(this.S[k], -1.8 * R, -1.8 * R, 3.6 * R, 3.6 * R); g.restore(); },
+  face(k, l, m, rot) { const f = CH_FOOD[k].face; g.save(); g.rotate(rot); g.fillStyle = f[0]; g.beginPath(); g.ellipse(0, 0, l, m, 0, 0, TAU); g.fill(); g.fillStyle = f[1]; g.beginPath(); g.ellipse(0, 0, l * .88, m * .84, 0, 0, TAU); g.fill(); g.fillStyle = f[2]; for (let i = 0; i < 5; i++) { const a = i * TAU / 5; g.beginPath(); g.ellipse(Math.cos(a) * l * .5, Math.sin(a) * m * .5, l * .12, m * .13, 0, 0, TAU); g.fill(); } g.restore(); },
+  half(h) {
+    const f = CH_FOOD[h.k], R = h.R, e = Math.min(1, h.t * 6) * R * .3, c = h.ang, d = c - h.rot, l = f && R * f.a * f.b / Math.hypot(f.b * Math.cos(d), f.a * Math.sin(d)), s = lerp(1, .72, clamp(h.t / h.T, 0, 1));
+    g.save(); g.translate(h.x + h.px * e, h.y + h.py * e); g.rotate(h.spin * h.t); g.scale(s, s); if (h.whole) { this.food(h.k, 0, 0, R, h.rot); g.restore(); return; }
+    g.rotate(c); g.save(); g.beginPath(); if (h.side > 0) g.rect(-R * 2, 0, R * 4, R * 2); else g.rect(-R * 2, -R * 2, R * 4, R * 2); g.clip(); this.food(h.k, 0, 0, R, h.rot - c); g.restore(); this.face(h.k, l * .97, R * .24, 0); g.restore();
+  },
+  pot(p, back, t) {
+    const z = this.size(), x = this.lane(p.i), c = CH_POTS[p.i].c, w = z.w, y = z.rim, e = z.e, q = Math.sin(t * 30) * p.jig * w * .008; g.save(); g.translate(x + q, y);
+    if (back) {
+      g.fillStyle = c[2]; g.beginPath(); g.ellipse(0, 0, w, e, 0, 0, TAU); g.fill(); const [r, gg, b] = p.col.map(Math.round), sy = e * .22; g.beginPath(); g.ellipse(0, sy, w * .91, e * .8, 0, 0, TAU); g.fillStyle = sgLin(g, 0, sy - e, 0, sy + e, `rgb(${r * .8 | 0},${gg * .8 | 0},${b * .8 | 0})`, `rgb(${r},${gg},${b})`); g.fill(); g.save(); g.clip();
+      for (const k of p.bits) { g.save(); g.translate(Math.cos(k.a + t * .12) * k.d * w * .78, sy + Math.sin(k.a + t * .12) * k.d * e * .62 + Math.sin(t * 2 + k.r) * e * .04); this.face(k.k, w * .12, e * .24, 0); g.restore(); }
+      p.silly.slice(-2).forEach((k, i) => this.food(k, (i ? -.36 : .34) * w, sy - e * .15 + Math.sin(t * 2 + i) * e * .06, w * .15, .35 - i * .7));
+      for (const b2 of this.bub) if (b2.i === p.i) { const u = b2.t / .9; g.globalAlpha = (1 - u) * .8; g.strokeStyle = '#fff'; g.lineWidth = w * .012; g.beginPath(); g.ellipse(b2.a * w, sy + b2.b * e, w * b2.r * (.4 + u), e * b2.r * 3 * (.4 + u), 0, 0, TAU); g.stroke(); }
+      for (const r2 of p.rip) { const u = r2.t / .8; g.globalAlpha = (1 - u) * .7; g.strokeStyle = '#fff'; g.lineWidth = w * .02 * (1 - u); g.beginPath(); g.ellipse(r2.x * w, sy, w * (.1 + u * .6), e * (.1 + u * .5), 0, 0, TAU); g.stroke(); } g.restore(); g.globalAlpha = 1;
+    } else {
+      const bh = z.h; g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.ellipse(0, bh * 1.02, w * .95, e * .5, 0, 0, TAU); g.fill();
+      g.strokeStyle = c[2]; g.lineWidth = w * .1; g.lineCap = 'round'; for (const s of [-1, 1]) { g.beginPath(); g.moveTo(s * w * .97, bh * .26); g.bezierCurveTo(s * w * 1.26, bh * .2, s * w * 1.26, bh * .56, s * w * .94, bh * .5); g.stroke(); }
+      const body = () => { g.beginPath(); g.ellipse(0, 0, w, e, 0, Math.PI, 0, true); g.bezierCurveTo(w, bh * .65, w * .86, bh, w * .55, bh); g.lineTo(-w * .55, bh); g.bezierCurveTo(-w * .86, bh, -w, bh * .65, -w, 0); g.closePath(); }; body(); g.fillStyle = sgLin(g, -w, 0, w, 0, c[1], c[0], c[1], c[2]); g.fill(); g.save(); body(); g.clip(); g.fillStyle = 'rgba(255,255,255,.28)'; g.beginPath(); g.ellipse(-w * .56, bh * .48, w * .07, bh * .24, .12, 0, TAU); g.fill(); g.restore();
+      g.strokeStyle = c[0]; g.lineWidth = w * .05; g.beginPath(); g.ellipse(0, 0, w, e, 0, Math.PI, 0, true); g.stroke();
+    } g.restore();
+  },
+  steam(p, t) { const z = this.size(), x = this.lane(p.i); for (let i = 0; i < 4; i++) { const u = (t * .22 + i / 4) % 1, r = z.w * (.14 + u * .3); g.globalAlpha = Math.sin(u * Math.PI) * .16; g.fillStyle = sgRad(g, x + Math.sin(u * 5 + i * 2) * z.w * .22, z.rim - u * z.w * 1.3, r, '#fff', 'rgba(255,255,255,0)'); g.beginPath(); g.arc(x + Math.sin(u * 5 + i * 2) * z.w * .22, z.rim - u * z.w * 1.3, r, 0, TAU); g.fill(); } g.globalAlpha = 1; },
+  counter() { const z = this.size(), y = z.rim + z.h * .8; g.fillStyle = sgLin(g, 0, y, 0, H, '#c98e5a', '#a86d3f', '#6d4226'); g.fillRect(0, y, W, H - y); g.fillStyle = '#e2ae79'; g.fillRect(0, y, W, H * .012); g.strokeStyle = 'rgba(80,42,18,.22)'; g.lineWidth = H * .002; for (let i = 1; i < 4; i++) { const yy = y + (H - y) * i / 4; g.beginPath(); g.moveTo(0, yy); for (let x = 0; x <= W + 40; x += 40) g.lineTo(x, yy + Math.sin(x * .006 + i * 2) * H * .004); g.stroke(); } },
+  /* a warm kitchen for the tasting */
+  kitchen() {
+    const c = document.createElement('canvas'); c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); const x = c.getContext('2d'); x.scale(H * DPR, H * DPR); const V = W / H; x.fillStyle = sgLin(x, 0, 0, 0, .9, '#ffe3b0', '#ffce8e', '#f5ab6c'); x.fillRect(0, 0, V, 1); x.fillStyle = 'rgba(255,255,255,.16)'; for (let i = 0; i < V / .12 + 1; i += 2) x.fillRect(i * .12, 0, .12, 1);
+    const win = (a, b, w, h) => { x.fillStyle = '#fff4df'; x.beginPath(); x.roundRect(a - .016, b - .016, w + .032, h + .032, .02); x.fill(); x.fillStyle = sgLin(x, 0, b, 0, b + h, '#7cc6f5', '#d8f2ff'); x.fillRect(a, b, w, h); x.save(); x.beginPath(); x.rect(a, b, w, h); x.clip(); x.fillStyle = '#8ed07a'; x.beginPath(); x.ellipse(a + w * .3, b + h * 1.05, w * .7, h * .35, 0, 0, TAU); x.fill(); x.fillStyle = '#6cb865'; x.beginPath(); x.ellipse(a + w * .95, b + h * 1.08, w * .6, h * .36, 0, 0, TAU); x.fill(); x.restore(); x.fillStyle = '#fff4df'; x.fillRect(a + w / 2 - .006, b, .012, h); x.fillRect(a, b + h / 2 - .006, w, .012); };
+    const shelf = (a, b, w) => { x.fillStyle = '#b87a4b'; x.beginPath(); x.roundRect(a, b, w, .022, .006); x.fill(); x.fillStyle = 'rgba(120,60,20,.2)'; x.fillRect(a + .01, b + .022, w - .02, .012); [['#ff8a76', .05], ['#7fc8f8', .062], ['#ffd766', .046], ['#9bd884', .058]].forEach(([f, h], i) => { const px = a + w * (i + .5) / 4; x.fillStyle = f; x.beginPath(); x.roundRect(px - .026, b - h - .012, .052, h + .012, .012); x.fill(); x.fillStyle = 'rgba(255,255,255,.55)'; x.fillRect(px - .026, b - h * .62, .052, .016); x.fillStyle = '#a0643a'; x.beginPath(); x.roundRect(px - .02, b - h - .024, .04, .014, .004); x.fill(); }); };
+    if (V > 1.1) { win(V * .07, .3, .26, .25); shelf(V * .93 - .3, .4, .3); } else { win(V * .06, .3, .13, .13); } this.kit = c;
+  },
+  /* the bear. o: open mouth 0 to 1, eyes open|shut|wide|happy, puff cheeks, green, arms up, spoon 0 (in the pot) to 1 (at the mouth) */
+  bear(x, y, s, fur, t, o) {
+    g.save(); g.translate(x, y); const [A, B, C] = fur; g.save(); g.rotate(o.tilt || 0);
+    g.fillStyle = B; g.beginPath(); g.ellipse(0, s * 1.75, s * 1.12, s * 1.15, 0, 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(-s * .62, s * .85); g.quadraticCurveTo(0, s * 1.5, s * .62, s * .85); g.lineTo(s * .5, s * 1.35); g.quadraticCurveTo(0, s * 1.95, -s * .5, s * 1.35); g.fill();
+    for (const k of [-1, 1]) { g.fillStyle = B; g.beginPath(); g.arc(k * s * .74, -s * .66, s * .33, 0, TAU); g.fill(); g.fillStyle = C; g.beginPath(); g.arc(k * s * .74, -s * .64, s * .19, 0, TAU); g.fill(); }
+    g.fillStyle = sgRad(g, -s * .3, -s * .45, s * 1.9, A, B); g.beginPath(); g.ellipse(0, 0, s * 1.04, s * .94, 0, 0, TAU); g.fill(); if (o.green) { g.globalAlpha = o.green * .5; g.fillStyle = '#8fd05c'; g.beginPath(); g.ellipse(0, 0, s * 1.04, s * .94, 0, 0, TAU); g.fill(); g.globalAlpha = 1; }
+    const pf = o.puff || 0; for (const k of [-1, 1]) { g.fillStyle = B; g.globalAlpha = pf; g.beginPath(); g.ellipse(k * s * .74, s * .34, s * .42, s * .38, 0, 0, TAU); g.fill(); g.globalAlpha = 1; g.fillStyle = 'rgba(255,110,110,.45)'; g.beginPath(); g.ellipse(k * s * (.68 + pf * .12), s * .24, s * .18, s * .12, 0, 0, TAU); g.fill(); }
+    g.fillStyle = '#fff1dc'; g.beginPath(); g.ellipse(0, s * .36, s * (.46 + pf * .08), s * .36, 0, 0, TAU); g.fill(); g.fillStyle = '#4a2c25'; g.beginPath(); g.ellipse(0, s * .14, s * .15, s * .105, 0, 0, TAU); g.fill(); g.fillStyle = 'rgba(255,255,255,.5)'; g.beginPath(); g.ellipse(-s * .05, s * .11, s * .045, s * .025, 0, 0, TAU); g.fill();
+    const m = o.open || 0; g.strokeStyle = '#4a2c25'; g.lineWidth = s * .055; g.lineCap = 'round'; if (m > .08) { g.fillStyle = '#8f2f35'; g.beginPath(); g.ellipse(0, s * .46, s * .2 * (o.round ? .8 : 1.15), s * .23 * m, 0, 0, TAU); g.fill(); g.fillStyle = '#ff8d8d'; g.beginPath(); g.ellipse(0, s * (.46 + .12 * m), s * .12, s * .08 * m, 0, 0, TAU); g.fill(); } else { g.beginPath(); g.moveTo(0, s * .24); g.lineTo(0, s * .36); g.moveTo(-s * .17, s * .38); g.quadraticCurveTo(-s * .08, s * (.5 - pf * .1), 0, s * .37); g.quadraticCurveTo(s * .08, s * (.5 - pf * .1), s * .17, s * .38); g.stroke(); }
+    for (const k of [-1, 1]) { const ex = k * s * .38, ey = -s * .13; if (o.eyes === 'happy' || o.eyes === 'shut') { g.strokeStyle = '#3a2320'; g.lineWidth = s * .075; g.beginPath(); if (o.eyes === 'happy') g.arc(ex, ey + s * .06, s * .13, Math.PI * 1.1, Math.PI * 1.9); else g.arc(ex, ey - s * .04, s * .12, Math.PI * .1, Math.PI * .9); g.stroke(); } else { const w = o.eyes === 'wide'; if (w) { g.fillStyle = '#fff'; g.beginPath(); g.arc(ex, ey, s * .2, 0, TAU); g.fill(); } g.fillStyle = '#3a2320'; g.beginPath(); g.arc(ex, ey, s * (w ? .075 : .11), 0, TAU); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(ex - s * .03, ey - s * .04, s * (w ? .025 : .04), 0, TAU); g.fill(); } }
+    g.fillStyle = '#fff'; g.strokeStyle = 'rgba(120,130,170,.35)'; g.lineWidth = s * .03; g.beginPath(); g.roundRect(-s * .42, -s * 1.12, s * .84, s * .34, s * .08); g.fill(); g.beginPath(); for (const [a, b, r] of [[-.34, -1.28, .25], [0, -1.42, .31], [.34, -1.28, .25]]) { g.moveTo(a * s + r * s, b * s); g.arc(a * s, b * s, r * s, 0, TAU); } g.fill(); g.restore();
+    // arms and the spoon
+    const up = o.up || 0, arm = (k, hx, hy) => { g.strokeStyle = B; g.lineWidth = s * .42; g.lineCap = 'round'; g.beginPath(); g.moveTo(k * s * .86, s * 1.35); g.quadraticCurveTo(k * s * 1.5, (s * 1.35 + hy) / 2 + s * .25, hx, hy); g.stroke(); g.fillStyle = A; g.beginPath(); g.arc(hx, hy, s * .25, 0, TAU); g.fill(); }, wob = Math.sin(t * 11) * s * .09 * up;
+    arm(-1, lerp(-s * 1.12, -s * 1.5, up), lerp(s * 1.82, s * .1, up) + wob);
+    const sp = o.spoon; if (sp == null) arm(1, lerp(s * 1.12, s * 1.5, up), lerp(s * 1.82, s * .1, up) - wob); else { const tip = [lerp(s * .25, s * .06, sp), lerp(s * 1.95, s * .52, sp) - Math.sin(sp * Math.PI) * s * .2], hx = tip[0] + s * 1.05, hy = tip[1] + lerp(-s * .75, s * .42, sp); arm(1, hx, hy); g.strokeStyle = '#b9834f'; g.lineWidth = s * .1; g.beginPath(); g.moveTo(hx + s * .12, hy + lerp(-s * .1, s * .06, sp)); g.lineTo(...tip); g.stroke(); g.fillStyle = '#c99462'; g.beginPath(); g.ellipse(tip[0], tip[1], s * .23, s * .13, 0, 0, TAU); g.fill(); if (o.full) { g.fillStyle = o.full; g.beginPath(); g.ellipse(tip[0], tip[1] - s * .02, s * .18, s * .085, 0, 0, TAU); g.fill(); } }
+    g.restore();
+  },
+  tasting(t) {
+    const T = this.pt, z = this.size(), a = smEase(clamp(T * 1.8, 0, 1)); if (!this.kit) this.kitchen(); g.globalAlpha = a; g.drawImage(this.kit, 0, 0, W, H); g.globalAlpha = 1;
+    for (const p of this.pots) {
+      const x = this.lane(p.i), s = Math.min(z.w * .66, H * .135), rise = smEase(clamp((T - .55) * 1.8, 0, 1)), bad = this.bad(p.i), y0 = z.rim - s * 1.5, c = p.col.map(Math.round), E = T - 3.5, o = { eyes: 'open', full: null, spoon: null };
+      const look = T < 1.3 ? Math.sin(T * 14) * .03 : 0; if (T < 1.1) o.eyes = 'shut';
+      if (T >= 1.1 && T < 2.5) { o.spoon = smEase(clamp((T - 1.5) / .6, 0, 1)); if (T > 1.45 && T < 2.3) o.full = `rgb(${c})`; o.open = clamp((T - 1.8) * 4, 0, 1) * clamp((2.42 - T) * 9, 0, 1); }
+      if (T >= 2.5 && E < 0) { o.eyes = 'shut'; o.puff = .5 + .4 * Math.abs(Math.sin(T * 12)); }
+      let hop = 0; if (E >= 0) { if (bad && E < 1.6) { o.eyes = 'wide'; o.green = clamp(E * 4, 0, 1) * clamp((1.6 - E) * 3, 0, 1); o.puff = E < .35 ? 1 : 0; o.open = E < .35 ? 0 : .95; o.round = true; } else { o.eyes = 'happy'; o.open = .55 + .25 * Math.abs(Math.sin(T * 6)); o.up = smEase(clamp((E - (bad ? 1.6 : 0)) * 4, 0, 1)); hop = Math.abs(Math.sin(T * 6)) * s * .13; } }
+      o.tilt = look + (E > 0 && o.eyes === 'happy' ? Math.sin(T * 6) * .05 : 0); this.bear(x, lerp(H * 1.05, y0, rise) - hop, s, p.i ? ['#ffffff', '#e3ebf7', '#f6b8c4'] : ['#d99a62', '#b87541', '#f3c39b'], t, o);
+      if (bad && E > .35 && E < 1.75) { const u = (E - .35) / 1.4, r = s * (.2 + .5 * smEase(Math.min(1, u * 2))), bx = x + Math.sin(u * 4) * s * .3, by = y0 + s * .4 - u * s * 2.1; this.food(p.silly[0], bx, by, r * .55, Math.sin(t * 5) * .3); g.fillStyle = 'rgba(190,240,255,.22)'; g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = s * .04; g.beginPath(); g.arc(bx, by, r, 0, TAU); g.fill(); g.stroke(); g.fillStyle = 'rgba(255,255,255,.75)'; g.beginPath(); g.ellipse(bx - r * .42, by - r * .45, r * .2, r * .11, -.7, 0, TAU); g.fill(); text('Burp!', x + s * 1.75, y0 - s * .5 - u * s * .3, s * .5, { weight: 700, edge: 'rgba(90,40,20,.8)', alpha: clamp((1 - u) * 4, 0, 1) }); }
+      if (E > (bad ? 1.7 : .1)) for (let i = 0; i < 4; i++) { const u = ((E * .55 + i * .27) % 1), hx = x + (i - 1.5) * s * .8 + Math.sin(u * 6 + i) * s * .1; EXP.wing.heart(hx, y0 - s * (1.1 + u * 1.1), s * .17 * Math.min(1, u * 6), Math.min(1, (1 - u) * 2.5)); }
+    }
+  },
+  card(p, t) {
+    const two = this.pots.length > 1, n = p.slots.length, w = Math.min(H * (two ? .058 : .078), W * (two ? .43 : .9) / (n + .6)), rows = w < H * .036 ? 2 : 1, per = Math.ceil(n / rows), cw = rows > 1 ? Math.min(H * .06, W * (two ? .43 : .9) / (per + .6)) : w, x0 = this.lane(p.i) - per * cw / 2, y0 = H * (W < 700 ? .135 : .155);
+    g.fillStyle = 'rgba(12,16,48,.62)'; g.strokeStyle = two ? CH_POTS[p.i].c[0] : 'rgba(255,255,255,.28)'; g.lineWidth = H * .0025; roundRect(x0 - cw * .25, y0 - cw * .62, per * cw + cw * .5, cw * 1.24 + (rows - 1) * cw, cw * .4); g.fill(); g.stroke();
+    p.slots.forEach((s, i) => { const x = x0 + (i % per + .5) * cw, y = y0 + Math.floor(i / per) * cw, u = s.t ? clamp((t - s.t) * 3, 0, 1) : 0, k = s.t ? 1 + Math.sin(u * Math.PI) * .45 : 1; this.food(s.k, x, y, cw * .36 * k / Math.max(1, CH_FOOD[s.k].a * .92), 0, s.t ? 1 : .5); if (s.t) { g.strokeStyle = '#7dff9b'; g.lineWidth = cw * .09; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(x + cw * .1, y + cw * .24); g.lineTo(x + cw * .2, y + cw * .35); g.lineTo(x + cw * .4, y + cw * .08); g.stroke(); } });
+  },
+  swoosh(t) {
+    g.lineCap = 'round'; g.lineJoin = 'round'; for (const q of this.trails.values()) { const P = q.pts.filter(e => t - e.t < .26); if (P.length < 2 || t - q.last > .26) continue; for (const [k, c] of [[1, `hsla(${q.hue},100%,62%,.55)`], [.45, '#fff']]) for (let i = 1; i < P.length; i++) { const u = (1 - (t - P[i].t) / .26) * (i / (P.length - 1)); g.strokeStyle = c; g.lineWidth = Math.max(1, (q.sc || H * .08) * .34 * k * u); g.beginPath(); g.moveTo(P[i - 1].x, P[i - 1].y); g.lineTo(P[i].x, P[i].y); g.stroke(); } }
+  },
+  draw(t) {
+    if (!this.S) this.sprites(); const edge = 'rgba(16,20,60,.85)', end = this.phase === 'end', cx = W / 2, two = this.pots.length > 1, small = W < 700;
+    if (end) this.tasting(t); else for (const p of people) drawBody(p, .55);
+    if (two && !end) { g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = H * .003; g.setLineDash([H * .012, H * .018]); g.beginPath(); g.moveTo(cx, H * .22); g.lineTo(cx, H * .8); g.stroke(); g.setLineDash([]); }
+    for (const o of this.items) if (!o.hang) this.food(o.k, o.x, o.y, o.R, o.rot);
+    this.counter(); for (const p of this.pots) { this.pot(p, true, t); this.steam(p, t); } for (const h of this.halves) this.half(h); for (const p of this.pots) this.pot(p, false, t);
+    for (const o of this.items) if (o.hang) { const r = o.R * (1.75 + Math.sin(t * 3) * .07); g.fillStyle = 'rgba(12,16,48,.35)'; g.strokeStyle = 'rgba(255,255,255,.75)'; g.lineWidth = H * .004; g.setLineDash([H * .016, H * .016]); g.beginPath(); g.arc(o.x, o.y, r, 0, TAU); g.fill(); g.stroke(); g.setLineDash([]); this.food(o.k, o.x, o.y, o.R, o.rot); const u = (t * .8) % 1.4; if (u < .5) { const v = u / .5; g.strokeStyle = `rgba(255,255,255,${1 - v * .6})`; g.lineWidth = H * .009; g.lineCap = 'round'; g.beginPath(); g.moveTo(o.x - r * .8, o.y + r * .55); g.lineTo(o.x - r * .8 + r * 1.6 * v, o.y + r * .55 - r * 1.1 * v); g.stroke(); } }
+    if (!end || this.did.again) for (const p of people) drawHands(p, .75); this.swoosh(t);
+    if (!end) for (const p of this.pots) this.card(p, t);
+    const y = small ? .23 : .265, T = this.touchT > 0 || !camOK;
+    if (this.phase === 'ready') {
+      const ps = this.players(), miss = two && camOK && !T ? this.pots.find(p => !p.go && !ps.some(q => (q.cx < cx) === (p.i === 0))) : null; text(two ? 'Slice your tomato!' : 'Slice the tomato!', cx, H * y, Math.min(H * .075, W * .085), { edge, weight: 700 });
+      text(miss ? `${CH_POTS[miss.i].name} pot is waiting for a chef` : T ? 'Swipe across it' : 'Swing your hand through it, fast', cx, H * (y + .062), Math.min(H * .034, W * .045), { edge, weight: 600 });
+    } else if (this.phase === 'cook') { if (this.pt < 4.5) text('Fill the recipe card', cx, H * y, Math.min(H * .05, W * .06), { edge, weight: 700, alpha: Math.min(1, this.pt * 3, (4.5 - this.pt) * 2) }); }
+    else {
+      const a = clamp((this.pt - 3.9) * 2.5, 0, 1), [r, sub] = this.result(), yy = small ? .16 : .165, e2 = 'rgba(96,40,16,.9)'; text(r, cx, H * yy, Math.min(H * .085, W * .095) * (.85 + .15 * smEase(a)), { edge: e2, weight: 700, alpha: a, color: '#fff6cf' }); text(sub, cx, H * (yy + .07), Math.min(H * .038, W * .042), { edge: e2, weight: 600, alpha: a });
+      if (this.did.again) text('Slice the carrot to cook again', cx, H * (small ? .83 : .885), Math.min(H * .036, W * .045), { edge: e2, weight: 600, alpha: clamp((this.pt - this.over()) * 2, 0, 1) });
+    }
+  }
+};
+
 /* =========================================================
    APP SHELL
    ========================================================= */
 const CARDS = [
+  { id: 'chop', cat: 'move', name: 'Chop Chop', desc: 'Swing your arms to slice the vegetables into the soup. Follow the recipe, then feed the hungry bear.', art: artChop, tag: 'New' },
   { id: 'wing', cat: 'move', name: 'Wing It', desc: 'Flap your arms to fly. Glide past the trees, catch cherries and bring them home to the chicks.', art: artWing, tag: 'New' },
   { id: 'globe', cat: 'tools', name: 'Snow Globe', desc: 'Shake it up together, then freeze and watch a tiny world appear with you inside. Good for settling down.', art: artGlobe, tag: 'New' },
   { id: 'letters', cat: 'learn', name: 'Body Letters', desc: 'Make letters with your whole body and spell words together.', art: artLetters, tag: 'New' },
@@ -8374,6 +8606,15 @@ const CARDS = [
   { id: 'freeze', cat: 'move', name: 'Freeze Dance', desc: 'Dance to the music. Freeze when it stops.', art: artFreeze },
   { id: 'power', cat: 'tools', name: 'Power Up Timer', desc: 'The clock only counts down while you move.', art: artPower }
 ];
+function artChop() {
+  // a soup pot with a carrot and a tomato sliced above it, on the plain dark card
+  return `<svg viewBox="0 0 300 188"><defs><linearGradient id="chp" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e5402f"/><stop offset=".3" stop-color="#ff8a76"/><stop offset=".65" stop-color="#e5402f"/><stop offset="1" stop-color="#8f1c22"/></linearGradient></defs>
+  <path d="M86 128 q-18 -4 -18 12 q0 14 20 12 M214 128 q18 -4 18 12 q0 14 -20 12" stroke="#8f1c22" stroke-width="9" fill="none" stroke-linecap="round"/><ellipse cx="150" cy="116" rx="66" ry="15" fill="#8f1c22"/><ellipse cx="150" cy="119" rx="60" ry="11" fill="#f59a3c"/><g fill="#ffd08a"><ellipse cx="128" cy="119" rx="10" ry="4"/><ellipse cx="170" cy="121" rx="10" ry="4"/></g>
+  <path d="M84 116 A66 15 0 0 0 216 116 C216 152 204 174 186 174 H114 C96 174 84 152 84 116z" fill="url(#chp)"/><path d="M84 116 A66 15 0 0 0 216 116" stroke="#ff9d8b" stroke-width="4" fill="none"/>
+  <g transform="translate(108 62) rotate(-24)"><path d="M-30 -12 Q-8 -17 4 -11 L-2 11 Q-14 15 -30 12 Q-35 0 -30 -12z" fill="#f78324"/><ellipse cx="1" cy="0" rx="4.5" ry="11.5" fill="#ffb057" transform="rotate(14 1 0)"/><path d="M-31 -4 L-46 -14 M-32 0 H-50 M-31 4 L-45 13" stroke="#4caf46" stroke-width="5" stroke-linecap="round"/></g><g transform="translate(130 40) rotate(-8)"><path d="M0 -10 Q18 -8 34 0 Q18 8 0 10z" fill="#f78324"/><ellipse cx="0" cy="0" rx="4" ry="10" fill="#ffb057"/></g>
+  <g transform="translate(196 66) rotate(28)"><path d="M-22 -4 A22 21 0 0 1 22 -4z" fill="#ec3b2e"/><ellipse cx="0" cy="-4" rx="22" ry="5" fill="#ff8a6b"/><path d="M-22 6 A22 21 0 0 0 22 6z" fill="#c9251f"/><ellipse cx="0" cy="6" rx="22" ry="5" fill="#ff9d80"/></g>
+  <path d="M82 84 Q150 66 232 22 Q158 76 82 84z" fill="#fff" opacity=".92"/></svg>`;
+}
 function artWing() {
   // a round red bird flapping after a trail of cherries, on the plain dark card like the others
   const f = (x, y) => `<g transform="translate(${x} ${y})"><path d="M-6 3 Q-5 -7 1 -12 Q6 -6 6 4" stroke="#4c8a3a" stroke-width="1.8" fill="none"/><path d="M1 -12 Q7 -18 14 -13 Q8 -7 1 -12z" fill="#5fb64c"/><circle cx="-6" cy="5" r="6" fill="#e8203f"/><circle cx="6" cy="7" r="6" fill="#e8203f"/><circle cx="-8" cy="3" r="1.6" fill="#fff" opacity=".8"/><circle cx="4" cy="5" r="1.6" fill="#fff" opacity=".8"/></g>`;
@@ -8621,7 +8862,7 @@ grid.innerHTML = CARDS.map(c => `<button class="card${c.tag === 'Christmas' ? ' 
   <span class="go"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg></span></button>`).join('');
 // categories: buttons over the cards. The choice stays while you go in and out of activities
 const CATS = [['all', 'All'], ['learn', 'Learn'], ['move', 'Move'], ['create', 'Create'], ['fun', 'Just for fun'], ['tools', 'Class tools'], ['touch', 'No camera needed']];
-const TOUCH_OK = ['wing', 'globe', 'line', 'pop', 'bubbles', 'strings', 'band', 'paint', 'magic', 'snowball', 'balloons', 'freeze'];   // each one checked with the camera off
+const TOUCH_OK = ['chop', 'wing', 'globe', 'line', 'pop', 'bubbles', 'strings', 'band', 'paint', 'magic', 'snowball', 'balloons', 'freeze'];   // each one checked with the camera off
 function showCat(c) {
   for (const b of $('#cats').children) { const on = b.dataset.cat === c; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); }
   for (const el of grid.children) el.hidden = c !== 'all' && (c === 'touch' ? !TOUCH_OK.includes(el.dataset.id) : CARDS.find(x => x.id === el.dataset.id).cat !== c);
