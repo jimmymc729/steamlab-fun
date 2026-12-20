@@ -8123,7 +8123,7 @@ EXP.globe = {
     if (this.scene === 'mix') { if (this.seen) this.key = SG_ORDER[(SG_ORDER.indexOf(this.key) + 1) % 4]; this.seen = true; } else this.key = this.scene;
     this.L = null; const old = this.bits, S = SG_SCENES[this.key]; this.fill(); this.bits.forEach((b, i) => { const o = old[i % old.length]; b.rest = false; b.x = o.x + rand(-.05, .05); b.y = Math.min(o.y, .6); b.vx = o.vx; b.vy = o.vy; }); this.m = 1;
   },
-  crew() { return people.filter(p => !p.lost); },
+  crew() { return people.filter(p => !p.lost); }, moving(p) { return !!this.busy && this.busy.get(p.id) > .45; },
   update(dt, t) {
     if (!this.bits) return;
     this.pt += dt;
@@ -8132,7 +8132,9 @@ EXP.globe = {
     // how hard the group is shaking: mostly the busiest half, so a few shy children don't hold it back
     const top = act.slice(0, Math.max(1, Math.ceil(act.length / 2))), e = act.length ? top.reduce((a, b) => a + b, 0) / top.length : 0;
     this.E += (e - this.E) * Math.min(1, dt * (e > this.E ? 7 : 3));
-    const still = ps.length ? ps.filter(p => p.motion < .7).length / ps.length : 1; this.calm = (this.calm ?? 1) + (still - (this.calm ?? 1)) * Math.min(1, dt * 4);
+    // a still person can read about .8 from camera jitter alone, and swaying, scratching an ear or a small wave is fine: only bigger moves that keep going for about half a second count as moving
+    const was1 = this.busy || new Map(); this.busy = new Map(); for (const p of ps) this.busy.set(p.id, clamp((was1.get(p.id) || 0) + (p.motion > 1.5 ? dt : -dt * 2), 0, .7));
+    const still = ps.length ? ps.filter(p => !this.moving(p)).length / ps.length : 1; this.calm = (this.calm ?? 1) + (still - (this.calm ?? 1)) * Math.min(1, dt * 4);
     if (this.phase === 'shake') {
       if (!this.said && this.pt > .4) { this.said = true; say('Shake it up!'); }
       if (this.E > .1) this.charge = Math.min(1, this.charge + dt * (.35 + this.E * .9) / 9.5);
@@ -8140,9 +8142,9 @@ EXP.globe = {
       this.jing = (this.jing || 0) - dt * this.E; if (this.E > .12 && this.jing < 0) { this.jing = rand(.05, .11); tone(pick([2093, 2349, 2637, 3136, 3520]) * rand(.99, 1.01), .16, { vol: .018 + .03 * this.E }); }
       if (this.charge >= 1) { this.next(); this.phase = 'settle'; this.pt = 0; this.note = 1.6; this.glow = 0; sfx.freeze(); say('Now freeze. Watch it settle.'); }
     } else if (this.phase === 'settle') {
-      if (this.pt > 1.5) {   // settles while they're still, waits when about half are moving, stirs up again when most are
-        const r = clamp((this.calm - .5) * 2, -.5, 1); this.m = clamp(this.m - dt * r / SG_SETTLE[this.len], 0, 1);
-        if (this.calm < .5 && this.E > .25) this.hush = 1.2;
+      if (this.pt > 1) {   // settles while they're still, waits when more than half are moving, stirs up a little when most are (never in the first 3 seconds)
+        const r = clamp((this.calm - .4) / .4, this.pt < 3 ? 0 : -.25, 1); this.m = clamp(this.m - dt * r / SG_SETTLE[this.len], 0, 1);
+        if (this.pt > 3 && this.calm < .4 && this.E > .3) this.hush = 1.2;
       }
       this.hush = Math.max(0, this.hush - dt);
       if (this.box === 'on' && (this.note -= dt) <= 0) {   // a music box that slows down as the snow thins
@@ -8236,7 +8238,7 @@ EXP.globe = {
   draw(t) {
     if (!this.bits) return; if (!this.L || this.L.key !== this.key) this.build(); if (!this.glass) this.buildGlass();
     const R = this.R, S = SG_SCENES[this.key], ps = this.crew(), shake = this.phase === 'shake', m = this.m, haze = clamp(m * 1.22 - .1, 0, 1);
-    for (const p of ps) { const hue = shake ? p.hue : p.motion > .7 ? 32 : 200; drawBody(p, shake ? .8 : .26 + .3 * m, hue); drawHands(p, shake ? 1 : .26 + .3 * m, hue); }
+    for (const p of ps) { const hue = shake ? p.hue : this.moving(p) ? 32 : 200; drawBody(p, shake ? .8 : .26 + .3 * m, hue); drawHands(p, shake ? 1 : .26 + .3 * m, hue); }
     g.save(); g.translate(this.cx + this.tilt * R * .5, this.cy); g.rotate(this.tilt);
     // light spilling out around the glass once it glows
     g.globalCompositeOperation = 'lighter'; const gl = this.glow; dot(shake ? 44 : 210, 0, 0, R * 1.65, .16 + .12 * this.E + .1 * gl, 90, 60); if (gl > 0) dot(38, 0, 0, R * 1.8, .3 * gl, 100, 60); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
@@ -8257,7 +8259,7 @@ EXP.globe = {
     flakes(false);
     g.globalAlpha = 1; g.restore();
     // the players show faintly inside the storm
-    if (haze > .05) { g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip(); g.rotate(-this.tilt); g.translate(-this.cx - this.tilt * R * .5, -this.cy); for (const p of ps) drawBody(p, (shake ? .5 : .5 * clamp(haze * 2 - 1, 0, 1)) * haze, shake ? p.hue : p.motion > .7 ? 32 : 200, 80); g.restore(); }
+    if (haze > .05) { g.save(); g.beginPath(); g.arc(0, 0, R, 0, TAU); g.clip(); g.rotate(-this.tilt); g.translate(-this.cx - this.tilt * R * .5, -this.cy); for (const p of ps) drawBody(p, (shake ? .5 : .5 * clamp(haze * 2 - 1, 0, 1)) * haze, shake ? p.hue : this.moving(p) ? 32 : 200, 80); g.restore(); }
     g.drawImage(this.glass, -this.gw / 2, -this.gh / 2 + R * .06, this.gw, this.gh);
     // a thin ring shows how far along: gold while shaking, blue while it settles
     const f = shake ? this.charge : this.phase === 'settle' ? 1 - m : 0; g.lineCap = 'round'; g.lineWidth = R * .022; if (this.phase !== 'done') { g.strokeStyle = 'rgba(190,215,255,.14)'; g.beginPath(); g.arc(0, 0, R * 1.045, Math.PI * .78, Math.PI * 2.22); g.stroke(); if (f > .005) { g.strokeStyle = shake ? '#ffd65a' : '#9fe0ff'; g.beginPath(); g.arc(0, 0, R * 1.045, Math.PI * .78, Math.PI * (.78 + 1.44 * f)); g.stroke(); } }
