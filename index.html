@@ -125,7 +125,7 @@ button.pill{font-family:inherit;color:inherit;cursor:default;text-align:left}.pi
 #hud .bar .ib, #hud .bar .pill{opacity:.8}
 #close{width:64px;height:64px}
 #close svg{width:34px;height:34px;stroke-width:3}
-#ctl{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:10px;flex-wrap:wrap;justify-content:center;
+#ctl{position:fixed;left:50%;width:max-content;bottom:24px;transform:translateX(-50%);display:flex;gap:10px;flex-wrap:wrap;justify-content:center;
   pointer-events:auto;max-width:94vw}
 .chips{display:flex;gap:4px;padding:5px;border-radius:999px;background:var(--glass);border:1px solid var(--line);
   backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);align-items:center}
@@ -206,6 +206,7 @@ button.pill{font-family:inherit;color:inherit;cursor:default;text-align:left}.pi
 @media (max-width:1100px){#title{display:none}}
 /* the message may shrink, the buttons never do, so the way out is always on screen */
 #hud .bar .ib{flex:none;white-space:nowrap}#hud .pill{min-width:0}#hud .pill b{flex:none}
+@media (max-width:700px),(max-height:500px){#ctl{bottom:12px;gap:6px}#ctl .chip{padding:9px 13px;font-size:14px}}
 @media (max-width:700px){#hud .bar{padding:12px;gap:6px}#hud .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hud #camBtn{font-size:0;gap:0}#camHelp .qBox{padding:16px}#camHelp .qHead h2{font-size:24px}#hud .bar #close{width:50px;height:50px}#close svg{width:28px;height:28px}#hud .pill{padding:7px 12px;gap:8px;border-radius:20px;font-size:14px;line-height:1.2}#camPop{left:12px!important;right:12px!important;max-height:calc(100vh - 100px);overflow-y:auto}#camPop .chips{flex-wrap:wrap;border-radius:22px}#camPop .chips span{width:100%;padding-top:4px}#camPop .chip{white-space:nowrap;padding:10px 14px}}@media (max-width:350px){#hud .bar{padding:10px 8px;gap:4px}#hud .pill{font-size:12px;padding:6px 8px;gap:6px}}
 #title{position:fixed;left:28px;top:22px;font-size:30px;font-weight:700;pointer-events:none;text-shadow:0 2px 16px rgba(0,0,0,.5)}
 </style>
@@ -289,7 +290,7 @@ function resize() {
   buildBg();
   if (cur && cur.resize) cur.resize();
 }
-addEventListener('resize', resize);
+addEventListener('resize', resize); addEventListener('resize', () => seeCtl()); new ResizeObserver(() => seeCtl()).observe($('#ctl'));
 
 const sprites = new Map();
 function glowSprite(hue, sat = 100, light = 62) {
@@ -332,7 +333,41 @@ function dot(hue, x, y, r, a = 1, sat, light) {
   g.globalAlpha = Math.min(1, a);
   g.drawImage(glowSprite(hue, sat, light), x - r, y - r, r * 2, r * 2);
 }
+// Keeps words on the screen and clear of the buttons along the bottom: long lines shrink a little, then wrap
+let ctlBox = null; const lows = [];
+const seeCtl = () => { const r = $('#ctl').getBoundingClientRect(); ctlBox = r.height > 4 ? r : null; };
 function text(t, x, y, size, opts = {}) {
+  t = String(t);
+  const small = W <= 960 || W < H, low = y > H * .7;
+  if ((small || low) && x >= 0 && x <= W && y >= 0 && y <= H) {
+    const m = g.getTransform();   // words drawn inside a moved or turned picture stay as they are
+    if (Math.abs(m.a - DPR) < .001 && !m.b && !m.e && !m.f) {
+      const al = opts.align || 'center'; g.font = `${opts.weight || 700} ${size}px ${FONT}`;
+      let w = g.measureText(t).width, lines = [t]; const room = W - 24;
+      if (w > room) {
+        const n = room / w > .8 || !t.includes(' ') ? 1 : Math.min(3, Math.ceil(w / room));
+        if (n > 1) {
+          const ws = t.split(' '), full = t.length / n; lines = []; let cur = '';
+          ws.forEach(q => { if (cur && lines.length < n - 1 && cur.length + q.length / 2 > full) { lines.push(cur); cur = q; } else cur = cur ? cur + ' ' + q : q; });
+          lines.push(cur); w = Math.max(...lines.map(l => g.measureText(l).width));
+        }
+        if (w > room) { size *= room / w; w = room; }
+        if (n > 1 && !low) { size *= 1.4 / n; w *= 1.4 / n; }   // a wrapped title takes no more height than its neighbours can spare
+      }
+      if (small) x = al === 'left' ? Math.min(x, W - 12 - w) : al === 'right' ? Math.max(x, w + 12) : clamp(x, w / 2 + 12, W - 12 - w / 2);
+      const lh = size * 1.22, h = lh * lines.length; let top = low ? y + lh / 2 - h : y - h / 2;
+      if (low) {
+        const L = al === 'left' ? x : al === 'right' ? x - w : x - w / 2;
+        if (ctlBox && top + h > ctlBox.top - 6 && L < ctlBox.right + 8 && L + w > ctlBox.left - 8) top = ctlBox.top - 6 - h;
+        for (const b of lows) if (b.t !== t && top < b.b && top + h > b.a && L < b.r && L + w > b.l && (top + h / 2 !== y || b.moved)) top = b.a - h;
+        lows.push({ t, a: top, b: top + h, l: L, r: L + w, moved: Math.abs(top + h / 2 - y) > 1 });
+      }
+      lines.forEach((l, i) => drawText(l, x, top + lh * (i + .5), size, opts)); return;
+    }
+  }
+  drawText(t, x, y, size, opts);
+}
+function drawText(t, x, y, size, opts) {
   g.globalCompositeOperation = 'source-over';
   g.font = `${opts.weight || 700} ${size}px ${FONT}`;
   g.textAlign = opts.align || 'center'; g.textBaseline = 'middle';
@@ -2137,7 +2172,7 @@ EXP.copy = {
     }
     if (this.phase === 'ready') {
       const n = Math.ceil(this.pt);
-      text(n > 3 ? 'Copy the coach!' : String(n), W / 2, H * .42, H * (n > 3 ? .08 : .16), { color: '#ffffff', alpha: .55 + .45 * (this.pt % 1), edge: 'rgba(10,20,50,.7)' });
+      text(n > 3 ? 'Copy the coach!' : String(n), W / 2, W < H && n > 3 ? cy - ch / 2 - H * .06 : H * .42, H * (n > 3 ? .08 : .16), { color: '#ffffff', alpha: .55 + .45 * (this.pt % 1), edge: 'rgba(10,20,50,.7)' });
       text('Match the shape and hold it. Your body turns green when you have it.', W / 2, H * .9, H * .032, { weight: 600, color: '#ffffff', edge: 'rgba(10,20,50,.7)' });
     } else if (this.phase === 'end') {
       const a = Math.min(1, this.pt * 3);
@@ -2146,7 +2181,7 @@ EXP.copy = {
       if (this.newBest && this.score) text('New best!', W / 2, H * .51, H * .045, { color: '#8dffb0', alpha: a * (.8 + .2 * Math.sin(this.pt * 5)), edge: 'rgba(10,20,50,.7)' });
       if (this.pt > 2) text('Press New game to play again', W / 2, H * .9, H * .032, { weight: 600, color: '#ffffff', alpha: Math.min(1, (this.pt - 2) * 2), edge: 'rgba(10,20,50,.7)' });
     }
-    if (!kids.length && this.phase !== 'end' && camOK && poseState === 'ready') text('Stand where the camera can see you', W / 2, H * .5, H * .04, { weight: 600, color: '#d6e2ff' });
+    if (!kids.length && this.phase !== 'end' && camOK && poseState === 'ready') text('Stand where the camera can see you', W / 2, H * (this.phase === 'ready' ? .6 : .5), H * .04, { weight: 600, color: '#d6e2ff' });
   },
   drawPartners(t, kids) {
     const pairs = this.pairs || [];
@@ -7101,7 +7136,7 @@ EXP.letters = {
     }
   },
   // where each letter of the word sits on the card at the top
-  slot(i) { const n = this.Q ? this.Q.L.length : 1, h = H * .12, st = h * 1.02, pic = h * 1.5, wide = n * st + pic, x0 = W / 2 - wide / 2; return { x: x0 + pic + st * (i + .5), y: H * .215, h, px: x0 + h * .55, wide }; },
+  slot(i) { const n = this.Q ? this.Q.L.length : 1, h = Math.min(H * .12, (W - 20) / ((this.mode === 'spell' || !this.Q ? n * 1.02 + 1.5 : 2.75 + this.Q.w.length * .45) + .5)), st = h * 1.02, pic = h * 1.5, wide = n * st + pic, x0 = W / 2 - wide / 2; return { x: x0 + pic + st * (i + .5), y: H * .215, h, px: x0 + h * .55, wide }; },
   /* the example: a simple character making the letter. With act, the parts that are moving turn yellow */
   mini(c, x, y, h, a = 1, hue = BL[c].hue, act = null) {
     const v = act ? act.A : BL[c].vec, lit = act ? act.lit : 1, sc = h * .15, P = drawBuddy(x, y - h * .12, sc, v, { on: act ? act.on : '', dim: lit * .45, a, legs: [4, 6].filter(k => Math.abs(BL[c].vec[k] - BL_REST[k]) > 8) });
@@ -7109,9 +7144,9 @@ EXP.letters = {
   },
   /* the big example card: the letter, a character acting it out step by step, and what to do */
   coach(c, t) {
-    const h = H * .5, w = Math.min(H * .46, W * .27), x = w / 2 + H * .02, y = H * .55, A = blActing(c, t), hue = BL[c].hue, gs = h * .2;
+    const h = H * .5, w = Math.min(H * .46, W * (W < H ? .38 : .27)), x = w / 2 + H * .02, y = H * .55, A = blActing(c, t), hue = BL[c].hue, gs = h * .2;
     this.card(x, y, w, h, hue, 1, A.lit * .7); blNeon(blGlyph(c, x - w / 2 + gs * .72, y - h / 2 + gs * .78, gs), hue, gs * .14);
-    this.mini(c, x + w * .04, y - h * .06, h * .9, 1, hue, A);
+    this.mini(c, x + w * .04, y - h * .06, Math.min(h * .9, w * 2), 1, hue, A);
     if (A.n > 1) for (let i = 0; i < A.n; i++) { const X = x + w / 2 - H * .03 - (A.n - 1 - i) * H * .048, Y = y - h / 2 + H * .034, now = A.lit > 0 || i <= A.step; g.globalAlpha = 1; g.fillStyle = A.lit > 0 || i < A.step ? '#5af08c' : now ? '#ffd84a' : 'rgba(160,185,255,.25)'; g.beginPath(); g.arc(X, Y, H * .019, 0, TAU); g.fill(); text(String(i + 1), X, Y + H * .001, H * .025, { color: now ? '#0c1336' : '#d6e2ff' }); }
     EXP.pop.words(A.say, x, y + h * .415, w * .9, H * .075, H * .034, { weight: 700, color: A.lit > 0 ? '#9dffbd' : '#ffe08a' });
   },
@@ -7143,7 +7178,7 @@ EXP.letters = {
     // the card: a picture and the letters, lighting up as they are made
     const S = this.slot(0), won = this.phase === 'word', snd = this.mode === 'sound'; this.fits = this.fits || 0;
     let wide = S.wide, rest = '';
-    if (this.mode !== 'spell') { rest = Q.w.slice(1); g.font = `700 ${H * .085}px ${FONT}`; wide = S.h * 2.75 + g.measureText(rest).width; }
+    if (this.mode !== 'spell') { rest = Q.w.slice(1); g.font = `700 ${S.h * .71}px ${FONT}`; wide = S.h * 2.75 + g.measureText(rest).width; }
     const left = W / 2 - wide / 2, off = this.mode === 'spell' ? 0 : left - S.px + S.h * .55; this.off = off;
     this.card(W / 2, S.y, wide + H * .06, S.h * 1.5, won ? 135 : 210, 1, won ? 1 : 0);
     text(Q.e, S.px + off, S.y + H * .004, S.h * .95);
@@ -7153,10 +7188,10 @@ EXP.letters = {
       else if (snd) { g.strokeStyle = 'rgba(255,255,255,.7)'; g.lineWidth = H * .006; g.lineCap = 'round'; g.beginPath(); g.moveTo(x - s.h * .28, s.y + s.h * .42); g.lineTo(x + s.h * .28, s.y + s.h * .42); g.stroke(); if (now) text('?', x, s.y, s.h * .7, { color: '#ffe08a' }); }
       else { g.globalAlpha = now ? .75 + .25 * Math.sin(t * 5) : .3; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = now ? `hsl(${BL[ch].hue},100%,82%)` : '#9fb4e8'; g.lineWidth = s.h * .09; g.beginPath(); for (const q of blGlyph(ch, x, s.y, s.h * .8)) q.forEach(([X, Y], j) => j ? g.lineTo(X, Y) : g.moveTo(X, Y)); g.stroke(); g.globalAlpha = 1; }
     });
-    if (rest) text(rest, S.x + off + S.h * .5, S.y + H * .004, H * .085, { align: 'left' });
+    if (rest) text(rest, S.x + off + S.h * .5, S.y + H * .004, S.h * .71, { align: 'left' });
     // how to make it: one big example, or the choices
     if (snd) Q.ch.forEach((o, i) => {
-      const h = H * (Q.ch.length > 2 ? .3 : .36), m = h * .56 + H * .02, x = i % 2 ? W - m : m, y = Q.ch.length > 2 ? H * (.47 + .33 * (i >> 1)) : H * .55, on = ks.some(k => k.c === o.c && k.hold > .05), a = o.out ? .28 : 1;
+      const h = Math.min(H * (Q.ch.length > 2 ? .3 : .36), W * .41), m = h * .56 + Math.min(H * .02, W * .02), x = i % 2 ? W - m : m, y = Q.ch.length > 2 ? H * .47 + Math.min(H * .33, W < H ? h * 1.15 : H) * (i >> 1) : H * .55, on = ks.some(k => k.c === o.c && k.hold > .05), a = o.out ? .28 : 1;
       this.card(x, y, h * 1.12, h, BL[o.c].hue, a, on ? 1 : 0); blNeon(blGlyph(o.c, x - h * .36, y - h * .27, h * .28), BL[o.c].hue, h * .04, a); this.mini(o.c, x + h * .17, y, h, a);
     });
     else if (this.phase === 'ask') this.coach(c, this.qT);
@@ -7167,9 +7202,10 @@ EXP.letters = {
       blNeon(f.from.map((st, i) => st.map(([x, y], j) => [lerp(x + (X - cx), G[i][j][0], q), lerp(y + (Y - cy), G[i][j][1], q)])), b.hue, h * .13 * lerp(.7, 1, q), a);
     }
     const none = !ks.length && this.phase === 'ask';
-    if (none) text(camOK ? 'Stand where the camera can see you' : 'This one needs the camera', W / 2, H * .55, H * .045, { weight: 600, edge });
-    if (this.len) text(`${this.n} of ${this.len}`, W * .05, H * .2, H * .03, { weight: 600, color: '#ffe08a', align: 'left' });
-    if (this.who) whoTag(this, W * .05, H * .245);
+    if (none) text(camOK ? 'Stand where the camera can see you' : 'This one needs the camera', W / 2, H * (W < H ? .87 : .55), H * (W < H ? .034 : .045), { weight: 600, edge });
+    const tall = W < H, nx = tall ? W * .38 + H * .04 : W * .05, ny = tall ? S.y + S.h * .75 + H * .03 : H * .2;   // on a tall screen the word takes the whole width, so the count goes under it
+    if (this.len) text(`${this.n} of ${this.len}`, nx, ny, H * .03, { weight: 600, color: '#ffe08a', align: 'left' });
+    if (this.who) whoTag(this, nx, ny + H * .045);
   }
 };
 
@@ -9344,7 +9380,7 @@ function frame(now) {
   if (cur) playTick(gap, people.some(p => !p.lost));
   statusT -= dt; if (statusT <= 0) { statusT = .5; paintStatus(); }
 
-  drawBg(t, dt);
+  drawBg(t, dt); lows.length = 0;
   if (cur) {
     cur.update(dt, t);
     updateFx(dt);
