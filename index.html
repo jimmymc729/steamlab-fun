@@ -61,8 +61,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .ib.txt{width:auto;padding:0 18px;border-radius:999px;font-size:17px;font-weight:600;gap:8px;display:flex;align-items:center}
 
 button.pill{font-family:inherit;color:inherit;cursor:default;text-align:left}.pill.fix{cursor:pointer;border-color:rgba(255,160,180,.55)}.pill.fix:hover{background:rgba(40,56,120,.7)}
-#hubCam,#camBtn{position:relative}.ib.camOff{background:rgba(150,32,66,.62);border-color:rgba(255,140,165,.6)}.ib.camOff:hover{background:rgba(176,42,80,.75)}#camAsk{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:clamp(16px,2.4vh,26px)}#camAsk[hidden]{display:none}#camAsk button{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 30px 10px 24px;border-radius:999px;font-size:clamp(20px,1.6vw,26px);font-weight:700;color:#10204a;background:linear-gradient(180deg,#ffe27a,#ffc93c);box-shadow:0 8px 30px rgba(255,200,60,.35);transition:transform .15s}#camAsk button:hover{transform:scale(1.03)}#camAsk button:active{transform:scale(.97)}#camAsk svg{width:32px;height:32px;fill:none;stroke:#10204a;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}#camAsk p{font-size:17px;color:#cfdcff;text-align:center}
-#hud .bar #camBtn.camOff{opacity:1;color:#10204a;background:linear-gradient(180deg,#ffe27a,#ffc93c);border-color:#ffe9a6;box-shadow:0 4px 20px rgba(255,200,60,.35)}#camBtn.camOff svg{stroke:#10204a}
+#hubCam,#camBtn{position:relative}#hubCam span{white-space:nowrap}.ib.camOff,#hud .bar #camBtn.camOff{opacity:1;background:linear-gradient(120deg,#3fb4ff,#7a5cff);border-color:rgba(190,215,255,.45)}.ib.camOff:hover,#hud .bar #camBtn.camOff:hover{background:linear-gradient(120deg,#3fb4ff,#7a5cff);filter:brightness(1.1)}#hub .pill.fix{display:none}@media (min-width:701px){#hud .pill.fix{display:none}}@media (min-width:701px) and (max-width:960px){#hubClass>span,#hubCam>span{display:none}#hub .bar #hubCam{width:52px;padding:0;justify-content:center}}#camSub button{font:inherit;font-weight:600;color:#8fd0ff;text-decoration:underline;text-underline-offset:4px;text-decoration-thickness:2px;padding:6px 2px;margin:-6px 0;background:none;border:0;cursor:pointer}#camSub button:hover{color:#c4e6ff}
 .ib.camWait svg{animation:camWait 1s ease-in-out infinite alternate}@keyframes camWait{to{opacity:.35}}
 #camHelp{position:fixed;inset:0;z-index:21;display:none;place-items:center;background:rgba(4,6,22,.8);padding:16px}#camHelp.on{display:grid}
 #camHelp .qBox{width:min(760px,100%);gap:16px;outline:none}#camHelp .chWhy{font-size:19px;line-height:1.45;color:#d6e2ff}
@@ -203,7 +202,7 @@ button.pill{font-family:inherit;color:inherit;cursor:default;text-align:left}.pi
 .whFoot{display:flex;justify-content:center;position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;padding:12px 0 18px}.whFoot .chip{font-size:20px;padding:14px 30px}
 #hubClass{flex:none}#hubClass span{white-space:nowrap}#hub .bar .ib{flex-shrink:0}
 @media (max-width:1000px){#hubSave{font-size:0;gap:0;padding:0;border:0}}
-@media (max-width:700px){#hub .bar{padding:14px;gap:8px}#hub .logo{font-size:20px;gap:8px}#hub .logo img{width:32px;height:32px}#hub .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hubClass span,#status{display:none}#hubClass{position:relative}#hubSave{position:absolute;top:1px;right:1px;font-size:0;padding:0;margin:0;border:0}#hubSave::before{width:12px;height:12px;box-shadow:0 0 0 3px #141b45}#hub .pill{padding:12px}.clRow{grid-template-columns:1fr}}
+@media (max-width:700px){#hub .bar{padding:14px;gap:8px}#hub .logo{font-size:20px;gap:8px}#hub .logo img{width:32px;height:32px}#hub .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hubClass span,#hubCam span,#status{display:none}#hubClass{position:relative}#hubSave{position:absolute;top:1px;right:1px;font-size:0;padding:0;margin:0;border:0}#hubSave::before{width:12px;height:12px;box-shadow:0 0 0 3px #141b45}#hub .pill{padding:12px}.clRow{grid-template-columns:1fr}}
 @media (max-width:1100px){#title{display:none}}
 /* the message may shrink, the buttons never do, so the way out is always on screen */
 #hud .bar .ib{flex:none;white-space:nowrap}#hud .pill{min-width:0}#hud .pill b{flex:none}
@@ -228,7 +227,6 @@ button.pill{font-family:inherit;color:inherit;cursor:default;text-align:left}.pi
   </div>
   <h1>Move your body to play</h1>
   <p class="sub" id="camSub">Stand back so the camera can see you, then pick an activity.</p>
-  <div id="camAsk" hidden><button><svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/></svg><span>Turn on the camera</span></button><p>The games follow how you move. The picture stays on this device.</p></div>
   <button id="tvBtn"><i><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg></i>For teachers: see how it works</button>
   <div class="cats" id="cats" role="group" aria-label="Categories"></div>
   <div class="grid" id="grid"></div>
@@ -9227,16 +9225,23 @@ function toggleFull() {
 $('#hubFull').onclick = $('#fullBtn').onclick = toggleFull;
 const CAMLBL = { off: 'Picture hidden', dim: 'Camera dim', on: 'Camera on' };
 const LOOKLBL = { color: 'Color', bw: 'Black & white', soft: 'Blurred room', spot: 'Spotlight' };
+// the line under the heading says when the camera is off, and how to get it back
+const SUB_ON = $('#camSub').textContent;
+const SUB_OFF = { off: ['The camera is off. ', 'Turn it on'], blocked: ['The browser is blocking the camera. ', 'Let it in'], busy: ['Something else is using the camera. ', 'Try again'], none: ['No camera found. ', 'Try again'], ended: ['The camera stopped. ', 'Turn it on'] };
+function paintCamSub(off) {
+  const t = off && (SUB_OFF[camErr] || SUB_OFF.off), html = t ? `${t[0]}<button>${t[1]}</button> to play with your body.` : SUB_ON;
+  if ($('#camSub').dataset.t !== html) { $('#camSub').dataset.t = html; $('#camSub').innerHTML = html; }
+}
 function paintCamBtn() {
   const off = !camOK && !camWait;
   $('#camBtn').innerHTML = (off ? ICON.camOff : ICON.cam) + (camWait ? 'Starting…' : off ? 'Turn on camera' : camView === 'off' ? CAMLBL.off : (camView === 'dim' ? 'Dim, ' : '') + LOOKLBL[camLook]);
-  $('#hubCam').innerHTML = off ? ICON.camOff : ICON.cam;
+  $('#hubCam').innerHTML = off ? ICON.camOff + '<span>Turn on camera</span>' : ICON.cam; $('#hubCam').classList.toggle('txt', off);
   for (const b of [$('#camBtn'), $('#hubCam')]) { b.classList.toggle('camOff', off); b.classList.toggle('camWait', camWait); }
-  $('#camAsk').hidden = !off; $('#camSub').hidden = off; $('#camBtn').title = off ? 'Turn the camera on' : 'Camera';
+  paintCamSub(off); $('#camBtn').title = off ? 'Turn the camera on' : 'Camera';
   const l = camWait ? 'Camera starting' : off ? 'Turn the camera on' : 'Turn the camera off'; $('#hubCam').title = l; $('#hubCam').setAttribute('aria-label', l);
 }
 function paintCam() { paintCamBtn(); paintStatus(); if ($('#camPop').classList.contains('on')) openCamPop(); }
-$('#camAsk button').onclick = () => setCamera(true);
+$('#camSub').onclick = e => { if (e.target.closest('button')) setCamera(true); };
 $('#hubCam').onclick = () => { if (!camWait) setCamera(!camOK); };
 $('#status').onclick = $('#status2').onclick = () => { if (camTried && !camOK) setCamera(true); };
 function paintCamPop() {
