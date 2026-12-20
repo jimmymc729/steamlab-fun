@@ -344,6 +344,7 @@ function text(t, x, y, size, opts = {}) {
     if (Math.abs(m.a - DPR) < .001 && !m.b && !m.e && !m.f) {
       const al = opts.align || 'center'; g.font = `${opts.weight || 700} ${size}px ${FONT}`;
       let w = g.measureText(t).width, lines = [t]; const room = W - 24;
+      const hint = low && !opts.put && w > size * 3 && (al !== 'center' || Math.abs(x - W / 2) < 2);   // captions on cards and bubbles stay where they were put
       if (w > room) {
         const n = room / w > .8 || !t.includes(' ') ? 1 : Math.min(3, Math.ceil(w / room));
         if (n > 1) {
@@ -356,10 +357,10 @@ function text(t, x, y, size, opts = {}) {
       }
       if (small) x = al === 'left' ? Math.min(x, W - 12 - w) : al === 'right' ? Math.max(x, w + 12) : clamp(x, w / 2 + 12, W - 12 - w / 2);
       const lh = size * 1.22, h = lh * lines.length; let top = low ? y + lh / 2 - h : y - h / 2;
-      if (low) {
+      if (hint) {
         const L = al === 'left' ? x : al === 'right' ? x - w : x - w / 2;
         if (ctlBox && top + h > ctlBox.top - 6 && L < ctlBox.right + 8 && L + w > ctlBox.left - 8) top = ctlBox.top - 6 - h;
-        for (const b of lows) if (b.t !== t && top < b.b && top + h > b.a && L < b.r && L + w > b.l && (top + h / 2 !== y || b.moved)) top = b.a - h;
+        for (const b of lows) if (b.t !== t && top < b.b && top + h > b.a && L < b.r && L + w > b.l && (Math.abs(top + h / 2 - y) > 1 || b.moved)) top = b.a - h;
         lows.push({ t, a: top, b: top + h, l: L, r: L + w, moved: Math.abs(top + h / 2 - y) > 1 });
       }
       lines.forEach((l, i) => drawText(l, x, top + lh * (i + .5), size, opts)); return;
@@ -6567,7 +6568,7 @@ EXP.pop = {
     if (this.fits.size > 300) this.fits.clear();
     if (document.fonts ? document.fonts.check('700 20px Fredoka') : true) this.fits.set(key, best); return best;
   },
-  words(txt, x, y, maxW, maxH, maxS, opts) { const f = this.fit(txt, maxW, maxH, maxS); f.lines.forEach((l, i) => text(l, x, y + (i - (f.lines.length - 1) / 2) * f.size * 1.12, f.size, opts)); return f.size; },
+  words(txt, x, y, maxW, maxH, maxS, opts) { const f = this.fit(txt, maxW, maxH, maxS); f.lines.forEach((l, i) => text(l, x, y + (i - (f.lines.length - 1) / 2) * f.size * 1.12, f.size, { ...opts, put: true })); return f.size; },
   drawBubble(b, t) {
     const pulse = this.phase === 'ask' && b.ok && this.tries >= 2 && !b.side ? .06 * (1 + Math.sin(t * 7)) : 0;   // after two misses, a gentle nudge
     const rr = b.r * (1 + .02 * Math.sin(t * 3 + b.ph) + pulse + .12 * clamp(b.hold / PA_HOLD[this.hold], 0, 1)), fade = b.st === 'off' ? .45 : 1;
