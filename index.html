@@ -60,6 +60,16 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .ib svg{width:26px;height:26px;stroke:#fff;fill:none;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 .ib.txt{width:auto;padding:0 18px;border-radius:999px;font-size:17px;font-weight:600;gap:8px;display:flex;align-items:center}
 
+button.pill{font-family:inherit;color:inherit;cursor:default;text-align:left}.pill.fix{cursor:pointer;border-color:rgba(255,160,180,.55)}.pill.fix:hover{background:rgba(40,56,120,.7)}
+#hubCam,#camBtn{position:relative}.ib.camOff{background:rgba(150,32,66,.62);border-color:rgba(255,140,165,.6)}.ib.camOff:hover{background:rgba(176,42,80,.75)}#camAsk{display:flex;flex-direction:column;align-items:center;gap:10px;margin-top:clamp(16px,2.4vh,26px)}#camAsk[hidden]{display:none}#camAsk button{display:flex;align-items:center;gap:12px;min-height:60px;padding:10px 30px 10px 24px;border-radius:999px;font-size:clamp(20px,1.6vw,26px);font-weight:700;color:#10204a;background:linear-gradient(180deg,#ffe27a,#ffc93c);box-shadow:0 8px 30px rgba(255,200,60,.35);transition:transform .15s}#camAsk button:hover{transform:scale(1.03)}#camAsk button:active{transform:scale(.97)}#camAsk svg{width:32px;height:32px;fill:none;stroke:#10204a;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}#camAsk p{font-size:17px;color:#cfdcff;text-align:center}
+#hud .bar #camBtn.camOff{opacity:1;color:#10204a;background:linear-gradient(180deg,#ffe27a,#ffc93c);border-color:#ffe9a6;box-shadow:0 4px 20px rgba(255,200,60,.35)}#camBtn.camOff svg{stroke:#10204a}
+.ib.camWait svg{animation:camWait 1s ease-in-out infinite alternate}@keyframes camWait{to{opacity:.35}}
+#camHelp{position:fixed;inset:0;z-index:21;display:none;place-items:center;background:rgba(4,6,22,.8);padding:16px}#camHelp.on{display:grid}
+#camHelp .qBox{width:min(760px,100%);gap:16px;outline:none}#camHelp .chWhy{font-size:19px;line-height:1.45;color:#d6e2ff}
+.chSteps{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:14px}.chStep{display:flex;flex-direction:column;gap:12px;padding:16px;border-radius:20px;background:rgba(255,255,255,.05);border:1px solid var(--line);font-size:19px;line-height:1.4}
+.chStep p{display:flex;gap:10px}.chStep i{flex:none;display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#5a6cff;font-style:normal;font-weight:700;font-size:17px}.chStep svg{width:100%;height:auto;display:block;border-radius:14px}
+#camHelp .chNo{font-size:18px;color:#ffc2cf;font-weight:600}#camHelp .chNo[hidden]{display:none}#camHelp .chBtns{display:flex;flex-wrap:wrap;gap:10px}#camHelp .chBtns .chip{min-height:48px;padding:10px 22px;font-size:18px}
+
 /* ---------- the video for teachers ---------- */
 #tvBtn{margin-top:clamp(14px,2vh,22px);flex:none;display:flex;align-items:center;gap:12px;min-height:52px;padding:8px 24px 8px 10px;border-radius:999px;font-size:clamp(17px,1.3vw,22px);font-weight:600;color:#fff;background:rgba(90,120,255,.2);border:1.5px solid rgba(170,200,255,.45);transition:transform .15s,background .15s}
 #tvBtn:hover{background:rgba(110,140,255,.36)}#tvBtn:active{transform:scale(.96)}#tvBtn:focus-visible,#tv button:focus-visible{outline:3px solid #8fd8ff;outline-offset:2px}
@@ -193,11 +203,11 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 .whFoot{display:flex;justify-content:center;position:sticky;bottom:-22px;margin-bottom:-22px;background:#0d1434;padding:12px 0 18px}.whFoot .chip{font-size:20px;padding:14px 30px}
 #hubClass{flex:none}#hubClass span{white-space:nowrap}#hub .bar .ib{flex-shrink:0}
 @media (max-width:1000px){#hubSave{font-size:0;gap:0;padding:0;border:0}}
-@media (max-width:700px){#hub .bar{padding:14px;gap:8px}#hub .logo{font-size:20px;gap:8px}#hub .logo img{width:32px;height:32px}#hub .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hubClass span,#status span{display:none}#hubClass{position:relative}#hubSave{position:absolute;top:1px;right:1px;font-size:0;padding:0;margin:0;border:0}#hubSave::before{width:12px;height:12px;box-shadow:0 0 0 3px #141b45}#hub .pill{padding:12px}.clRow{grid-template-columns:1fr}}
+@media (max-width:700px){#hub .bar{padding:14px;gap:8px}#hub .logo{font-size:20px;gap:8px}#hub .logo img{width:32px;height:32px}#hub .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hubClass span,#status{display:none}#hubClass{position:relative}#hubSave{position:absolute;top:1px;right:1px;font-size:0;padding:0;margin:0;border:0}#hubSave::before{width:12px;height:12px;box-shadow:0 0 0 3px #141b45}#hub .pill{padding:12px}.clRow{grid-template-columns:1fr}}
 @media (max-width:1100px){#title{display:none}}
 /* the message may shrink, the buttons never do, so the way out is always on screen */
 #hud .bar .ib{flex:none;white-space:nowrap}#hud .pill{min-width:0}#hud .pill b{flex:none}
-@media (max-width:700px){#hud .bar{padding:12px;gap:6px}#hud .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hud #camBtn{font-size:0;gap:0}#hud .bar #close{width:50px;height:50px}#close svg{width:28px;height:28px}#hud .pill{padding:7px 12px;gap:8px;border-radius:20px;font-size:14px;line-height:1.2}#camPop{left:12px!important;right:12px!important;max-height:calc(100vh - 100px);overflow-y:auto}#camPop .chips{flex-wrap:wrap;border-radius:22px}#camPop .chips span{width:100%;padding-top:4px}#camPop .chip{white-space:nowrap;padding:10px 14px}}@media (max-width:350px){#hud .bar{padding:10px 8px;gap:4px}#hud .pill{font-size:12px;padding:6px 8px;gap:6px}}
+@media (max-width:700px){#hud .bar{padding:12px;gap:6px}#hud .bar .ib{width:42px;height:42px;padding:0;justify-content:center}#hud #camBtn{font-size:0;gap:0}#camHelp .qBox{padding:16px}#camHelp .qHead h2{font-size:24px}#hud .bar #close{width:50px;height:50px}#close svg{width:28px;height:28px}#hud .pill{padding:7px 12px;gap:8px;border-radius:20px;font-size:14px;line-height:1.2}#camPop{left:12px!important;right:12px!important;max-height:calc(100vh - 100px);overflow-y:auto}#camPop .chips{flex-wrap:wrap;border-radius:22px}#camPop .chips span{width:100%;padding-top:4px}#camPop .chip{white-space:nowrap;padding:10px 14px}}@media (max-width:350px){#hud .bar{padding:10px 8px;gap:4px}#hud .pill{font-size:12px;padding:6px 8px;gap:6px}}
 #title{position:fixed;left:28px;top:22px;font-size:30px;font-weight:700;pointer-events:none;text-shadow:0 2px 16px rgba(0,0,0,.5)}
 </style>
 </head>
@@ -210,13 +220,15 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
   <div class="bar">
     <a class="logo" href="https://moveit.fun/"><img src="favicon.svg" alt=""><b style="font-weight:inherit">Moveit<span>.fun</span></b></a>
     <div class="spacer"></div>
-    <div class="pill" id="status"><b></b><span>Starting the camera…</span></div>
+    <button class="pill" id="status"><b></b><span>Starting the camera…</span></button>
     <button class="ib txt" id="hubClass" title="My class" aria-label="My class"><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-4 3-6.5 6.5-6.5s6.5 2.5 6.5 6.5M16 4.8a3.5 3.5 0 010 6.4M18.5 14.2c2 .9 3 3 3 5.8"/></svg><span>My class</span><em id="hubSave" hidden></em></button>
+    <button class="ib" id="hubCam"></button>
     <button class="ib" id="hubSound" title="Sound"></button>
     <button class="ib" id="hubFull" title="Full screen"></button>
   </div>
   <h1>Move your body to play</h1>
-  <p class="sub">Stand back so the camera can see you, then pick an activity.</p>
+  <p class="sub" id="camSub">Stand back so the camera can see you, then pick an activity.</p>
+  <div id="camAsk" hidden><button><svg viewBox="0 0 24 24"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/></svg><span>Turn on the camera</span></button><p>The games follow how you move. The picture stays on this device.</p></div>
   <button id="tvBtn"><i><svg viewBox="0 0 24 24"><path d="M7 4.5v15l12.5-7.5z"/></svg></i>For teachers: see how it works</button>
   <div class="cats" id="cats" role="group" aria-label="Categories"></div>
   <div class="grid" id="grid"></div>
@@ -229,7 +241,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
   <div id="title"></div>
   <div class="bar">
     <div class="spacer"></div>
-    <div class="pill" id="status2"><b></b><span></span></div>
+    <button class="pill" id="status2"><b></b><span></span></button>
     <button class="ib txt" id="camBtn" title="Camera view"></button>
     <button class="ib" id="sndBtn" title="Sound"></button>
     <button class="ib" id="fullBtn" title="Full screen"></button>
@@ -243,6 +255,7 @@ button{font-family:inherit;color:inherit;border:0;background:none;cursor:pointer
 <div id="cls"></div>
 <div id="who"></div>
 <div id="tv"></div>
+<div id="camHelp"></div>
 
 <script type="module">
 /* =========================================================
@@ -830,20 +843,39 @@ function camMap() {
   const s = Math.max(W / vw, H / vh), dw = vw * s, dh = vh * s;
   return { ox: (W - dw) / 2, oy: (H - dh) / 2, dw, dh };
 }
+// The camera can be turned off (it really stops, and so does its light) and on again. The choice is remembered.
+let camOff = store.get('cam', 'on') === 'off', camWait = false, camErr = '', camTry = 0;
+const CAM_SAYS = { off: 'Camera off', blocked: 'Camera blocked', busy: 'Camera is busy', none: 'No camera found', ended: 'Camera stopped' };
+function camLost(why) { camOK = false; camWait = false; camTried = true; camErr = why; camMsg = CAM_SAYS[why]; paintCam(); }
+function dropCamera() {
+  const st = video.srcObject; video.srcObject = null; if (st) for (const t of st.getTracks()) { t.onended = null; t.stop(); }
+  maskReady = false;
+}
 async function initCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) return camLost('none');
+  const me = ++camTry; camWait = true; camTried = false; paintCam();
   try {
     const st = await navigator.mediaDevices.getUserMedia({
       video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false
     });
+    if (me !== camTry) { for (const t of st.getTracks()) t.stop(); return; }   // turned off while it was starting
     video.srcObject = st;
-    await video.play();
-    camOK = true;
+    for (const t of st.getVideoTracks()) t.onended = () => { if (video.srcObject === st) { dropCamera(); camLost('ended'); } };   // unplugged, or switched off in the browser
+    await video.play(); if (me !== camTry) return;
+    camOK = true; camTried = true; camWait = false; camErr = ''; $('#camHelp').classList.contains('on') && shutCamHelp(); paintCam();
   } catch (e) {
-    camOK = false;
-    camMsg = (e && e.name === 'NotAllowedError') ? 'Camera blocked' : 'No camera found';
+    if (me !== camTry) return; dropCamera(); const n = e && e.name;
+    camLost(n === 'NotAllowedError' || n === 'SecurityError' ? 'blocked' : n === 'NotReadableError' || n === 'AbortError' ? 'busy' : 'none');
   }
-  camTried = true; paintStatus();
 }
+async function setCamera(on) {
+  if (!on) { camOff = true; store.set('cam', 'off'); camTry++; dropCamera(); return camLost('off'); }
+  if (camWait || camOK) return; camOff = false; store.set('cam', 'on');
+  const t0 = performance.now(); await initCamera();
+  if (!camOK && !camOff && !camWait && (camErr !== 'blocked' || performance.now() - t0 < 700)) openCamHelp();   // a blocked camera fails at once, without a question: show how to allow it
+}
+// allowed in the browser's own settings: start without another tap
+navigator.permissions?.query({ name: 'camera' }).then(p => { p.onchange = () => { if (p.state === 'granted' && !camOff && !camOK && !camWait) initCamera(); }; }).catch(() => {});
 async function initPose() {
   try {
     const vision = await import(`${MP_CDN}/vision_bundle.mjs`);
@@ -9125,6 +9157,7 @@ function openVideo() {
 }
 $('#tvBtn').onclick = openVideo;
 addEventListener('keydown', e => {
+  if ($('#camHelp').classList.contains('on')) { if (e.key === 'Escape') shutCamHelp(); return; }
   if ($('#tv').classList.contains('on')) { if (e.key === 'Escape') $('#tv .tvX').click(); return; }
   if ($('#cls').classList.contains('on')) { if (e.key === 'Escape') $('#cls .clX').click(); return; }
   if ($('#qEd').classList.contains('on')) { if (e.key === 'Escape') $('#qEd .qX').click(); return; }   // typing questions, not shortcuts
@@ -9180,7 +9213,8 @@ const ICON = {
   snd: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16.5 8.5a5 5 0 010 7M19 6a8.5 8.5 0 010 12"/></svg>',
   mute: '<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M17 9l5 6M22 9l-5 6"/></svg>',
   full: '<svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
-  cam: '<svg viewBox="0 0 24 24" style="width:22px;height:22px"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/></svg>'
+  cam: '<svg viewBox="0 0 24 24" style="width:22px;height:22px"><rect x="3" y="7" width="13" height="10" rx="2"/><path d="M16 11l5-3v8l-5-3"/></svg>',
+  camOff: '<svg viewBox="0 0 24 24" style="width:24px;height:24px"><path d="M8.5 7H14a2 2 0 012 2v5.5M13.5 17H5a2 2 0 01-2-2V9a2 2 0 011.2-1.8M16 11l5-3v8l-3.2-1.9"/><path d="M3.5 3.5l17 17"/></svg>'
 };
 function paintSoundIcons() { $('#hubSound').innerHTML = $('#sndBtn').innerHTML = soundOn ? ICON.snd : ICON.mute; }
 paintSoundIcons();
@@ -9191,9 +9225,20 @@ function toggleFull() {
   else document.documentElement.requestFullscreen?.().catch(() => {});
 }
 $('#hubFull').onclick = $('#fullBtn').onclick = toggleFull;
-const CAMLBL = { off: 'Camera hidden', dim: 'Camera dim', on: 'Camera on' };
+const CAMLBL = { off: 'Picture hidden', dim: 'Camera dim', on: 'Camera on' };
 const LOOKLBL = { color: 'Color', bw: 'Black & white', soft: 'Blurred room', spot: 'Spotlight' };
-function paintCamBtn() { $('#camBtn').innerHTML = ICON.cam + (camView === 'off' ? CAMLBL.off : (camView === 'dim' ? 'Dim, ' : '') + LOOKLBL[camLook]); }
+function paintCamBtn() {
+  const off = !camOK && !camWait;
+  $('#camBtn').innerHTML = (off ? ICON.camOff : ICON.cam) + (camWait ? 'Starting…' : off ? 'Turn on camera' : camView === 'off' ? CAMLBL.off : (camView === 'dim' ? 'Dim, ' : '') + LOOKLBL[camLook]);
+  $('#hubCam').innerHTML = off ? ICON.camOff : ICON.cam;
+  for (const b of [$('#camBtn'), $('#hubCam')]) { b.classList.toggle('camOff', off); b.classList.toggle('camWait', camWait); }
+  $('#camAsk').hidden = !off; $('#camSub').hidden = off; $('#camBtn').title = off ? 'Turn the camera on' : 'Camera';
+  const l = camWait ? 'Camera starting' : off ? 'Turn the camera on' : 'Turn the camera off'; $('#hubCam').title = l; $('#hubCam').setAttribute('aria-label', l);
+}
+function paintCam() { paintCamBtn(); paintStatus(); if ($('#camPop').classList.contains('on')) openCamPop(); }
+$('#camAsk button').onclick = () => setCamera(true);
+$('#hubCam').onclick = () => { if (!camWait) setCamera(!camOK); };
+$('#status').onclick = $('#status2').onclick = () => { if (camTried && !camOK) setCamera(true); };
 function paintCamPop() {
   const row = (label, opts, val, set) => {
     const w = document.createElement('div'); w.className = 'chips';
@@ -9202,7 +9247,9 @@ function paintCamPop() {
     return w;
   };
   const pop = $('#camPop'); pop.innerHTML = '';
-  pop.appendChild(row('Camera', [['off', 'Hidden'], ['dim', 'Dim'], ['on', 'On']], camView, v => { camView = v; store.set('camview2', v); }));
+  pop.appendChild(row('Camera', [['on', 'On'], ['off', 'Off']], camOK || camWait ? 'on' : 'off', v => { if (v === 'on' ? !camOK : !camOff) setCamera(v === 'on'); }));
+  if (!camOK) { const tip = document.createElement('div'); tip.className = 'camTip'; tip.textContent = camWait ? 'The camera is starting. If the browser asks, choose Allow.' : 'The camera is off. You can still play many games by touching the screen.'; pop.appendChild(tip); return; }
+  pop.appendChild(row('Picture', [['off', 'Hide'], ['dim', 'Dim'], ['on', 'Show']], camView, v => { camView = v; store.set('camview2', v); }));
   pop.appendChild(row('Look', [['color', 'Color'], ['bw', 'Black & white'], ['soft', 'Blurred room'], ['spot', 'Spotlight']], camLook, v => { camLook = v; store.set('camlook', v); }));
   pop.appendChild(row('Sensitivity', [['low', 'Low'], ['mid', 'Medium'], ['high', 'High']], sensKey, v => { sensKey = v; store.set('sens', v); applySens(); }));
   const tip = document.createElement('div'); tip.className = 'camTip';
@@ -9218,13 +9265,13 @@ function openCamPop() {
 }
 document.addEventListener('pointerdown', e => { if (!e.target.closest('#camPop') && !e.target.closest('#camBtn')) $('#camPop').classList.remove('on'); });
 paintCamBtn();
-$('#camBtn').onclick = () => { if ($('#camPop').classList.contains('on')) $('#camPop').classList.remove('on'); else openCamPop(); };
+$('#camBtn').onclick = () => { if (!camOK && !camWait && !$('#camPop').classList.contains('on')) return setCamera(true); if ($('#camPop').classList.contains('on')) $('#camPop').classList.remove('on'); else openCamPop(); };
 
 function paintStatus() {
   const n = people.filter(p => !p.touch && !p.lost).length;
   let cls = '', msg;
   if (!camTried) msg = 'Starting the camera…';
-  else if (!camOK) { cls = 'off'; msg = `${camMsg}. Touch ${W > 700 ? 'the screen ' : ''}to play`; }
+  else if (!camOK) { cls = 'off fix'; msg = W > 700 ? camMsg : `${camMsg}. Tap to ${camErr === 'off' || camErr === 'ended' ? 'turn on' : camErr === 'blocked' ? 'allow' : 'try again'}`; }
   else if (poseState === 'loading') msg = 'Loading body tracking…';
   else if (poseState === 'failed') { cls = 'off'; msg = 'Body tracking needs internet'; }
   else { cls = 'ok'; msg = n ? `${n} ${n === 1 ? 'player' : 'players'} seen` : 'Camera on. Step into view'; }
@@ -9232,6 +9279,50 @@ function paintStatus() {
     el.className = 'pill ' + cls;
     el.querySelector('span').textContent = msg;
   }
+}
+
+/* When the browser has blocked the camera, the site can't ask again: show where that browser keeps the switch */
+const browserIs = () => {
+  const u = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1);
+  if (ios) return /CriOS|EdgiOS|FxiOS/.test(u) ? 'iosapp' : 'ios';
+  if (/Android/.test(u)) return /Firefox/.test(u) ? 'other' : 'android';
+  return /Edg\//.test(u) ? 'edge' : /Firefox\//.test(u) ? 'firefox' : /Chrome\//.test(u) ? 'chrome' : /Safari\//.test(u) ? 'safari' : 'other';
+};
+const CH_ICONS = {
+  tune: '<path d="M-9 -5h9M6 -5h3M-9 5h3M0 5h9"/><circle cx="3" cy="-5" r="3"/><circle cx="-3" cy="5" r="3"/>',
+  lock: '<rect x="-7" y="-2" width="14" height="10" rx="2"/><path d="M-4 -2v-3a4 4 0 018 0v3"/>',
+  page: '<rect x="-9" y="-8" width="18" height="11" rx="2"/><path d="M-9 8h18"/>',
+  cam: '<rect x="-10" y="-6" width="13" height="12" rx="2"/><path d="M3 -1l7 -4v10l-7 -4M-10 -10L10 10"/>'
+};
+// the address bar, with a ring around the button to press
+const chBar = icon => `<svg viewBox="0 0 320 120" role="img" aria-label="The button to the left of the web address"><rect width="320" height="120" rx="14" fill="#dfe5f2"/>${/Android|iPhone|iPad/.test(navigator.userAgent) || navigator.maxTouchPoints > 1 ? '' : '<circle cx="20" cy="20" r="5" fill="#ff6b62"/><circle cx="37" cy="20" r="5" fill="#f9bd3e"/><circle cx="54" cy="20" r="5" fill="#3ec950"/>'}<rect x="16" y="42" width="288" height="50" rx="25" fill="#fff"/><g transform="translate(46 67)" fill="none" stroke="#26315c" stroke-width="2.6" stroke-linecap="round">${CH_ICONS[icon]}</g><text x="80" y="74" font-family="Fredoka,Nunito,sans-serif" font-size="20" font-weight="500" fill="#26315c">moveit.fun</text><circle cx="46" cy="67" r="21" fill="none" stroke="#ff3d74" stroke-width="5"/></svg>`;
+// the camera line, switched on
+const chRow = word => `<svg viewBox="0 0 320 120" role="img" aria-label="Camera: ${word || 'on'}"><rect width="320" height="120" rx="14" fill="#dfe5f2"/><rect x="16" y="28" width="288" height="64" rx="16" fill="#fff"/><g transform="translate(46 60)" fill="none" stroke="#26315c" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="-11" y="-7" width="14" height="14" rx="2"/><path d="M3 -1l8 -5v12l-8 -5"/></g><text x="72" y="67" font-family="Fredoka,Nunito,sans-serif" font-size="20" font-weight="500" fill="#26315c">Camera</text>${word ? `<rect x="206" y="42" width="84" height="36" rx="18" fill="#2f6bff"/><text x="248" y="66.500" text-anchor="middle" font-family="Fredoka,Nunito,sans-serif" font-size="18" font-weight="600" fill="#fff">${word}</text>` : '<rect x="232" y="44" width="58" height="32" rx="16" fill="#2f6bff"/><circle cx="274" cy="60" r="12" fill="#fff"/>'}</svg>`;
+// the menu at the top of a Mac screen
+const chMenu = () => `<svg viewBox="0 0 320 120" role="img" aria-label="Safari menu, Settings for moveit.fun"><rect width="320" height="120" rx="14" fill="#dfe5f2"/><rect width="320" height="34" rx="14" fill="#fff"/><g font-family="Fredoka,Nunito,sans-serif" font-size="17" fill="#26315c"><text x="46" y="23" font-weight="700">Safari</text><text x="116" y="23">File</text><text x="160" y="23">Edit</text><text x="208" y="23">View</text><rect x="36" y="44" width="248" height="62" rx="12" fill="#fff"/><rect x="42" y="59" width="236" height="32" rx="8" fill="#2f6bff"/><text x="54" y="81" fill="#fff" font-weight="500">Settings for moveit.fun…</text></g><rect x="34" y="3" width="70" height="28" rx="14" fill="none" stroke="#ff3d74" stroke-width="4"/></svg>`;
+const CAM_STEPS = {
+  chrome: () => [[chBar('tune'), 'Click the button just left of the web address.'], [chRow(), 'Turn on <b>Camera</b>. If it isn’t listed, click <b>Site settings</b> to find it.']],
+  edge: () => [[chBar('lock'), 'Click the lock just left of the web address.'], [chRow('Allow'), 'Find <b>Camera</b> in the permissions and choose <b>Allow</b>.']],
+  firefox: () => [[chBar('cam'), 'Click the crossed-out camera just left of the web address.'], [chRow('Allow'), 'Remove the block next to <b>Camera</b>. Then press Try again and choose <b>Allow</b>.']],
+  safari: () => [[chMenu(), 'Open the <b>Safari</b> menu at the top of the screen and choose <b>Settings for moveit.fun</b>.'], [chRow('Allow'), 'Next to <b>Camera</b>, choose <b>Allow</b>.']],
+  ios: () => [[chBar('page'), 'Tap the button beside the web address. You may need to tap <b>•••</b> next. Then choose <b>Website Settings</b>.'], [chRow('Allow'), 'Tap <b>Camera</b> and choose <b>Allow</b>.']],
+  iosapp: () => [['', 'Open the <b>Settings</b> app on this device and find this browser in the list of apps.'], [chRow(), 'Turn on <b>Camera</b>, then come back here.']],
+  android: () => [[chBar('tune'), 'Tap the button just left of the web address, then <b>Permissions</b>.'], [chRow(), 'Turn on <b>Camera</b>.']],
+  other: () => [[chBar('lock'), 'Open the site settings, usually the button just left of the web address.'], [chRow('Allow'), 'Find <b>Camera</b> and choose <b>Allow</b>.']]
+};
+function shutCamHelp() { $('#camHelp').classList.remove('on'); $('#camHelp').innerHTML = ''; }
+function openCamHelp() {
+  const el = $('#camHelp'), again = el.classList.contains('on'), why = camErr, X = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+  const T = { blocked: ['Let the camera in', 'Your browser is blocking the camera for this site. You can change that in two steps.'],
+    busy: ['The camera is busy', 'Another app may be using the camera. Close video calls and other camera apps, then try again.'] }[why] || ['No camera found', 'Check that your camera is plugged in and that its cover is open, then try again.'];
+  const steps = why === 'blocked' ? (CAM_STEPS[browserIs()] || CAM_STEPS.other)() : [];
+  el.innerHTML = `<div class="qBox" tabindex="-1" role="dialog" aria-modal="true" aria-label="${T[0]}"><div class="qHead"><h2>${T[0]}</h2><button class="ib chX" aria-label="Close">${X}</button></div><div class="chWhy">${T[1]}</div>
+    ${steps.length ? `<div class="chSteps">${steps.map(([pic, t], i) => `<div class="chStep">${pic}<p><i>${i + 1}</i><span>${t}</span></p></div>`).join('')}</div>` : ''}
+    <div class="chNo" role="status"${again ? '' : ' hidden'}>${why === 'blocked' ? 'Still blocked. If you’ve already allowed it, reload the page. On a school computer, the camera may be turned off by your school, or in the computer’s own privacy settings.' : 'Still no luck. Reloading the page can help.'}</div>
+    <div class="chBtns"><button class="chip on chGo">Try again</button>${again ? '<button class="chip solo chRe">Reload the page</button>' : ''}<button class="chip solo chX">Play without the camera</button></div></div>`;
+  el.classList.add('on'); el.firstChild.focus({ preventScroll: true });
+  el.onclick = e => { const b = e.target.closest('button'); if (!b) { if (e.target === el) shutCamHelp(); return; }
+    if (b.classList.contains('chX')) shutCamHelp(); else if (b.classList.contains('chRe')) location.reload(); else if (b.classList.contains('chGo')) { b.textContent = 'Trying…'; setCamera(true).then(() => { if (!camOK && b.isConnected) b.textContent = 'Try again'; }); } };
 }
 
 /* ---------------- main loop ---------------- */
@@ -9271,7 +9362,7 @@ function frame(now) {
 resize();
 document.fonts?.load(`700 40px Fredoka`).catch(() => {});
 requestAnimationFrame(frame);
-if (navigator.mediaDevices?.getUserMedia) initCamera(); else { camTried = true; camMsg = 'No camera found'; }
+if (camOff) camLost('off'); else initCamera();
 initPose();
 if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
