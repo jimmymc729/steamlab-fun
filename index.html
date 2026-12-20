@@ -9,8 +9,27 @@
   gtag('consent', 'default', { ad_storage: 'denied', ad_user_data: 'denied', ad_personalization: 'denied', analytics_storage: 'granted' });
   gtag('set', { allow_google_signals: false, allow_ad_personalization_signals: false });
   gtag('js', new Date());
+  // opening moveit.fun/?count=off once stops this device being counted (for our own testing); ?count=on counts it again
+  (function () {
+    var off = false, m = /[?&]count=(on|off)\b/.exec(location.search);
+    try {
+      if (m) localStorage.setItem('motionlab_nocount', m[1] === 'off' ? 'yes' : 'no');
+      off = localStorage.getItem('motionlab_nocount') === 'yes';
+    } catch (e) { off = !!m && m[1] === 'off'; }
+    if (!off) {
+      var t = document.createElement('script'); t.async = true;
+      t.src = 'https://www.googletagmanager.com/gtm.js?id=GTM-TWNTDQ7W';
+      document.head.appendChild(t);
+    }
+    if (m) addEventListener('DOMContentLoaded', function () {
+      var d = document.createElement('div');
+      d.textContent = off ? 'Visits from this device are not counted.' : 'Visits from this device are counted.';
+      d.setAttribute('role', 'status');
+      d.style.cssText = 'position:fixed;left:50%;top:18px;transform:translateX(-50%);z-index:99999;padding:14px 24px;border-radius:16px;background:#fff;color:#111a3a;font:600 20px Fredoka,system-ui,sans-serif;box-shadow:0 8px 30px rgba(0,0,0,.4);pointer-events:none';
+      document.body.appendChild(d); setTimeout(function () { d.remove(); }, 8000);
+    });
+  })();
 </script>
-<script async src="https://www.googletagmanager.com/gtm.js?id=GTM-TWNTDQ7W"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Moveit.fun | Move your body to play</title>
 <meta name="description" content="Free camera movement games for the classroom board. Pop color bubbles, play music strings, freeze dance and turn into elves. Works in the browser, no install.">
