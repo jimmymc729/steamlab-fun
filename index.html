@@ -972,6 +972,7 @@ async function initPose() {
 const HAND_MODEL = 'https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task';
 let handLm = null, handState = 'idle', lastHandVT = -1, handTurn = 0;
 const fingerSeen = new Map();   // hand key -> recent readings [{t, v: 'open' | 'fist' | 'mid'}]
+const handBox = new Map();      // hand key -> where the finger tracker last found that hand, in camera pixels {x, y, s, t, miss}
 // The finger tracker gets a close-up of each hand instead of the whole room (the body tracker already knows
 // where the hands are). From a few steps back a hand is tiny in the full picture, but fills the close-up.
 const cropCv = document.createElement('canvas'); cropCv.width = cropCv.height = 256;
@@ -1035,8 +1036,13 @@ function detectHands(now) {
     // close-up centred a little past the wrist towards the fingers, about three hand lengths across
     const hl = Math.max(Math.hypot((I.x - W.x) * vw, (I.y - W.y) * vh), Math.hypot((K.x - W.x) * vw, (K.y - W.y) * vh));
     const sh = Math.hypot((L[11].x - L[12].x) * vw, (L[11].y - L[12].y) * vh);
-    const size = Math.max(48, hl * 3.4, sh * .85);
-    const cx = (W.x + (I.x - W.x) * .55) * vw, cy = (W.y + (I.y - W.y) * .55) * vh;
+    const key = it.p.id + ':' + it.side, box = handBox.get(key);
+    let size = Math.max(48, hl * 3.4, sh * .85);
+    let cx = (W.x + (I.x - W.x) * .55) * vw, cy = (W.y + (I.y - W.y) * .55) * vh;
+    // The body tracker's finger points slide around when the wrist turns. If the finger tracker found this hand a
+    // moment ago, and it is still by the wrist, centre the close-up on the hand itself. After a miss, look wider.
+    if (box && now - box.t < 500 && Math.hypot(box.x - W.x * vw, box.y - W.y * vh) < size * .7) { cx = box.x; cy = box.y; size = Math.max(size * .8, box.s * 2.6); }
+    if (box && box.miss) size *= 1 + Math.min(2, box.miss) * .3;
     cropCtx.fillStyle = '#000'; cropCtx.fillRect(0, 0, 256, 256);
     cropCtx.drawImage(video, cx - size / 2, cy - size / 2, size, size, 0, 0, 256, 256);
     let res; try { res = handLm.detect(cropCv); } catch (e) { continue; }
@@ -1046,20 +1052,31 @@ function detectHands(now) {
       const c = [0, 5, 9, 13, 17].reduce((a, i) => ({ x: a.x + H21[i].x / 5, y: a.y + H21[i].y / 5 }), { x: 0, y: 0 });
       const dd = Math.hypot(c.x - .5, c.y - .5); if (dd < bd && dd < .4) { bd = dd; best = H21; bw = res.worldLandmarks && res.worldLandmarks[hi]; }
     });
-    if (best) noteShape(it.p.id + ':' + it.side, handShape(best, bw), now);
+    if (best) {
+      noteShape(key, handShape(best, bw), now);
+      let x0 = 1, x1 = 0, y0 = 1, y1 = 0; for (const q of best) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
+      handBox.set(key, { x: cx - size / 2 + (x0 + x1) / 2 * size, y: cy - size / 2 + (y0 + y1) / 2 * size, s: Math.max(x1 - x0, y1 - y0) * size, t: now, miss: 0 });
+    } else if (box) box.miss = (box.miss || 0) + 1;
+    else handBox.set(key, { x: cx, y: cy, s: 0, t: -1e9, miss: 1 });
   }
 }
-// open (true), fist (false) or not known (null): a vote over the last moment, held for about a second through misses
+// open (true), fist (false) or not known (null). Each new reading nudges a score (about 28 readings a second; (open up, fist down, kept
+// between -6 and 6), and the answer only changes once the score is 3 past the middle on the other side. A short
+// run of odd readings can't break a line, but a real change still switches in about a third of a second.
 function handOpen(h, st, t) {
-  const r = fingerSeen.get(h.key), now = t * 1000;
-  if (r) {
-    const recent = r.filter(e => now - e.t < 650);
-    let o = 0, f = 0; for (const e of recent) { if (e.v === 'open') o++; else if (e.v === 'fist') f++; }
-    if (o > f && o >= 1) { st.open = true; st.seen = t; }
-    else if (f > o && f >= 1) { st.open = false; st.seen = t; }
-    else if (recent.length) st.seen = t;   // seen, but in between: keep the last decision
+  const r = fingerSeen.get(h.key);
+  if (r) for (const e of r) {
+    if (e.t <= (st.rt ?? -Infinity)) continue;
+    // each reading counts for the time since the one before (28 a second = 1 each), so it acts the same on any computer
+    const w = st.rt == null ? 1 : Math.min(1.5, (e.t - st.rt) / 1000 * 28);
+    st.rt = e.t; st.seen = t; st.sc = st.sc || 0;
+    if (e.v === 'open') st.sc = Math.min(6, st.sc + w); else if (e.v === 'fist') st.sc = Math.max(-6, st.sc - w);
+    if (st.open == null) st.open = st.sc > 0 ? true : st.sc < 0 ? false : null;
+    else if (st.open && st.sc <= -3) st.open = false;
+    else if (!st.open && st.sc >= 3) st.open = true;
   }
-  if (!st.seen || t - st.seen > 1.1) st.open = null;
+  // nothing read for a while (hand turned away, or out of view): forget, so painting stops
+  if (!st.seen || t - st.seen > 1.6) { st.open = null; st.sc = 0; }
   return st.open ?? null;
 }
 
@@ -9705,7 +9722,7 @@ if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
   const id = location.hash.slice(1); setTimeout(() => open(id), 50);
 }
-window.__motionlab = { ChSnd, Rec, sbSfx, wallSfx, get people() { return people; }, get tracked() { return tracked; }, trackStep(poses, dt) { updateBodies(poses, dt); ageBodies(dt); return bodies; }, trackReset() { bodies = []; tracked = []; gonePlayers = []; }, get sens() { return sensKey; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music, handShape, fakeCam(v) { camOK = v; } };
+window.__motionlab = { ChSnd, Rec, sbSfx, wallSfx, get people() { return people; }, get tracked() { return tracked; }, trackStep(poses, dt) { updateBodies(poses, dt); ageBodies(dt); return bodies; }, trackReset() { bodies = []; tracked = []; gonePlayers = []; }, get sens() { return sensKey; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music, handShape, handOpen, fakeCam(v) { camOK = v; } };
 </script>
 </body>
 </html>
