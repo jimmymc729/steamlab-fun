@@ -5158,12 +5158,12 @@ EXP.magic = {
           charging = true;
           c.k = Math.min(1.6, c.k + dt); c.x = mx; c.y = my;
           if (c.k > .15) this.hum(c, true, Math.min(1, c.k / 1.6));
-          // the power-up aura: flames of light rise off the whole body, and bits of the floor lift and swirl up
+          // the power-up aura: streaks of light rise off the whole body, and bits of the floor lift and swirl up
           { const kk = Math.min(1, c.k / 1.6), P = p.pts;
             for (let n = Math.random() < dt * (30 + 90 * kk) ? 1 + (kk > .6 ? 1 : 0) : 0; n > 0; n--) {
               const q = P[[0, 11, 12, 13, 14, 23, 24, 25, 26, 11, 12][Math.floor(Math.random() * 11)]]; if (!q || q.v < .3) continue;
               const out = Math.sign(q.x - p.cx) || (Math.random() < .5 ? -1 : 1);
-              this.aura.push({ x: q.x + out * p.sc * rand(.15, .45), y: q.y + rand(-.2, .2) * p.sc, vx: out * p.sc * rand(.1, .5), vy: -p.sc * rand(2, 4) * (.6 + kk), life: rand(.3, .5), max: .5, r: p.sc * rand(.12, .22) * (.7 + .6 * kk), hue: this.hueOf(kind, t, Math.random() * 4), dust: false });
+              this.aura.push({ x: q.x + out * p.sc * rand(.3, .7), y: q.y + rand(-.3, .3) * p.sc, vx: out * p.sc * rand(0, .15), vy: -p.sc * rand(4, 7) * (.6 + kk), life: rand(.25, .45), max: .45, r: p.sc * rand(.08, .13) * (.7 + .6 * kk), hue: this.hueOf(kind, t, Math.random() * 4), dust: false });
             }
             const foot = Math.max(P[27] && P[27].v > .2 ? P[27].y : 0, P[28] && P[28].v > .2 ? P[28].y : 0) || p.cy + p.sc * 3.2;
             if (kk > .25 && Math.random() < dt * 22 * kk) this.aura.push({ x: p.cx + rand(-1.6, 1.6) * p.sc, y: foot + rand(-.1, .15) * p.sc, vx: 0, vy: -H * rand(.15, .4), life: rand(.8, 1.4), max: 1.4, r: H * rand(.004, .009), hue: 40, dust: true, ph: rand(0, TAU) });
@@ -5382,28 +5382,26 @@ EXP.magic = {
       g.restore(); g.globalAlpha = 1;
     }
     g.globalCompositeOperation = 'lighter';
-    // power-up aura: a glow round the whole body and flickering flames of light rising off it
+    // power-up aura: a smooth shell of light that hugs the whole body and pulses, with thin streaks of light rising off it
     for (const p of people) {
       const c = this.ch.get(p.id); if (!c || c.k <= .1 || p.lost || p.touch) continue;
-      const kind = this.kindOf(p), M = MAGIC[kind], k = Math.min(1, c.k / 1.6), hue = this.hueOf(kind, t), P = p.pts;
-      dot(hue, p.cx, p.cy + p.sc * .9, p.sc * (2.4 + 1.4 * k), .1 + .22 * k);
-      const anchors = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26];
-      for (let i = 0; i < anchors.length; i++) {
-        const q = P[anchors[i]]; if (!q || q.v < .35) continue;
-        const out = Math.sign(q.x - p.cx) || 1, bx = q.x + out * p.sc * .22, by = q.y;
-        for (const [sz, a, h2, li] of [[1, .18 + .3 * k, hue, 60], [.55, .24 + .32 * k, kind === 'rainbow' ? (hue + 90) % 360 : M.hue2, 80]]) {
-          const Lf = p.sc * (.45 + 1.2 * k) * sz * (.65 + .35 * Math.sin(t * 13 + i * 1.9)) * (.8 + .4 * Math.random()), bw = p.sc * .32 * sz, lean = out * p.sc * .12 + Math.sin(t * 7 + i) * p.sc * .08;
-          g.globalAlpha = 1; g.fillStyle = `hsla(${h2},100%,${li}%,${a})`;
-          g.beginPath(); g.moveTo(bx - bw, by + bw * .5);
-          g.quadraticCurveTo(bx - bw * .8 + lean * .3, by - Lf * .45, bx + lean, by - Lf);
-          g.quadraticCurveTo(bx + bw * .8 + lean * .3, by - Lf * .45, bx + bw, by + bw * .5); g.closePath(); g.fill();
-        }
+      const kind = this.kindOf(p), M = MAGIC[kind], k = Math.min(1, c.k / 1.6), hue = this.hueOf(kind, t), h2 = kind === 'rainbow' ? (hue + 90) % 360 : M.hue2, P = p.pts;
+      const ok = q => q && q.v > .35, bones = BONES.filter(([a, b]) => ok(P[a]) && ok(P[b])), pulse = 1 + .1 * Math.sin(t * 11) + .05 * Math.sin(t * 23);
+      dot(hue, p.cx, p.cy + p.sc * .9, p.sc * (2.2 + 1.2 * k), .08 + .16 * k);
+      g.lineCap = 'round'; g.lineJoin = 'round'; g.globalAlpha = 1;
+      for (const [w, a, hh, li] of [[2.5, .025 + .04 * k, hue, 50], [2.05, .03 + .05 * k, hue, 55], [1.65, .04 + .06 * k, hue, 60], [1.3, .05 + .07 * k, hue, 66], [.95, .06 + .09 * k, h2, 74], [.6, .07 + .1 * k, h2, 84]]) {
+        g.strokeStyle = `hsla(${hh},100%,${li}%,${a})`; g.lineWidth = p.sc * w * (.75 + .45 * k) * pulse;
+        g.beginPath(); for (const [a0, b0] of bones) { g.moveTo(P[a0].x, P[a0].y); g.lineTo(P[b0].x, P[b0].y); } g.stroke();
       }
+      if (ok(P[0])) dot(hue, P[0].x, P[0].y, p.sc * (.95 + .5 * k) * pulse, .22 + .2 * k);
     }
     for (const a of this.aura) {
       const f = Math.min(1, a.life / a.max * 1.6);
-      if (a.dust) dot(a.hue, a.x, a.y, a.r * 2.2, .55 * f, 60, 80);
-      else dot(a.hue, a.x, a.y, a.r * 2, .5 * f);
+      if (a.dust) { dot(a.hue, a.x, a.y, a.r * 2.2, .55 * f, 60, 80); continue; }
+      const L = a.r * 4.5;
+      g.globalAlpha = 1; g.lineCap = 'round';
+      g.strokeStyle = `hsla(${a.hue},100%,62%,${.35 * f})`; g.lineWidth = a.r * .9; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(a.x - a.vx * .03, a.y + L); g.stroke();
+      g.strokeStyle = `rgba(255,255,255,${.6 * f})`; g.lineWidth = a.r * .3; g.beginPath(); g.moveTo(a.x, a.y); g.lineTo(a.x - a.vx * .03, a.y + L * .8); g.stroke();
     }
     // energy beams: a wide coloured glow, a brighter band and a white-hot core, flickering, with a flare at each end
     g.lineCap = 'round';
