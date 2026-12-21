@@ -987,21 +987,34 @@ async function initHands() {
     catch (e2) { console.warn('Finger tracker failed', e2); handState = 'failed'; }
   }
 }
-// open, fist or in between, from 21 hand points: a finger counts as straight when its tip is well past its middle joint
-function handShape(L) {
-  const d = (a, b) => Math.hypot(L[a].x - L[b].x, L[a].y - L[b].y);
-  let straight = 0;
-  for (const [mcp, pip, tip] of [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]]) {
-    if (d(0, tip) > d(0, pip) * 1.12 && d(0, tip) > d(0, mcp) * 1.3) straight++;
+// open, fist or in between, from 21 hand points. The finger tracker also guesses each point's depth, so a finger's
+// bend is measured in 3D: a fist still reads as a fist when the knuckles face the camera, and an open hand
+// pointing at the camera still reads as open (flat, those two can look the same size).
+function handShape(L, Wd) {
+  const P = Wd && Wd.length === 21 ? Wd : L;   // world points (in metres) when there are some, else picture points with depth
+  const v = (a, b) => [P[b].x - P[a].x, P[b].y - P[a].y, (P[b].z || 0) - (P[a].z || 0)];
+  const ang = (u, w) => { const d = u[0] * w[0] + u[1] * w[1] + u[2] * w[2], n = Math.hypot(...u) * Math.hypot(...w) || 1; return Math.acos(Math.max(-1, Math.min(1, d / n))) * 180 / Math.PI; };
+  let straight = 0, curled = 0;
+  for (const [m, pp, dp, tp] of [[5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]]) {
+    // bend at the knuckle, the middle joint and the end joint, added up: about 0 for a straight finger, 200+ in a fist
+    const bend = ang(v(0, m), v(m, pp)) * .6 + ang(v(m, pp), v(pp, dp)) + ang(v(pp, dp), v(dp, tp));
+    if (bend < 75) straight++; else if (bend > 130) curled++;
   }
+  // the flat-picture check as well, for when the depth guesses are poor
+  const d = (a, b) => Math.hypot(L[a].x - L[b].x, L[a].y - L[b].y);
   const reach = ([8, 12, 16, 20].reduce((a, i) => a + d(0, i), 0) / 4) / (d(0, 9) || 1);
-  if (straight >= 3 || (straight >= 2 && reach > 1.75)) return 'open';
-  if (straight <= 1 && reach < 1.45) return 'fist';
+  if (straight >= 3 || (straight >= 2 && curled === 0)) return 'open';
+  if (curled >= 3 || (curled >= 2 && straight === 0 && reach < 1.6)) return 'fist';
+  // not sure in 3D: fall back on the flat picture
+  let flat = 0;
+  for (const [m, pp, tp] of [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]]) if (d(0, tp) > d(0, pp) * 1.12 && d(0, tp) > d(0, m) * 1.3) flat++;
+  if (flat >= 3 && reach > 1.6 && curled <= 1) return 'open';
+  if (flat === 0 && reach < 1.4 && straight === 0) return 'fist';
   return 'mid';
 }
 function noteShape(key, v, now) {
   let r = fingerSeen.get(key); if (!r) { r = []; fingerSeen.set(key, r); }
-  r.push({ t: now, v }); while (r.length > 8) r.shift();
+  r.push({ t: now, v }); while (r.length > 12) r.shift();
 }
 function detectHands(now) {
   if (window.__fakeFingers) { for (const [k, v] of Object.entries(window.__fakeFingers)) noteShape(k, v, now); return; }   // test hook
@@ -1015,7 +1028,8 @@ function detectHands(now) {
     for (const [w, ix, pk, side] of [[15, 19, 17, 0], [16, 20, 18, 1]]) list.push({ p, w, ix, pk, side });
   }
   if (!list.length) return;
-  for (let n = 0; n < 1; n++) {
+  // two close-ups a frame: one child's two hands are both read every frame; with more children they take turns
+  for (let n = 0; n < Math.min(2, list.length); n++) {
     const it = list[(handTurn++) % list.length], L = it.p.raw;
     const W = L[it.w], I = L[it.ix], K = L[it.pk];
     // close-up centred a little past the wrist towards the fingers, about three hand lengths across
@@ -1027,12 +1041,12 @@ function detectHands(now) {
     cropCtx.drawImage(video, cx - size / 2, cy - size / 2, size, size, 0, 0, 256, 256);
     let res; try { res = handLm.detect(cropCv); } catch (e) { continue; }
     // if two hands are in the close-up (children side by side), use the one nearest the middle
-    let best = null, bd = 1e9;
-    for (const H21 of res.landmarks || []) {
+    let best = null, bw = null, bd = 1e9;
+    (res.landmarks || []).forEach((H21, hi) => {
       const c = [0, 5, 9, 13, 17].reduce((a, i) => ({ x: a.x + H21[i].x / 5, y: a.y + H21[i].y / 5 }), { x: 0, y: 0 });
-      const dd = Math.hypot(c.x - .5, c.y - .5); if (dd < bd && dd < .4) { bd = dd; best = H21; }
-    }
-    if (best) noteShape(it.p.id + ':' + it.side, handShape(best), now);
+      const dd = Math.hypot(c.x - .5, c.y - .5); if (dd < bd && dd < .4) { bd = dd; best = H21; bw = res.worldLandmarks && res.worldLandmarks[hi]; }
+    });
+    if (best) noteShape(it.p.id + ':' + it.side, handShape(best, bw), now);
   }
 }
 // open (true), fist (false) or not known (null): a vote over the last moment, held for about a second through misses
@@ -9691,7 +9705,7 @@ if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
   const id = location.hash.slice(1); setTimeout(() => open(id), 50);
 }
-window.__motionlab = { ChSnd, Rec, sbSfx, wallSfx, get people() { return people; }, get tracked() { return tracked; }, trackStep(poses, dt) { updateBodies(poses, dt); ageBodies(dt); return bodies; }, trackReset() { bodies = []; tracked = []; gonePlayers = []; }, get sens() { return sensKey; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music, fakeCam(v) { camOK = v; } };
+window.__motionlab = { ChSnd, Rec, sbSfx, wallSfx, get people() { return people; }, get tracked() { return tracked; }, trackStep(poses, dt) { updateBodies(poses, dt); ageBodies(dt); return bodies; }, trackReset() { bodies = []; tracked = []; gonePlayers = []; }, get sens() { return sensKey; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music, handShape, fakeCam(v) { camOK = v; } };
 </script>
 </body>
 </html>
