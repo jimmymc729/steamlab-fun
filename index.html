@@ -1314,24 +1314,36 @@ function drawFx() {
 
 /* glowing bodies + hands */
 const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+// How clearly each body point shows on a stick figure, from 0 to 1. The camera's confidence in an arm or leg flickers
+// from picture to picture (a table in the way, a dim room), so a point fades in and out instead of blinking, and it
+// takes a clear change to switch: shown from .5 up, hidden below .3.
+function seenSoft(p) {
+  const now = performance.now(), dt = Math.min(.1, (now - (p.svAt || now)) / 1000); p.svAt = now;
+  const S = p.sv || (p.sv = p.pts.map(q => (q.v ?? 1) >= .45 ? 1 : 0)), T = p.svT || (p.svT = S.map(v => v));
+  for (let i = 0; i < S.length; i++) {
+    const v = p.pts[i].v ?? 1; if (v >= .5) T[i] = 1; else if (v < .3) T[i] = 0;
+    S[i] = T[i] ? Math.min(1, S[i] + dt / .12) : Math.max(0, S[i] - dt / .25);
+  }
+  return S;
+}
 function drawBody(p, a = .7, hue = p.hue, light = 66) {
   if (!p.pts) return;
   const fade = lostFade(p);
   a *= fade * Math.min(1, (p.age || 0) * 4 + .2) * (camView === 'on' && camOK ? .6 : 1);
   if (a <= 0) return;
+  const sv = seenSoft(p);
   g.globalCompositeOperation = 'lighter'; g.lineCap = 'round'; g.lineJoin = 'round';
-  g.beginPath();
-  for (const [i, j] of BONES) {
-    const A = p.pts[i], B = p.pts[j];
-    if (A.v < .45 || B.v < .45) continue;
-    g.moveTo(A.x, A.y); g.lineTo(B.x, B.y);
-  }
-  g.strokeStyle = `hsla(${hue},100%,${light - 10}%,${a * .18})`; g.lineWidth = p.sc * .42; g.stroke();
-  g.strokeStyle = `hsla(${hue},100%,${light}%,${a * .35})`; g.lineWidth = p.sc * .2; g.stroke();
-  g.strokeStyle = `hsla(${hue},100%,${light + 18}%,${a * .9})`; g.lineWidth = Math.max(2, p.sc * .05); g.stroke();
+  const tube = (k, path) => {   // the glowing tube, in three layers
+    g.strokeStyle = `hsla(${hue},100%,${light - 10}%,${a * k * .18})`; g.lineWidth = p.sc * .42; path(); g.stroke();
+    g.strokeStyle = `hsla(${hue},100%,${light}%,${a * k * .35})`; g.lineWidth = p.sc * .2; g.stroke();
+    g.strokeStyle = `hsla(${hue},100%,${light + 18}%,${a * k * .9})`; g.lineWidth = Math.max(2, p.sc * .05); g.stroke();
+  };
+  const half = [];
+  tube(1, () => { g.beginPath(); for (const [i, j] of BONES) { const k = Math.min(sv[i], sv[j]); if (k > .98) { g.moveTo(p.pts[i].x, p.pts[i].y); g.lineTo(p.pts[j].x, p.pts[j].y); } else if (k > .02) half.push([i, j, k]); } });
+  for (const [i, j, k] of half) tube(k, () => { g.beginPath(); g.moveTo(p.pts[i].x, p.pts[i].y); g.lineTo(p.pts[j].x, p.pts[j].y); });
   const n = p.pts[0];
-  if (n.v > .45) dot(hue, n.x, n.y, p.sc * .75, a * .6);
-  for (const i of [11, 12, 13, 14, 23, 24, 25, 26]) { const q = p.pts[i]; if (q.v > .45) dot(hue, q.x, q.y, p.sc * .14, a * .9); }
+  if (sv[0] > .02) dot(hue, n.x, n.y, p.sc * .75, a * .6 * sv[0]);
+  for (const i of [11, 12, 13, 14, 23, 24, 25, 26]) { const q = p.pts[i]; if (sv[i] > .02) dot(hue, q.x, q.y, p.sc * .14, a * .9 * sv[i]); }
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
 }
 function drawHands(p, a = 1, hue = p.hue) {
@@ -5515,12 +5527,13 @@ function drawReindeer(p, F, t) {
   g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.ellipse(F.n.x - r * .35, F.n.y - r * .4, r * .25, r * .14, -.6, 0, TAU); g.fill();
 }
 const LOOKS = { elf: drawElf, reindeer: drawReindeer, santa: drawSanta };
+const XM_ARRIVE = { elf: ['elf1', 'elf2', 'elf3'], reindeer: ['deer1', 'deer2'], santa: ['ho1', 'ho2'] };
 EXP.xmas = {
   title: 'Christmas Dress-Up', crowd: true, camFull: true, wantSeg: true, look: store.get('xm_look', 'elf'), bg: store.get('xm_bg', 'pole'), piles: store.get('xm_piles', 'on'),
   start() {
     this.snow = Array.from({ length: Math.round(W * H / 16000) }, () => this.flake(true));
     this.photo = null; this.controls(); this.skinT = 0;
-    this.stuck = new Map(); this.flying = []; this.extraT = 0; this.tipT = 0;
+    this.stuck = new Map(); this.flying = []; this.extraT = 0; this.tipT = 0; this.met = new Set(); this.arrT = 0; ChSnd.load();
     if (this.bg === 'pole') initSeg();
   },
   drawScene(t, dt) {
@@ -5539,7 +5552,7 @@ EXP.xmas = {
       { label: 'Scene', opts: [['pole', 'North Pole'], ['room', 'Our room']], val: this.bg,
         set: v => { this.bg = v; store.set('xm_bg', v); if (v === 'pole') initSeg(); } },
       { label: 'Turn into', opts: [['elf', 'Elves'], ['reindeer', 'Reindeer'], ['santa', 'Santa'], ['mix', 'Mix']], val: this.look,
-        set: v => { this.look = v; store.set('xm_look', v); sfx.sleighOn(); } },
+        set: v => { this.look = v; store.set('xm_look', v); this.arrive(v === 'mix' ? 'reindeer' : v); } },
       { label: 'Snow sticks to you', opts: [['on', 'On'], ['off', 'Off']], val: this.piles,
         set: v => { this.piles = v; store.set('xm_piles', v); if (v === 'off') this.shedAll(); } },
       { button: '📸 Take a photo', on: () => this.takePhoto() }
@@ -5673,7 +5686,15 @@ EXP.xmas = {
   },
   takePhoto() { if (!this.photo) { this.photo = { st: 'count', t: 3, last: 4 }; } },
   lookOf(p) { if (this.look !== 'mix') return this.look; return ['elf', 'reindeer', 'santa'][p.id % 3]; },
+  // a short real sound when someone steps in and dresses up: jingle bells for an elf, harness bells for a reindeer, Santa's ho ho ho.
+  // A group walking in together gets one sound, not a pile of them.
+  arrive(look, x = null) { this.arrT = 2.5; ChSnd.play(XM_ARRIVE[look], { vol: look === 'santa' ? .75 : .65, rate: look === 'elf' ? 1.12 : 1, vary: .04, x }); },
   update(dt, t) {
+    this.arrT = (this.arrT || 0) - dt;
+    for (const p of people) {
+      if (p.touch || p.lost || this.met.has(p.id) || (p.age || 0) < .4 || !faceFrame(p)) continue;
+      this.met.add(p.id); if (this.arrT <= 0) this.arrive(this.lookOf(p), p.cx);
+    }
     if (this.piles === 'on' || this.flying.length) this.updateStuck(dt, t);
     if (this.piles === 'on') this.extraSnow(dt);
     for (let i = this.snow.length - 1; i >= 0; i--) {
@@ -8579,7 +8600,7 @@ function chShade(c) {
   const [k] = side('#1c0f33', 0, 1); x.globalCompositeOperation = 'destination-over'; x.globalAlpha = .3; for (let i = 0; i < 10; i++) x.drawImage(k, Math.cos(i * TAU / 10) * n * .008, Math.sin(i * TAU / 10) * n * .008); x.restore();
 }
 /* ---- sounds: every one is a real recording, stored in the page. The names say what each one is ---- */
-const CH_WAV = 'voice/sounds-1.json';   // fetched once the menu is up, so the page itself opens fast
+const CH_WAV = 'voice/sounds-2.json';   // fetched once the menu is up, so the page itself opens fast
 const ChSnd = {
   buf: {}, busy: false, log: [],
   get() { return this.file || (this.file = fetch(CH_WAV).then(r => { if (!r.ok) throw r.status; return r.json(); }).catch(() => { this.file = null; })); },   // a failed download is tried again next time
