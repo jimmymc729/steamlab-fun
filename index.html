@@ -1609,7 +1609,7 @@ EXP.balloons = {
         const R = b.R;
         if (b.x < R) { b.x = R; b.vx = Math.abs(b.vx) * .6; }
         if (b.x > W - R) { b.x = W - R; b.vx = -Math.abs(b.vx) * .6; }
-        const top = R + H * .1; if (b.y < top && b.vy < 0) { b.y = top; b.vy = Math.abs(b.vy) * .4; }   // a soft ceiling under the top bar
+        if (b.y < 0 && b.vy < 0) b.vy *= Math.exp(-h * 3);   // a hard hit sails up past the top of the screen and slows in the sky, so it floats back down a few seconds later
         if (b.born < .5) continue;   // let new balloons drift in before they can be hit
         for (const c of cols) {
           const ax = lerp(c.pax, c.ax, f), ay = lerp(c.pay, c.ay, f), bx = lerp(c.pbx, c.bx, f), by = lerp(c.pby, c.by, f);
@@ -1705,6 +1705,11 @@ EXP.balloons = {
       g.rotate(b.sqAng); g.scale(1 - sq, 1 + sq * .6); g.rotate(-b.sqAng + b.rot);
       g.drawImage(c, -100 * u, -112 * u, 200 * u, 240 * u);
       g.restore();
+    }
+    // a balloon up past the top of the screen: a little one peeks in at the top edge, right where it will come back down
+    for (const b of this.b) if (b.y + b.R * 1.15 < 0) {
+      const u = b.R / 88 * .42 * clamp(1 - -b.y / (H * 1.2), .6, 1), y = H * .085 + 112 * u + Math.sin(t * 4 + b.ph) * H * .004;   // just under the buttons
+      g.globalAlpha = .9; g.drawImage(balSprite(b.hue), b.x - 100 * u, y - 112 * u, 200 * u, 240 * u); g.globalAlpha = 1;
     }
     // the score
     const s = Math.round(this.shown), pulse = 1 + .08 * Math.max(0, 1 - (this.b.reduce((m, b) => Math.min(m, b.sqT), 9)) * 4);
