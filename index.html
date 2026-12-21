@@ -995,12 +995,17 @@ function handShape(L, Wd) {
   const P = Wd && Wd.length === 21 ? Wd : L;   // world points (in metres) when there are some, else picture points with depth
   const v = (a, b) => [P[b].x - P[a].x, P[b].y - P[a].y, (P[b].z || 0) - (P[a].z || 0)];
   const ang = (u, w) => { const d = u[0] * w[0] + u[1] * w[1] + u[2] * w[2], n = Math.hypot(...u) * Math.hypot(...w) || 1; return Math.acos(Math.max(-1, Math.min(1, d / n))) * 180 / Math.PI; };
-  let straight = 0, curled = 0;
+  let straight = 0, curled = 0, curl = 0;
   for (const [m, pp, dp, tp] of [[5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [17, 18, 19, 20]]) {
     // bend at the knuckle, the middle joint and the end joint, added up: about 0 for a straight finger, 200+ in a fist
     const bend = ang(v(0, m), v(m, pp)) * .6 + ang(v(m, pp), v(pp, dp)) + ang(v(pp, dp), v(dp, tp));
     if (bend < 75) straight++; else if (bend > 130) curled++;
+    curl += Math.max(0, Math.min(1, (bend - 40) / 150)) / 4;   // how curled, 0 (flat) to 1 (tight fist)
   }
+  const res = shapeWord(L, straight, curled);
+  return { v: res, c: res === 'open' ? Math.min(curl, .3) : res === 'fist' ? Math.max(curl, .62) : curl };
+}
+function shapeWord(L, straight, curled) {
   // the flat-picture check as well, for when the depth guesses are poor
   const d = (a, b) => Math.hypot(L[a].x - L[b].x, L[a].y - L[b].y);
   const reach = ([8, 12, 16, 20].reduce((a, i) => a + d(0, i), 0) / 4) / (d(0, 9) || 1);
@@ -1013,9 +1018,11 @@ function handShape(L, Wd) {
   if (flat === 0 && reach < 1.4 && straight === 0) return 'fist';
   return 'mid';
 }
-function noteShape(key, v, now) {
+function noteShape(key, v, now, c) {
   let r = fingerSeen.get(key); if (!r) { r = []; fingerSeen.set(key, r); }
-  r.push({ t: now, v }); while (r.length > 12) r.shift();
+  if (c == null) c = typeof v === 'number' ? v : v === 'open' ? .1 : v === 'fist' ? .9 : .45;   // test hook readings
+  if (typeof v === 'number') v = c < .4 ? 'open' : c > .55 ? 'fist' : 'mid';
+  r.push({ t: now, v, c }); while (r.length > 12) r.shift();
 }
 function detectHands(now) {
   if (window.__fakeFingers) { for (const [k, v] of Object.entries(window.__fakeFingers)) noteShape(k, v, now); return; }   // test hook
@@ -1053,30 +1060,34 @@ function detectHands(now) {
       const dd = Math.hypot(c.x - .5, c.y - .5); if (dd < bd && dd < .4) { bd = dd; best = H21; bw = res.worldLandmarks && res.worldLandmarks[hi]; }
     });
     if (best) {
-      noteShape(key, handShape(best, bw), now);
+      const hs = handShape(best, bw); noteShape(key, hs.v, now, hs.c);
       let x0 = 1, x1 = 0, y0 = 1, y1 = 0; for (const q of best) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y); }
       handBox.set(key, { x: cx - size / 2 + (x0 + x1) / 2 * size, y: cy - size / 2 + (y0 + y1) / 2 * size, s: Math.max(x1 - x0, y1 - y0) * size, t: now, miss: 0 });
     } else if (box) box.miss = (box.miss || 0) + 1;
     else handBox.set(key, { x: cx, y: cy, s: 0, t: -1e9, miss: 1 });
   }
 }
-// open (true), fist (false) or not known (null). Each new reading nudges a score (about 28 readings a second; (open up, fist down, kept
-// between -6 and 6), and the answer only changes once the score is 3 past the middle on the other side. A short
-// run of odd readings can't break a line, but a real change still switches in about a third of a second.
+// open (true), fist (false) or not known (null), from how curled the fingers are (0 flat to 1 tight fist).
+// A middle pick over the last moment throws out short runs of odd readings, a light smoothing steadies the rest, and the answer
+// flips as soon as the curl clearly crosses over: to fist above .56, back to open below .34 (the gap between
+// the two stops it flickering on the edge). Quick, but a single bad reading can't break a line.
 function handOpen(h, st, t) {
   const r = fingerSeen.get(h.key);
   if (r) for (const e of r) {
     if (e.t <= (st.rt ?? -Infinity)) continue;
-    // each reading counts for the time since the one before (28 a second = 1 each), so it acts the same on any computer
-    const w = st.rt == null ? 1 : Math.min(1.5, (e.t - st.rt) / 1000 * 28);
-    st.rt = e.t; st.seen = t; st.sc = st.sc || 0;
-    if (e.v === 'open') st.sc = Math.min(6, st.sc + w); else if (e.v === 'fist') st.sc = Math.max(-6, st.sc - w);
-    if (st.open == null) st.open = st.sc > 0 ? true : st.sc < 0 ? false : null;
-    else if (st.open && st.sc <= -3) st.open = false;
-    else if (!st.open && st.sc >= 3) st.open = true;
+    const w = st.rt == null ? 1 : Math.min(1.5, (e.t - st.rt) / 1000 * 28);   // the time this reading covers (28 a second = 1)
+    st.rt = e.t; st.seen = t;
+    // the middle of the last moment's readings (the last 0.18 s, and never fewer than four), leaning to the current answer
+    const b = st.buf = (st.buf || []).concat({ t: e.t, c: e.c }).slice(-8);
+    let k = b.filter(q => e.t - q.t <= 180); if (k.length < 4) k = b.slice(-4);
+    const vs = k.map(q => q.c).sort((x, y) => x - y), m = vs[st.c != null && st.c < .45 ? (vs.length - 1) >> 1 : vs.length >> 1];
+    st.c = st.c == null ? m : st.c + (m - st.c) * Math.min(1, w * .3);
+    if (st.open == null) st.open = st.c < .45;
+    else if (st.open && st.c > .56) st.open = false;
+    else if (!st.open && st.c < .34) st.open = true;
   }
   // nothing read for a while (hand turned away, or out of view): forget, so painting stops
-  if (!st.seen || t - st.seen > 1.6) { st.open = null; st.sc = 0; }
+  if (!st.seen || t - st.seen > 1.6) { st.open = null; st.c = null; st.buf = []; }
   return st.open ?? null;
 }
 
