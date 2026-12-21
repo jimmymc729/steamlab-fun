@@ -896,9 +896,9 @@ function addStrips(poses, now) {
 }
 let camView = store.get('camview2', 'on');        // off | dim | on
 let camLook = store.get('camlook', 'bw');          // color | bw | soft | spot: a calmer camera so the games stand out
-// always like a mirror. A few cameras flip their own picture: opening moveit.fun/?mirror=off once fixes that device, ?mirror=on puts it back
+// always like a mirror. A few cameras flip their own picture: Flip in the Camera panel (or moveit.fun/?mirror=off once) fixes that device, ?mirror=on puts it back
 { const m = /[?&]mirror=(on|off)\b/.exec(location.search); if (m) store.set('camflips', m[1] === 'off' ? 'yes' : 'no'); }
-const mirror = store.get('camflips', 'no') !== 'yes';
+let mirror = store.get('camflips', 'no') !== 'yes';
 const flipX = () => { if (mirror) { g.translate(W, 0); g.scale(-1, 1); } };
 let lastVideoTime = -1, lastDetect = 0, detectEnd = -1e9;
 // A live camera's clock moves on every screen refresh, even when there is no new picture. Counting real pictures
@@ -9363,6 +9363,7 @@ function paintCamPop() {
   if (!camOK) { const tip = document.createElement('div'); tip.className = 'camTip'; tip.textContent = camWait ? 'The camera is starting. If the browser asks, choose Allow.' : 'The camera is off. You can still play many games by touching the screen.'; pop.appendChild(tip); return; }
   pop.appendChild(row('Picture', [['off', 'Hide'], ['dim', 'Dim'], ['on', 'Show']], camView, v => { camView = v; store.set('camview2', v); }));
   pop.appendChild(row('Look', [['color', 'Color'], ['bw', 'Black & white'], ['soft', 'Blurred room'], ['spot', 'Spotlight']], camLook, v => { camLook = v; store.set('camlook', v); }));
+  pop.appendChild(row('Flip', [['no', 'Off'], ['yes', 'On']], mirror ? 'no' : 'yes', v => { store.set('camflips', v); mirror = v !== 'yes'; bodies = []; tracked = []; gonePlayers = []; }));
   pop.appendChild(row('Sensitivity', [['low', 'Low'], ['mid', 'Medium'], ['high', 'High']], sensKey, v => { sensKey = v; store.set('sens', v); applySens(); }));
   const tip = document.createElement('div'); tip.className = 'camTip';
   tip.textContent = { low: 'Low only follows children close to the board. Good for a busy room.', mid: 'Medium works for most rooms.', high: 'High finds children far away or partly hidden, but may pick up shapes in the room.' }[sensKey];
