@@ -4963,43 +4963,77 @@ const magicSfx = {
   charge(k) { tone(260 + k * 900, .09, { type: 'sine', vol: .045 + k * .03 }); },
   blast() { noise(1, { vol: .38, type: 'lowpass', freq: 1400, to: 70 }); tone(120, .9, { type: 'sine', vol: .32, to: 32 }); tone(240, .5, { type: 'triangle', vol: .08, to: 60, at: .02 }); }
 };
-// glassy crystal targets, drawn once per colour
+// glassy crystal targets, drawn once per colour and cut. Each cut is an outline and a smaller "table" inside it;
+// the facets between them catch the light from the top left, and they are also the pieces a crystal breaks into.
+const GEM_CUTS = (() => {
+  const ring = (n, rx, ry, a0 = -Math.PI / 2) => Array.from({ length: n }, (_, i) => { const a = a0 + i * TAU / n; return [Math.cos(a) * rx, Math.sin(a) * ry]; });
+  const cuts = [
+    { outer: [[0, -118], [66, -58], [66, 58], [0, 118], [-66, 58], [-66, -58]], k: .42, dy: -14 },     // tall prism
+    { outer: ring(8, 112, 112, -Math.PI / 2 + Math.PI / 8), k: .5, dy: -6 },                           // round brilliant
+    { outer: [[0, -118], [84, -30], [0, 118], [-84, -30]], k: .4, dy: -22 }                            // kite
+  ];
+  for (const c of cuts) {
+    c.table = c.outer.map(([x, y]) => [x * c.k, y * c.k + c.dy]);
+    c.facets = c.outer.map((q, i) => { const n = (i + 1) % c.outer.length; return [q, c.outer[n], c.table[n], c.table[i]]; });
+  }
+  return cuts;
+})();
 const gemCache = new Map();
-function gemSprite(hue, gold) {
-  const k = hue + (gold ? 'g' : '');
+function gemSprite(hue, gold, cut = 0) {
+  const k = hue + (gold ? 'g' : 'c' + cut);
   if (gemCache.has(k)) return gemCache.get(k);
   const c = document.createElement('canvas'); c.width = c.height = 256;
   const x = c.getContext('2d'); x.translate(128, 128);
+  const poly = pts => { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); };
   if (gold) {
-    // five-point star
-    const star = (R, r) => { x.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r : R; x.lineTo(Math.cos(a) * q, Math.sin(a) * q); } x.closePath(); };
-    let gr = x.createRadialGradient(-20, -30, 6, 0, 0, 120);
-    gr.addColorStop(0, '#fffbe0'); gr.addColorStop(.45, '#ffd23a'); gr.addColorStop(1, '#b8740a');
-    star(116, 50); x.fillStyle = gr; x.fill();
-    x.lineWidth = 6; x.strokeStyle = 'rgba(255,250,220,.9)'; x.stroke();
-    x.fillStyle = 'rgba(255,255,255,.35)';
-    for (let i = 0; i < 5; i++) { const a = -Math.PI / 2 + i * TAU / 5; x.beginPath(); x.moveTo(0, 0); x.lineTo(Math.cos(a) * 112, Math.sin(a) * 112); x.lineTo(Math.cos(a + .63) * 48, Math.sin(a + .63) * 48); x.closePath(); x.fill(); }
+    // five-point star with raised, lit facets
+    const R = 116, r = 50, pt = i => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? r : R; return [Math.cos(a) * q, Math.sin(a) * q]; };
+    for (let i = 0; i < 10; i++) {
+      const a = pt(i), b = pt(i + 1), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, lit = (-mx - my) / Math.hypot(mx, my) * .5 + .5;
+      poly([[0, 0], a, b]); x.fillStyle = `hsl(${42 + lit * 8},100%,${34 + lit * 46}%)`; x.fill();
+    }
+    poly(Array.from({ length: 10 }, (_, i) => pt(i))); x.lineWidth = 5; x.strokeStyle = 'rgba(255,248,210,.95)'; x.lineJoin = 'round'; x.stroke();
+    const gl = x.createRadialGradient(-18, -26, 2, -18, -26, 46); gl.addColorStop(0, 'rgba(255,255,240,.9)'); gl.addColorStop(1, 'rgba(255,255,240,0)');
+    x.fillStyle = gl; x.fillRect(-70, -80, 110, 110);
   } else {
-    // cut crystal: a tall hexagon with a crown and facets
-    const P = [[0, -118], [70, -52], [70, 52], [0, 118], [-70, 52], [-70, -52]];
-    const poly = pts => { x.beginPath(); pts.forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b)); x.closePath(); };
-    let gr = x.createLinearGradient(-70, -118, 70, 118);
-    gr.addColorStop(0, `hsla(${hue},100%,86%,.95)`); gr.addColorStop(.5, `hsla(${hue},95%,58%,.9)`); gr.addColorStop(1, `hsla(${hue},100%,32%,.95)`);
-    poly(P); x.fillStyle = gr; x.fill();
-    const facet = (pts, a) => { poly(pts); x.fillStyle = `rgba(255,255,255,${a})`; x.fill(); };
-    facet([[0, -118], [70, -52], [0, -30]], .45);
-    facet([[0, -118], [-70, -52], [0, -30]], .22);
-    facet([[-70, -52], [0, -30], [-70, 52]], .1);
-    facet([[70, -52], [0, -30], [70, 52]], .03);
-    facet([[0, -30], [70, 52], [0, 118], [-70, 52]], .06);
-    x.strokeStyle = `hsla(${hue},100%,94%,.8)`; x.lineWidth = 3;
-    poly(P); x.stroke();
-    x.beginPath(); x.moveTo(-70, -52); x.lineTo(0, -30); x.lineTo(70, -52); x.moveTo(0, -30); x.lineTo(0, 118); x.stroke();
-    x.fillStyle = 'rgba(255,255,255,.9)';
-    x.beginPath(); x.ellipse(-30, -62, 12, 5, -.7, 0, TAU); x.fill();
+    const C = GEM_CUTS[cut];
+    // glass body: deep at the edges, light inside
+    let gr = x.createLinearGradient(-80, -118, 80, 118);
+    gr.addColorStop(0, `hsl(${hue},100%,80%)`); gr.addColorStop(.45, `hsl(${hue},92%,55%)`); gr.addColorStop(1, `hsl(${hue + 12},95%,26%)`);
+    poly(C.outer); x.fillStyle = gr; x.fill();
+    // facets, each lit by how much it faces the top-left light, with a little colour shift for sparkle
+    C.facets.forEach((f, i) => {
+      const mx = (f[0][0] + f[1][0]) / 2, my = (f[0][1] + f[1][1]) / 2, l = Math.hypot(mx, my) || 1, lit = (-mx * .6 - my * .8) / l * .5 + .5;
+      const fg = x.createLinearGradient(f[3][0], f[3][1], mx, my);
+      fg.addColorStop(0, `hsla(${hue + (i % 2 ? 14 : -10)},100%,${48 + lit * 40}%,.75)`); fg.addColorStop(1, `hsla(${hue + (i % 2 ? 14 : -10)},100%,${22 + lit * 46}%,.85)`);
+      poly(f); x.fillStyle = fg; x.fill();
+    });
+    // the table on top, with light shining through it
+    gr = x.createLinearGradient(C.table[0][0] - 40, C.table[0][1], 30, 60);
+    gr.addColorStop(0, `hsla(${hue},100%,93%,.95)`); gr.addColorStop(.6, `hsla(${hue},100%,70%,.75)`); gr.addColorStop(1, `hsla(${hue},100%,52%,.7)`);
+    poly(C.table); x.fillStyle = gr; x.fill();
+    // inner glow from the heart of the stone
+    const ig = x.createRadialGradient(-10, -16 + C.dy, 4, 0, C.dy, 90); ig.addColorStop(0, 'rgba(255,255,255,.55)'); ig.addColorStop(.35, `hsla(${hue},100%,80%,.18)`); ig.addColorStop(1, 'rgba(255,255,255,0)');
+    x.save(); poly(C.outer); x.clip(); x.fillStyle = ig; x.fillRect(-128, -128, 256, 256); x.restore();
+    // facet edges, then a bright rim on the lit side
+    x.lineJoin = 'round'; x.strokeStyle = `hsla(${hue},100%,92%,.55)`; x.lineWidth = 2;
+    C.facets.forEach(f => { x.beginPath(); x.moveTo(f[1][0], f[1][1]); x.lineTo(f[2][0], f[2][1]); x.stroke(); });
+    poly(C.table); x.stroke();
+    poly(C.outer); x.strokeStyle = `hsla(${hue},100%,88%,.9)`; x.lineWidth = 3.5; x.stroke();
+    x.save(); poly(C.outer); x.clip(); x.strokeStyle = 'rgba(255,255,255,.85)'; x.lineWidth = 6;
+    x.beginPath(); C.outer.forEach(([a, b], i) => { if (-a - b > 10) { const n = C.outer[(i + 1) % C.outer.length]; x.moveTo(a, b); x.lineTo(n[0], n[1]); } }); x.stroke(); x.restore();
+    // a glint
+    x.fillStyle = 'rgba(255,255,255,.95)'; x.beginPath(); x.ellipse(C.table[0][0] - 18, C.table[0][1] + 16, 13, 5, -.7, 0, TAU); x.fill();
   }
   gemCache.set(k, c);
   return c;
+}
+// a four-point twinkle
+function twinkle(x0, y0, r, a, hue = 50) {
+  g.globalAlpha = a; g.fillStyle = `hsl(${hue},100%,92%)`;
+  g.beginPath(); g.moveTo(x0, y0 - r); g.quadraticCurveTo(x0, y0, x0 + r * .28, y0); g.quadraticCurveTo(x0, y0, x0, y0 + r); g.quadraticCurveTo(x0, y0, x0 - r * .28, y0); g.quadraticCurveTo(x0, y0, x0, y0 - r);
+  g.moveTo(x0 - r * .7, y0); g.quadraticCurveTo(x0, y0, x0, y0 - r * .2); g.quadraticCurveTo(x0, y0, x0 + r * .7, y0); g.quadraticCurveTo(x0, y0, x0, y0 + r * .2); g.quadraticCurveTo(x0, y0, x0 - r * .7, y0);
+  g.fill(); g.globalAlpha = 1;
 }
 function zigzag(x0, y0, x1, y1, jag) {
   const pts = [{ x: x0, y: y0 }], L = Math.hypot(x1 - x0, y1 - y0), n = Math.max(3, Math.round(L / (H * .045)));
@@ -5018,7 +5052,39 @@ function segDist(px, py, ax, ay, bx, by) {
 }
 EXP.magic = {
   title: 'Magic Hands', kind: store.get('mg_kind', 'mix'), targets: store.get('mg_targets', 'some'), help: store.get('mg_help', 'on'),
-  start() { this.shots = []; this.bolts = []; this.gems = []; this.score = 0; this.shown = 0; this.hs = new Map(); this.ch = new Map(); this.flash = 0; this.flashHue = 40; this.spawn = .5; this.sucks = []; this.controls(); },
+  start() { this.shots = []; this.bolts = []; this.gems = []; this.score = 0; this.shown = 0; this.hs = new Map(); this.ch = new Map(); this.flash = 0; this.flashHue = 40; this.spawn = .5; this.sucks = []; this.beams = []; this.aura = []; this.shards = []; this.shake = 0; ChSnd.load(); this.controls(); },
+  stop() { for (const c of this.ch.values()) this.hum(c, false); this.ch.clear(); document.getElementById('cv').style.transform = ''; },
+  // the low rumble while someone powers up (a real recording of sliding rocks, looped), rising with the charge
+  hum(c, on, k = 0) {
+    if (on && !c.hum && ChSnd.buf.rumble && ac()) {
+      const B = ChSnd.buf.rumble, src = AC.createBufferSource(), v = AC.createGain();
+      src.buffer = B.B; src.loop = true; src.loopStart = B.lead + 3.7; src.loopEnd = Math.min(B.B.duration, B.lead + 4.85); src.playbackRate.value = .7;
+      v.gain.setValueAtTime(0, AC.currentTime); v.gain.linearRampToValueAtTime(.3, AC.currentTime + .4);
+      src.connect(v); v.connect(master); src.start(0, B.lead + 3.7); c.hum = { s: src, v };
+    } else if (on && c.hum) {
+      c.hum.s.playbackRate.setTargetAtTime(.7 + .45 * k, AC.currentTime, .1); c.hum.v.gain.setTargetAtTime(.3 + .45 * k, AC.currentTime, .1);
+    } else if (!on && c.hum) {
+      const { s: src, v } = c.hum; v.gain.cancelScheduledValues(AC.currentTime); v.gain.setTargetAtTime(0, AC.currentTime, .07); src.stop(AC.currentTime + .5); c.hum = null;
+    }
+  },
+  gemRot(gm) { return gm.gold ? gm.t * gm.spin : Math.sin(gm.t * .9 + gm.ph) * .18; },
+  // the end of a beam: where the line from (x, y) going (dx, dy) leaves the screen
+  edge(x, y, dx, dy) {
+    let L = 1e9;
+    if (dx > 1e-4) L = Math.min(L, (W - x) / dx); if (dx < -1e-4) L = Math.min(L, -x / dx);
+    if (dy > 1e-4) L = Math.min(L, (H - y) / dy); if (dy < -1e-4) L = Math.min(L, -y / dy);
+    return Math.max(0, L) + H * .05;
+  },
+  // power up, then push both hands out: a thick beam of energy streams from the hands for a second or so, and can be swept about
+  fireBeam(kind, p, c, dx, dy) {
+    const k = Math.min(1, c.k / 1.6);
+    this.beams.push({ kind, pid: p.id, x: c.x, y: c.y, dx, dy, age: 0, life: .9 + .8 * k, w: Math.max(H * .03, p.sc * (.3 + .35 * k)), len: 0, k });
+    ChSnd.play('thud', { vol: 1, rate: .5, vary: 0 }); ChSnd.play('air1', { vol: 1, rate: .55 }); ChSnd.play('air3', { vol: .7, rate: .45, at: .05 });
+    ChSnd.play('rumble', { vol: .55 + .3 * k, rate: 1.25, vary: 0, off: 3.7 });
+    this.flash = .55 + .25 * k; this.flashHue = MAGIC[kind].hue; this.shake = .5 + .5 * k;
+    ring(c.x, c.y, this.hueOf(kind, 0), p.sc * .3, p.sc * (1.6 + k), .45, H * .016);
+    burst(c.x, c.y, this.hueOf(kind, 0), 40, H * .7, H * .014, .5, 0, 16);
+  },
   controls() {
     setControls([
       { label: 'Magic', opts: [['mix', 'Mix'], ['fire', 'Fire'], ['ice', 'Ice'], ['lightning', 'Lightning'], ['rainbow', 'Rainbow']], val: this.kind,
@@ -5063,7 +5129,7 @@ EXP.magic = {
     if (this.spawn <= 0 && this.gems.length < cap) {
       const left = Math.random() < .5, r = H * rand(.045, .07), gold = Math.random() < .08;
       this.gems.push({ x: left ? -r : W + r, y: rand(H * .2, H * .72), r: gold ? r * 1.15 : r, vx: (left ? 1 : -1) * H * rand(.05, .11),
-        hue: [190, 280, 320, 150, 220, 40][Math.floor(Math.random() * 6)], gold, ph: rand(0, TAU), t: 0, spin: rand(-.6, .6) });
+        hue: [190, 280, 320, 150, 220, 40][Math.floor(Math.random() * 6)], gold, cut: Math.floor(Math.random() * 3), ph: rand(0, TAU), t: 0, spin: rand(-.6, .6) });
       this.spawn = (this.targets === 'lots' ? .5 : 1) * rand(.6, 1.4);
     }
     for (let i = this.gems.length - 1; i >= 0; i--) {
@@ -5081,20 +5147,37 @@ EXP.magic = {
         const [a, b] = p.hands, d = Math.hypot(a.x - b.x, a.y - b.y);
         let c = this.ch.get(p.id) || { k: 0, tick: 0 };
         const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
-        if (d < p.sc * 1.05) {
+        c.cool = (c.cool || 0) - dt;
+        // charged, and both hands pushed out together: fire
+        const pvx = (a.vx + b.vx) / 2, pvy = (a.vy + b.vy) / 2, psp = Math.hypot(pvx, pvy), pox = mx - p.cx, poy = my - (p.cy + p.sc * .3), pol = Math.hypot(pox, poy) || 1;
+        if (d < p.sc * 1.05 && c.k > .45 && psp > H * 1.3 && (pox * pvx + poy * pvy) / (pol * psp) > .3) {
+          this.fireBeam(kind, p, c, pvx / psp, pvy / psp); this.hum(c, false); c.k = 0; c.cool = 1.2;
+          for (const h of p.hands) { const hs = this.hs.get(h.key) || {}; hs.cd = .6; this.hs.set(h.key, hs); }
+        } else if (d < p.sc * 1.05 && c.cool > 0) { charging = true; c.k = 0; }   // still beaming: no new power-up yet
+        else if (d < p.sc * 1.05) {
           charging = true;
           c.k = Math.min(1.6, c.k + dt); c.x = mx; c.y = my;
-          c.tick -= dt; if (c.tick <= 0 && c.k > .15) { magicSfx.charge(Math.min(1, c.k / 1.6)); c.tick = .14; }
+          if (c.k > .15) this.hum(c, true, Math.min(1, c.k / 1.6));
+          // the power-up aura: flames of light rise off the whole body, and bits of the floor lift and swirl up
+          { const kk = Math.min(1, c.k / 1.6), P = p.pts;
+            for (let n = Math.random() < dt * (30 + 90 * kk) ? 1 + (kk > .6 ? 1 : 0) : 0; n > 0; n--) {
+              const q = P[[0, 11, 12, 13, 14, 23, 24, 25, 26, 11, 12][Math.floor(Math.random() * 11)]]; if (!q || q.v < .3) continue;
+              const out = Math.sign(q.x - p.cx) || (Math.random() < .5 ? -1 : 1);
+              this.aura.push({ x: q.x + out * p.sc * rand(.15, .45), y: q.y + rand(-.2, .2) * p.sc, vx: out * p.sc * rand(.1, .5), vy: -p.sc * rand(2, 4) * (.6 + kk), life: rand(.3, .5), max: .5, r: p.sc * rand(.12, .22) * (.7 + .6 * kk), hue: this.hueOf(kind, t, Math.random() * 4), dust: false });
+            }
+            const foot = Math.max(P[27] && P[27].v > .2 ? P[27].y : 0, P[28] && P[28].v > .2 ? P[28].y : 0) || p.cy + p.sc * 3.2;
+            if (kk > .25 && Math.random() < dt * 22 * kk) this.aura.push({ x: p.cx + rand(-1.6, 1.6) * p.sc, y: foot + rand(-.1, .15) * p.sc, vx: 0, vy: -H * rand(.15, .4), life: rand(.8, 1.4), max: 1.4, r: H * rand(.004, .009), hue: 40, dust: true, ph: rand(0, TAU) });
+            if (kk > .7) this.shake = Math.max(this.shake, .12 * (kk - .7) / .3); }
           // sparks pulled in towards the hands
           if (Math.random() < dt * 40) { const ang = rand(0, TAU), R = p.sc * rand(1.2, 2.2); this.sucks.push({ x: mx + Math.cos(ang) * R, y: my + Math.sin(ang) * R, tx: mx, ty: my, life: .35, hue: this.hueOf(kind, t, Math.random() * 4) }); }
         } else if (c.k > .45) {
           // hands burst apart: fire the big one
           let vx = (a.vx + b.vx) / 2, vy = (a.vy + b.vy) / 2, sp = Math.hypot(vx, vy);
           if (sp < H * .9) { vx = c.x - p.cx; vy = c.y - p.cy; sp = Math.hypot(vx, vy); if (sp < p.sc * .3) { vx = 0; vy = -1; sp = 1; } }
-          this.cast(kind, c.x, c.y, vx / sp, vy / sp, 1 + c.k / 1.6 * 1.6, p, t);
-          c.k = 0;
+          this.fireBeam(kind, p, c, vx / sp, vy / sp); this.hum(c, false);
+          c.k = 0; c.cool = 1.2;
           for (const h of p.hands) { const hs = this.hs.get(h.key) || {}; hs.cd = .6; this.hs.set(h.key, hs); }   // no small spells from the same push
-        } else c.k = Math.max(0, c.k - dt * 2);
+        } else { c.k = Math.max(0, c.k - dt * 2); if (c.k < .1) this.hum(c, false); }
         this.ch.set(p.id, c);
       }
       for (const h of p.hands) {
@@ -5146,6 +5229,42 @@ EXP.magic = {
     for (const p of people) if (p.touch) for (const h of p.hands) for (let i = this.gems.length - 1; i >= 0; i--) {
       const gm = this.gems[i]; if (Math.hypot(h.x - gm.x, h.y - gm.y) < gm.r + h.r) { this.shatter(i, this.kindOf(p), t); }
     }
+    for (const [id, c] of this.ch) if (c.hum && !people.some(p => p.id === id && !p.lost)) { this.hum(c, false); c.k = 0; }   // walked away mid power-up
+    // ---- energy beams: they follow the hands, so a beam can be swept across the crystals
+    for (let i = this.beams.length - 1; i >= 0; i--) {
+      const b = this.beams[i]; b.age += dt;
+      const p = people.find(q => q.id === b.pid && !q.lost);
+      if (p && p.hands.length === 2) {
+        const [a, c] = p.hands, mx = (a.x + c.x) / 2, my = (a.y + c.y) / 2, ox = mx - p.cx, oy = my - (p.cy + p.sc * .3), ol = Math.hypot(ox, oy);
+        b.x = lerp(b.x, mx, Math.min(1, dt * 14)); b.y = lerp(b.y, my, Math.min(1, dt * 14));
+        if (ol > p.sc * .55) { const kt = Math.min(1, dt * 5); let nx = lerp(b.dx, ox / ol, kt), ny = lerp(b.dy, oy / ol, kt); const l = Math.hypot(nx, ny) || 1; b.dx = nx / l; b.dy = ny / l; }
+      }
+      const L = this.edge(b.x, b.y, b.dx, b.dy); b.len = Math.min(L, b.len + H * 7 * dt);
+      const env = Math.min(1, b.age / .08) * Math.min(1, (b.life - b.age) / .3), x2 = b.x + b.dx * b.len, y2 = b.y + b.dy * b.len;
+      b.env = env; this.shake = Math.max(this.shake, .14 * env);
+      for (let j = this.gems.length - 1; j >= 0; j--) { const gm = this.gems[j]; if (segDist(gm.x, gm.y, b.x, b.y, x2, y2) < b.w * .6 * env + gm.r) this.shatter(j, b.kind, t); }
+      const M = MAGIC[b.kind];
+      if (Math.random() < dt * 60) { const u = rand(.05, 1) * b.len; burst(b.x + b.dx * u, b.y + b.dy * u, b.kind === 'rainbow' ? this.hueOf(b.kind, t, rand(0, 4)) : (Math.random() < .5 ? M.hue : M.hue2), 1, H * .25, b.w * rand(.1, .22), .4, H * M.grav * .5, 40); }
+      if (b.kind === 'lightning' && Math.random() < dt * 20) { const u0 = rand(0, .8) * b.len, u1 = u0 + rand(.1, .25) * b.len, side = (Math.random() < .5 ? -1 : 1) * b.w * .5;
+        this.bolts.push({ pts: zigzag(b.x + b.dx * u0 - b.dy * side, b.y + b.dy * u0 + b.dx * side, b.x + b.dx * u1 + b.dy * side, b.y + b.dy * u1 - b.dx * side, b.w * .4), life: .12, max: .12, w: H * .005 }); }
+      if (b.age >= b.life) { ring(x2, y2, this.hueOf(b.kind, t), b.w * .5, b.w * 3, .5, H * .012); burst(b.x, b.y, this.hueOf(b.kind, t), 16, H * .4, H * .01, .4, 0, 20); this.beams.splice(i, 1); }
+    }
+    for (let i = this.shards.length - 1; i >= 0; i--) {
+      const d = this.shards[i]; d.life -= dt; if (d.life <= 0 || d.y > H + H * .2) { this.shards.splice(i, 1); continue; }
+      d.vy += H * 1.5 * dt; d.vx *= Math.exp(-dt * .8); d.x += d.vx * dt; d.y += d.vy * dt; d.rot += d.vr * dt;
+      if (Math.random() < dt * 6) burst(d.x, d.y, d.hue, 1, H * .05, H * .005, .35, 0, 4);   // glitter trailing off the pieces
+    }
+    if (this.shards.length > 260) this.shards.splice(0, this.shards.length - 260);
+    for (let i = this.aura.length - 1; i >= 0; i--) {
+      const a = this.aura[i]; a.life -= dt; if (a.life <= 0) { this.aura.splice(i, 1); continue; }
+      if (a.dust) { a.ph += dt * 5; a.x += Math.sin(a.ph) * H * .08 * dt; a.vy *= Math.exp(-dt * .5); }
+      else { a.vx *= Math.exp(-dt * 4); a.r *= Math.exp(-dt * 1.5); }
+      a.x += a.vx * dt; a.y += a.vy * dt;
+    }
+    if (this.aura.length > 600) this.aura.splice(0, this.aura.length - 600);
+    this.shake = Math.max(0, this.shake - dt * 1.8);
+    { const cvEl = document.getElementById('cv'), A = this.shake * H * .011;
+      if (A > .4) cvEl.style.transform = `translate(${(rand(-1, 1) * A).toFixed(1)}px,${(rand(-1, 1) * A).toFixed(1)}px)`; else if (cvEl.style.transform) cvEl.style.transform = ''; }
     // ---- moving spells
     for (let i = this.shots.length - 1; i >= 0; i--) {
       const s = this.shots[i]; s.age += dt;
@@ -5219,11 +5338,23 @@ EXP.magic = {
     const gm = this.gems[i]; if (!gm) return;
     this.gems.splice(i, 1);
     const pts = gm.gold ? 5 : 1; this.score += pts;
-    magicSfx.shatter(gm.gold);
-    const M = MAGIC[kind];
-    burst(gm.x, gm.y, gm.gold ? 46 : gm.hue, gm.gold ? 40 : 26, H * .55, H * .014, .8, H * .9, 10);
-    burst(gm.x, gm.y, kind === 'rainbow' ? this.hueOf(kind, t) : M.hue, 12, H * .3, H * .016, .5, H * M.grav, 10);
-    ring(gm.x, gm.y, gm.gold ? 48 : gm.hue, gm.r * .6, gm.r * 2.4, .4, H * .009);
+    if (ChSnd.buf.glass) { ChSnd.play('glass', { vol: .75, rate: rand(.85, 1.25) }); ChSnd.play('glass', { vol: .4, rate: rand(1.4, 1.8), at: .04 }); if (gm.gold) { ChSnd.play('glockH', { vol: .45 }); sfx.gold(); } }
+    else magicSfx.shatter(gm.gold);
+    const M = MAGIC[kind], hue = gm.gold ? 46 : gm.hue;
+    // break along the facets: every piece flies out from the middle, spinning, then falls
+    const rot = this.gemRot(gm), sc = gm.r / 128, cs = Math.cos(rot), sn = Math.sin(rot), img = gemSprite(gm.hue, gm.gold, gm.cut || 0);
+    let polys;
+    if (gm.gold) { const pt = i => { const a = -Math.PI / 2 + i * Math.PI / 5, q = i % 2 ? 50 : 116; return [Math.cos(a) * q, Math.sin(a) * q]; }; polys = Array.from({ length: 10 }, (_, i) => [[0, 0], pt(i), pt(i + 1)]); }
+    else { const C = GEM_CUTS[gm.cut || 0], T = C.table, h = Math.floor(T.length / 2); polys = [...C.facets, T.slice(0, h + 1), [...T.slice(h), T[0]]]; }
+    for (const poly of polys) {
+      const cx = poly.reduce((a, q) => a + q[0], 0) / poly.length, cy = poly.reduce((a, q) => a + q[1], 0) / poly.length;
+      const wx = (cx * cs - cy * sn) * sc, wy = (cx * sn + cy * cs) * sc, l = Math.hypot(wx, wy) || 1, sp = H * rand(.35, .8);
+      this.shards.push({ img, poly, cx, cy, sc, hue, x: gm.x + wx, y: gm.y + wy, vx: wx / l * sp + gm.vx * .5, vy: wy / l * sp - H * rand(.25, .55), rot, vr: rand(-7, 7), life: rand(.75, 1.05), max: 1.05 });
+    }
+    dot(hue, gm.x, gm.y, gm.r * 2.6, .9);   // the flash as it breaks
+    burst(gm.x, gm.y, 50, gm.gold ? 26 : 12, H * .45, H * .008, .5, H * .4, 8);
+    burst(gm.x, gm.y, kind === 'rainbow' ? this.hueOf(kind, t) : M.hue, 8, H * .3, H * .012, .45, H * M.grav, 10);
+    ring(gm.x, gm.y, hue, gm.r * .6, gm.r * 2.4, .35, H * .008);
     floatText('+' + pts, gm.x, gm.y - gm.r, gm.gold ? 48 : gm.hue, H * (gm.gold ? .07 : .05));
   },
   draw(t) {
@@ -5235,11 +5366,65 @@ EXP.magic = {
       g.globalCompositeOperation = 'lighter';
       dot(gm.gold ? 48 : gm.hue, gm.x, gm.y, rr * 2.2, .22 + .08 * Math.sin(t * 3 + gm.ph));
       g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1;
-      g.save(); g.translate(gm.x, gm.y); g.rotate(gm.gold ? gm.t * gm.spin : Math.sin(gm.t * .9 + gm.ph) * .18);
-      g.drawImage(gemSprite(gm.hue, gm.gold), -rr, -rr, rr * 2, rr * 2);
+      g.save(); g.translate(gm.x, gm.y); g.rotate(this.gemRot(gm));
+      g.drawImage(gemSprite(gm.hue, gm.gold, gm.cut || 0), -rr, -rr, rr * 2, rr * 2);
       g.restore();
+      const tw = Math.sin(gm.t * 1.7 + gm.ph * 3); if (tw > .9) { g.globalCompositeOperation = 'lighter'; twinkle(gm.x - rr * .35, gm.y - rr * .45, rr * .55 * (tw - .9) / .1, .95, gm.gold ? 48 : gm.hue); g.globalCompositeOperation = 'source-over'; }
+    }
+    // broken crystals: each facet flies off as its own piece of glass, spinning and falling
+    for (const d of this.shards) {
+      const f = d.life / d.max, flash = Math.max(0, 1 - (d.max - d.life) / .12);
+      g.save(); g.translate(d.x, d.y); g.rotate(d.rot); g.scale(d.sc, d.sc);
+      g.beginPath(); d.poly.forEach(([a, b], i) => i ? g.lineTo(a - d.cx, b - d.cy) : g.moveTo(a - d.cx, b - d.cy)); g.closePath();
+      g.globalAlpha = Math.min(1, f * 2.2); g.save(); g.clip(); g.drawImage(d.img, -128 - d.cx, -128 - d.cy, 256, 256); g.restore();
+      g.lineWidth = 2 / d.sc; g.strokeStyle = `hsla(${d.hue},100%,92%,${.8 * f})`; g.stroke();
+      if (flash > 0) { g.globalCompositeOperation = 'lighter'; g.globalAlpha = flash * .9; g.fillStyle = '#ffffff'; g.fill(); g.globalCompositeOperation = 'source-over'; }
+      g.restore(); g.globalAlpha = 1;
     }
     g.globalCompositeOperation = 'lighter';
+    // power-up aura: a glow round the whole body and flickering flames of light rising off it
+    for (const p of people) {
+      const c = this.ch.get(p.id); if (!c || c.k <= .1 || p.lost || p.touch) continue;
+      const kind = this.kindOf(p), M = MAGIC[kind], k = Math.min(1, c.k / 1.6), hue = this.hueOf(kind, t), P = p.pts;
+      dot(hue, p.cx, p.cy + p.sc * .9, p.sc * (2.4 + 1.4 * k), .1 + .22 * k);
+      const anchors = [0, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26];
+      for (let i = 0; i < anchors.length; i++) {
+        const q = P[anchors[i]]; if (!q || q.v < .35) continue;
+        const out = Math.sign(q.x - p.cx) || 1, bx = q.x + out * p.sc * .22, by = q.y;
+        for (const [sz, a, h2, li] of [[1, .18 + .3 * k, hue, 60], [.55, .24 + .32 * k, kind === 'rainbow' ? (hue + 90) % 360 : M.hue2, 80]]) {
+          const Lf = p.sc * (.45 + 1.2 * k) * sz * (.65 + .35 * Math.sin(t * 13 + i * 1.9)) * (.8 + .4 * Math.random()), bw = p.sc * .32 * sz, lean = out * p.sc * .12 + Math.sin(t * 7 + i) * p.sc * .08;
+          g.globalAlpha = 1; g.fillStyle = `hsla(${h2},100%,${li}%,${a})`;
+          g.beginPath(); g.moveTo(bx - bw, by + bw * .5);
+          g.quadraticCurveTo(bx - bw * .8 + lean * .3, by - Lf * .45, bx + lean, by - Lf);
+          g.quadraticCurveTo(bx + bw * .8 + lean * .3, by - Lf * .45, bx + bw, by + bw * .5); g.closePath(); g.fill();
+        }
+      }
+    }
+    for (const a of this.aura) {
+      const f = Math.min(1, a.life / a.max * 1.6);
+      if (a.dust) dot(a.hue, a.x, a.y, a.r * 2.2, .55 * f, 60, 80);
+      else dot(a.hue, a.x, a.y, a.r * 2, .5 * f);
+    }
+    // energy beams: a wide coloured glow, a brighter band and a white-hot core, flickering, with a flare at each end
+    g.lineCap = 'round';
+    for (const b of this.beams) {
+      const M = MAGIC[b.kind], hue = this.hueOf(b.kind, t + b.age), h2 = b.kind === 'rainbow' ? (hue + 120) % 360 : M.hue2, env = b.env || 0;
+      const fl = 1 + .1 * Math.sin(t * 40) + .06 * Math.sin(t * 23 + 1), w = b.w * env * fl, x2 = b.x + b.dx * b.len, y2 = b.y + b.dy * b.len;
+      if (w > .5) {
+        g.save(); g.translate(b.x, b.y); g.rotate(Math.atan2(b.dy, b.dx));
+        const gr = g.createLinearGradient(0, -w * 1.7, 0, w * 1.7);
+        gr.addColorStop(0, `hsla(${hue},100%,50%,0)`); gr.addColorStop(.18, `hsla(${hue},100%,52%,.3)`); gr.addColorStop(.33, `hsla(${hue},100%,58%,.85)`);
+        gr.addColorStop(.42, `hsla(${h2},100%,74%,1)`); gr.addColorStop(.47, '#ffffff'); gr.addColorStop(.53, '#ffffff'); gr.addColorStop(.58, `hsla(${h2},100%,74%,1)`);
+        gr.addColorStop(.67, `hsla(${hue},100%,58%,.85)`); gr.addColorStop(.82, `hsla(${hue},100%,52%,.3)`); gr.addColorStop(1, `hsla(${hue},100%,50%,0)`);
+        g.globalAlpha = 1; g.fillStyle = gr; g.beginPath(); g.arc(0, 0, w * 1.7, Math.PI / 2, Math.PI * 1.5); g.lineTo(b.len, -w * 1.7); g.arc(b.len, 0, w * 1.7, -Math.PI / 2, Math.PI / 2); g.closePath(); g.fill();
+        g.restore();
+      }
+      // ripples travelling along the beam
+      for (let u = (b.age * 3) % .25; u < 1; u += .25) { const px = b.x + b.dx * b.len * u, py = b.y + b.dy * b.len * u; dot(h2, px, py, w * .9, .35 * env, 100, 85); }
+      dot(hue, b.x, b.y, w * 2.2, .7 * env); dot(hue, b.x, b.y, w * .9, env, 100, 92);
+      dot(hue, x2, y2, w * 2.6, .55 * env); dot(h2, x2, y2, w * 1.2, .8 * env, 100, 88);
+    }
+    g.globalAlpha = 1;
     // charging orbs between the hands
     for (const p of people) {
       const c = this.ch.get(p.id); if (!c || c.k <= .05 || p.lost) continue;
@@ -5273,6 +5458,7 @@ EXP.magic = {
     // aiming sight: a dotted line from each hand along the arm, and a ring on the crystal it lines up with
     if (this.help !== 'off') for (const p of people) {
       if (p.lost || p.touch) continue;
+      { const c = this.ch.get(p.id); if ((c && c.k > .1) || this.beams.some(b => b.pid === p.id)) continue; }   // no aiming dots while powering up or beaming
       const kind = this.kindOf(p);
       for (const h of p.hands) {
         const s = this.hs.get(h.key); if (!s || !s.aimOK) continue;
@@ -5316,7 +5502,7 @@ EXP.magic = {
     }
     // a reminder of the two moves now and then
     const tip = t % 16;
-    if (tip < 6) text(tip < 3 ? 'Throw your hand to cast a spell' : 'Hold both hands together to charge a big one', W / 2, H * (this.targets !== 'off' ? .31 : .2), H * .034,
+    if (tip < 6) text(tip < 3 ? 'Throw your hand to cast a spell' : 'Hold both hands together to power up, then push them out', W / 2, H * (this.targets !== 'off' ? .31 : .2), H * .034,
       { weight: 600, color: '#dfe8ff', alpha: Math.min(1, tip * 2, (6 - tip) * 2, tip < 3 ? (3 - tip) * 2 : (tip - 3) * 2) * .9 });
   }
 };
