@@ -1091,6 +1091,33 @@ function handOpen(h, st, t) {
   return st.open ?? null;
 }
 
+/* How far a body has really travelled over the last moment, in shoulder widths. p.motion adds up frame-to-frame
+   speed, so the camera's own jitter makes a still child (above all a small, far one) look busy. This looks at the
+   ground each point has covered in the last .8 s, after a middle-of-three pick has thrown out the jitter and jumps.
+   Standing still is about .1 to .25, swaying or a one-hand wave under .4, walking, jumping or waving both arms over .45. */
+const STILL_PTS = [0, 11, 12, 13, 14, 15, 16, 23, 24];
+function travelled(p, t) {
+  if (!p.seen) return null;   // a touch on the board, or not followed by the camera
+  const q = p.trav || (p.trav = { raw: [], mid: [], at: null, v: 0 });
+  if (q.at === p.seen) return q.v;   // no new camera reading yet
+  q.at = p.seen;
+  if (q.raw.length && t - q.raw[q.raw.length - 1].t > .4) { q.raw = []; q.mid = []; }   // out of sight for a bit: start fresh
+  q.raw.push({ t, P: STILL_PTS.map(i => ({ x: p.seen[i].x, y: p.seen[i].y, v: p.seen[i].v })) }); if (q.raw.length > 3) q.raw.shift();
+  if (q.raw.length < 3) return q.v;
+  const mid = (i, k) => q.raw.map(r => r.P[i][k]).sort((a, b) => a - b)[1];
+  q.mid.push({ t, P: STILL_PTS.map((_, i) => ({ x: mid(i, 'x'), y: mid(i, 'y'), v: mid(i, 'v') })) });
+  while (t - q.mid[0].t > .8) q.mid.shift();
+  let sum = 0, n = 0; const core = [];
+  for (let i = 0; i < STILL_PTS.length; i++) {
+    let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, c = 0;
+    for (const { P } of q.mid) { const o = P[i]; if (o.v < .5) continue; c++; x0 = Math.min(x0, o.x); x1 = Math.max(x1, o.x); y0 = Math.min(y0, o.y); y1 = Math.max(y1, o.y); }
+    if (c > 1) { const d = Math.min(1.5, Math.hypot(x1 - x0, y1 - y0) / p.sc); sum += d; n++; if ([11, 12, 23, 24].includes(STILL_PTS[i])) core.push(d); }
+  }
+  // a hop moves the trunk but not the arms, so shoulders and hips count for more when they all go together (the second steadiest of them decides)
+  core.sort((a, b) => a - b);
+  return q.v = n ? Math.max(sum / n, core.length > 2 ? core[1] * 1.45 : 0) : 0;
+}
+
 /* People: tracked bodies (camera) and touches (board) */
 const HUES = [188, 322, 52, 128, 268, 18, 220, 95];
 let bodies = [], nextId = 1;
@@ -8380,12 +8407,14 @@ EXP.globe = {
     if (!this.bits) return;
     this.pt += dt;
     if (camOK && camView !== 'off' && this.m < .9) { if (segState === 'idle') initSeg(); if (!(t - this.cutT < .06)) { if (segmentFrame(performance.now()) !== false) this.cutT = t; } }   // cut the players out of the picture, for the tiny copies (15 times a second is plenty at that size)
-    const ps = this.crew(), act = ps.map(p => clamp((p.motion - .45) / 2.6, 0, 1)).sort((a, b) => b - a);
+    const ps = this.crew(), far = new Map(ps.map(p => [p.id, travelled(p, t)]));
+    // once the shaking is over, camera jitter mustn't stir the flakes: only real travel counts
+    const act = ps.map(p => { const a = clamp((p.motion - .45) / 2.6, 0, 1), d = far.get(p.id); return this.phase === 'shake' || d == null ? a : Math.min(a, clamp((d - .35) / .6, 0, 1)); }).sort((a, b) => b - a);
     // how hard the group is shaking: mostly the busiest half, so a few shy children don't hold it back
     const top = act.slice(0, Math.max(1, Math.ceil(act.length / 2))), e = act.length ? top.reduce((a, b) => a + b, 0) / top.length : 0;
     this.E += (e - this.E) * Math.min(1, dt * (e > this.E ? 7 : 3));
-    // a still person can read about .8 from camera jitter alone, and swaying, scratching an ear or a small wave is fine: only bigger moves that keep going for about half a second count as moving
-    const was1 = this.busy || new Map(); this.busy = new Map(); for (const p of ps) this.busy.set(p.id, clamp((was1.get(p.id) || 0) + (p.motion > 1.5 ? dt : -dt * 2), 0, .7));
+    // swaying, scratching an ear or a small wave is fine: only bigger moves that keep going for about half a second count as moving
+    const was1 = this.busy || new Map(); this.busy = new Map(); for (const p of ps) this.busy.set(p.id, clamp((was1.get(p.id) || 0) + ((far.get(p.id) == null ? p.motion > 1.5 : far.get(p.id) > .45) ? dt : -dt * 2), 0, .7));
     const still = ps.length ? ps.filter(p => !this.moving(p)).length / ps.length : 1; this.calm = (this.calm ?? 1) + (still - (this.calm ?? 1)) * Math.min(1, dt * 4);
     if (this.phase === 'shake') {
       if (!this.said && this.pt > .4) { this.said = true; say('Shake it up!'); }
@@ -8394,9 +8423,9 @@ EXP.globe = {
       this.jing = (this.jing || 0) - dt * this.E; if (this.E > .12 && this.jing < 0) { this.jing = rand(.05, .11); tone(pick([2093, 2349, 2637, 3136, 3520]) * rand(.99, 1.01), .16, { vol: .018 + .03 * this.E }); }
       if (this.charge >= 1) { this.next(); this.phase = 'settle'; this.pt = 0; this.note = 1.6; this.glow = 0; sfx.freeze(); say('Now freeze. Watch it settle.'); }
     } else if (this.phase === 'settle') {
-      if (this.pt > 1) {   // settles while they're still, waits when more than half are moving, stirs up a little when most are (never in the first 3 seconds)
-        const r = clamp((this.calm - .4) / .4, this.pt < 3 ? 0 : -.25, 1); this.m = clamp(this.m - dt * r / SG_SETTLE[this.len], 0, 1);
-        if (this.pt > 3 && this.calm < .4 && this.E > .3) this.hush = 1.2;
+      if (this.pt > 1) {   // settles while most are still, slows down when half are moving, waits when nearly everyone is. It never goes backwards
+        const r = clamp((this.calm - .25) / .45, 0, 1); this.m = clamp(this.m - dt * r / SG_SETTLE[this.len], 0, 1);
+        if (this.pt > 3 && this.calm < .25 && this.E > .2) this.hush = 1.2;
       }
       this.hush = Math.max(0, this.hush - dt);
       if (this.box === 'on' && (this.note -= dt) <= 0) {   // a music box that slows down as the snow thins
@@ -9733,7 +9762,7 @@ if (location.hash && EXP[location.hash.slice(1)]) {
   // open straight into an activity (handy for bookmarks); audio starts on first touch
   const id = location.hash.slice(1); setTimeout(() => open(id), 50);
 }
-window.__motionlab = { ChSnd, Rec, sbSfx, wallSfx, get people() { return people; }, get tracked() { return tracked; }, trackStep(poses, dt) { updateBodies(poses, dt); ageBodies(dt); return bodies; }, trackReset() { bodies = []; tracked = []; gonePlayers = []; }, get sens() { return sensKey; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music, handShape, handOpen, fakeCam(v) { camOK = v; } };
+window.__motionlab = { ChSnd, Rec, sbSfx, wallSfx, get people() { return people; }, get tracked() { return tracked; }, trackStep(poses, dt) { updateBodies(poses, dt); ageBodies(dt); return bodies; }, trackReset() { bodies = []; tracked = []; gonePlayers = []; }, get sens() { return sensKey; }, get rescuer() { return !!rescuer; }, get segModel() { return segModel && segModel.url.split('/')[5]; }, edgeTest() { maskCv.width = 256; maskCv.height = 144; const c = maskCtx; c.clearRect(0, 0, 256, 144); const gr = c.createRadialGradient(128, 72, 20, 128, 72, 60); gr.addColorStop(0, "#fff"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, 256, 144); const t0 = performance.now(); let e; for (let k = 0; k < 10; k++) { maskVer++; e = sharpMask(1280, 720); } const ms = (performance.now() - t0) / 10; const d = e.getContext("2d").getImageData(0, e.height / 2, e.width, 1).data; let soft = 0; for (let i = 3; i < d.length; i += 4) if (d[i] > 8 && d[i] < 247) soft++; return { w: e.width, ms: +ms.toFixed(2), softPx: soft / 2 }; }, get seg() { return segState; }, testSeg() { segIn.getContext("2d").fillStyle = "#888"; segInCtx.fillRect(0, 0, 256, 144); let ok = null; segmenter.segmentForVideo(segIn, performance.now(), r => { onMask(r); ok = maskReady; }); return ok; }, open, close, EXP, Music, handShape, handOpen, travelled, fakeCam(v) { camOK = v; } };
 </script>
 </body>
 </html>
