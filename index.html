@@ -1107,13 +1107,15 @@ function travelled(p, t) {
   const mid = (i, k) => q.raw.map(r => r.P[i][k]).sort((a, b) => a - b)[1];
   q.mid.push({ t, P: STILL_PTS.map((_, i) => ({ x: mid(i, 'x'), y: mid(i, 'y'), v: mid(i, 'v') })) });
   while (t - q.mid[0].t > .8) q.mid.shift();
-  let sum = 0, n = 0; const core = [];
+  let sum = 0, n = 0; const core = [], got = {};
   for (let i = 0; i < STILL_PTS.length; i++) {
     let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9, c = 0;
     for (const { P } of q.mid) { const o = P[i]; if (o.v < .5) continue; c++; x0 = Math.min(x0, o.x); x1 = Math.max(x1, o.x); y0 = Math.min(y0, o.y); y1 = Math.max(y1, o.y); }
-    if (c > 1) { const d = Math.min(1.5, Math.hypot(x1 - x0, y1 - y0) / p.sc); sum += d; n++; if ([11, 12, 23, 24].includes(STILL_PTS[i])) core.push(d); }
+    if (c > 1) { const d = Math.min(1.5, Math.hypot(x1 - x0, y1 - y0) / p.sc); sum += d; n++; got[STILL_PTS[i]] = d; if ([11, 12, 23, 24].includes(STILL_PTS[i])) core.push(d); }
   }
   // a hop moves the trunk but not the arms, so shoulders and hips count for more when they all go together (the second steadiest of them decides)
+  // the busiest arm on its own, elbow and wrist together (Freeze Dance catches a lone wave, the Snow Globe lets it go)
+  q.arm = Math.max(...[[13, 15], [14, 16]].map(([e, w]) => e in got && w in got ? (got[e] + got[w]) / 2 : 0));
   core.sort((a, b) => a - b);
   return q.v = n ? Math.max(sum / n, core.length > 2 ? core[1] * 1.45 : 0) : 0;
 }
@@ -3970,12 +3972,13 @@ EXP.paint = {
 };
 
 /* ---------- Freeze Dance ---------- */
-// How still is still? limit = movement (shoulder widths per second) that counts as moving,
-// hold = how long someone must keep moving before they are caught, grace = time to settle after the music stops.
+// How still is still? far = how far the body travels in under a second (see travelled) that counts as moving, arm = the same for one arm on its own,
+// hold = how long that must go on before they are caught, grace = time to settle after the music stops.
+// limit is the old speed measure, only used for someone the camera isn't following point by point.
 const FZ_CHECK = {
-  easy:   { limit: 1.0,  hold: .5,  grace: 1.6 },
-  mid:    { limit: .55,  hold: .3,  grace: 1.1 },
-  strict: { limit: .33,  hold: .18, grace: .8 }
+  easy:   { far: .5,  arm: .8,  limit: 1.0,  hold: .5,  grace: 1.6 },
+  mid:    { far: .42, arm: .38, limit: .55,  hold: .3,  grace: 1.2 },
+  strict: { far: .34, arm: .33, limit: .33,  hold: .2,  grace: .9 }
 };
 const FZ_DANCE = { short: [5, 9], mid: [7, 14], long: [12, 22] };
 EXP.freeze = {
@@ -4058,7 +4061,9 @@ EXP.freeze = {
         if (!j) { j = { acc: 0, caught: false, seen: 0 }; this.judge.set(p.id, j); }
         j.seen += dt;
         if (this.pt > grace) {
-          if (p.motion > C.limit) j.acc += dt; else j.acc = Math.max(0, j.acc - dt * .3);
+          if (!j.on) { j.on = true; p.trav = null; }   // start measuring now, so the end of the dance doesn't count
+          const far = travelled(p, t), moving = far == null ? p.motion > C.limit : far > C.far || p.trav.arm > C.arm;
+          if (moving) j.acc += dt; else j.acc = Math.max(0, j.acc - dt * (far == null ? .3 : 1));
           if (j.acc > C.hold && !j.caught) { j.caught = true; j.at = this.pt; sfx.tick(); burst(p.cx, p.cy, 30, 14, H * .3, H * .014, .5); }
         }
       }
